@@ -134,6 +134,20 @@ pub struct Editor<'a> {
 }
 
 impl<'a> Editor<'a> {
+    /// Floors whose walls this command added, changed or removed so far.
+    pub fn touched_wall_levels(&self) -> BTreeSet<LevelId> {
+        let mut out = BTreeSet::new();
+        for (id, before) in &self.walls {
+            if let Some(w) = before {
+                out.insert(w.level);
+            }
+            if let Some(w) = self.doc.walls.get(id) {
+                out.insert(w.level);
+            }
+        }
+        out
+    }
+
     pub fn new(doc: &'a mut Document) -> Self {
         Self {
             doc,

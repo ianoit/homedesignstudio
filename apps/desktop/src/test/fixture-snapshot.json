@@ -7,10 +7,10 @@
     "balconies": {},
     "columns": {},
     "fences": {
-      "fdebe872-166d-485c-b026-d3382bbd2cb2": {
+      "1667ef7a-4ea9-4096-b6d7-0aa55a5a1ce3": {
         "height": 1.2,
-        "id": "fdebe872-166d-485c-b026-d3382bbd2cb2",
-        "level": "460799a2-95f4-4a36-9b40-829b81f5fde3",
+        "id": "1667ef7a-4ea9-4096-b6d7-0aa55a5a1ce3",
+        "level": "759617c1-981b-418a-98ad-a51433453ab1",
         "material": "paint-white",
         "points": [
           [
@@ -28,13 +28,34 @@
     },
     "formatVersion": 1,
     "furniture": {
-      "4dddb088-a954-4543-bcec-b003d0ed88c4": {
+      "0ce1a867-c9aa-43f8-a8dc-9b12ad33bf6d": {
+        "accentMaterial": "wood-walnut",
+        "color": null,
+        "elevation": 0.0,
+        "id": "0ce1a867-c9aa-43f8-a8dc-9b12ad33bf6d",
+        "kind": "sofa",
+        "level": "759617c1-981b-418a-98ad-a51433453ab1",
+        "light": null,
+        "material": "fabric-grey",
+        "name": "Sofa",
+        "position": [
+          3.0,
+          0.525
+        ],
+        "rotation": 0.0,
+        "size": [
+          2.1,
+          0.9,
+          0.85
+        ]
+      },
+      "5c2f6de3-f4ac-467b-ac8a-28bdaf246584": {
         "accentMaterial": "metal-black",
         "color": null,
         "elevation": 0.0,
-        "id": "4dddb088-a954-4543-bcec-b003d0ed88c4",
+        "id": "5c2f6de3-f4ac-467b-ac8a-28bdaf246584",
         "kind": "floorLamp",
-        "level": "460799a2-95f4-4a36-9b40-829b81f5fde3",
+        "level": "759617c1-981b-418a-98ad-a51433453ab1",
         "light": {
           "color": "#ffd8a8",
           "intensity": 40.0,
@@ -53,34 +74,13 @@
           0.4,
           1.6
         ]
-      },
-      "e9496bed-d66d-479b-acbf-c1fc8f0b7f8c": {
-        "accentMaterial": "wood-walnut",
-        "color": null,
-        "elevation": 0.0,
-        "id": "e9496bed-d66d-479b-acbf-c1fc8f0b7f8c",
-        "kind": "sofa",
-        "level": "460799a2-95f4-4a36-9b40-829b81f5fde3",
-        "light": null,
-        "material": "fabric-grey",
-        "name": "Sofa",
-        "position": [
-          3.0,
-          0.525
-        ],
-        "rotation": 0.0,
-        "size": [
-          2.1,
-          0.9,
-          0.85
-        ]
       }
     },
     "levels": [
       {
         "elevation": 0.0,
         "height": 3.0,
-        "id": "460799a2-95f4-4a36-9b40-829b81f5fde3",
+        "id": "759617c1-981b-418a-98ad-a51433453ab1",
         "name": "Ground floor",
         "slabThickness": 0.12,
         "visible": true
@@ -545,32 +545,33 @@
       }
     },
     "meta": {
-      "createdUnix": 1797950123,
+      "createdUnix": 1797951407,
       "description": "",
-      "modifiedUnix": 1797950123,
+      "modifiedUnix": 1797951407,
       "name": "UI test house"
     },
     "openings": {
-      "f0b33762-31bc-417e-a926-a1bd8e8edabb": {
+      "90ac13ad-c743-40f2-bc59-81c6637dc539": {
         "flip": false,
         "height": 1.2,
-        "id": "f0b33762-31bc-417e-a926-a1bd8e8edabb",
+        "id": "90ac13ad-c743-40f2-bc59-81c6637dc539",
         "kind": "window",
         "offset": 2.0,
         "sill": 0.9,
-        "wall": "3ec731c5-24d9-409f-878d-00fce4f595d5",
+        "wall": "063741cd-4eed-4b6b-80a9-4ec06d6cf107",
         "width": 1.2
       }
     },
     "roofs": {
-      "a44618be-ed87-49ff-9996-79a3dba0858a": {
+      "ba59ac26-5fde-4807-ba76-07784cd38004": {
         "baseOffset": 0.0,
         "center": [
           5.0,
           3.9999999999999996
         ],
-        "id": "a44618be-ed87-49ff-9996-79a3dba0858a",
-        "level": "460799a2-95f4-4a36-9b40-829b81f5fde3",
+        "followWalls": true,
+        "id": "ba59ac26-5fde-4807-ba76-07784cd38004",
+        "level": "759617c1-981b-418a-98ad-a51433453ab1",
         "material": "roof-clay",
         "outline": null,
         "overhang": 0.5,
@@ -601,16 +602,16 @@
     },
     "stairs": {},
     "structures": {
-      "6295c591-b706-4ee7-a9aa-0da3651bd6ad": {
+      "2c3078b3-517a-40c4-a742-433efc04ac8f": {
         "center": [
           3.0,
           -3.0
         ],
         "coverMaterial": "wood-oak",
         "height": 2.6,
-        "id": "6295c591-b706-4ee7-a9aa-0da3651bd6ad",
+        "id": "2c3078b3-517a-40c4-a742-433efc04ac8f",
         "kind": "pergola",
-        "level": "460799a2-95f4-4a36-9b40-829b81f5fde3",
+        "level": "759617c1-981b-418a-98ad-a51433453ab1",
         "material": "wood-oak",
         "pitch": 0.0,
         "posts": false,
@@ -624,7 +625,7 @@
       }
     },
     "walls": {
-      "3ec731c5-24d9-409f-878d-00fce4f595d5": {
+      "063741cd-4eed-4b6b-80a9-4ec06d6cf107": {
         "color": null,
         "end": [
           0.0,
@@ -632,9 +633,9 @@
         ],
         "exteriorMaterial": null,
         "height": null,
-        "id": "3ec731c5-24d9-409f-878d-00fce4f595d5",
+        "id": "063741cd-4eed-4b6b-80a9-4ec06d6cf107",
         "kind": "exterior",
-        "level": "460799a2-95f4-4a36-9b40-829b81f5fde3",
+        "level": "759617c1-981b-418a-98ad-a51433453ab1",
         "material": "paint-white",
         "start": [
           10.0,
@@ -643,7 +644,64 @@
         "structural": true,
         "thickness": 0.15
       },
-      "7c2159aa-bc45-4438-a822-2440e6c28500": {
+      "5139a57a-0c55-45e4-809b-f3405cc552fb": {
+        "color": null,
+        "end": [
+          0.0,
+          0.0
+        ],
+        "exteriorMaterial": null,
+        "height": null,
+        "id": "5139a57a-0c55-45e4-809b-f3405cc552fb",
+        "kind": "exterior",
+        "level": "759617c1-981b-418a-98ad-a51433453ab1",
+        "material": "paint-white",
+        "start": [
+          0.0,
+          8.0
+        ],
+        "structural": true,
+        "thickness": 0.15
+      },
+      "5d43c1a7-1a25-4d3a-9df4-36947c5277cc": {
+        "color": null,
+        "end": [
+          10.0,
+          8.0
+        ],
+        "exteriorMaterial": null,
+        "height": null,
+        "id": "5d43c1a7-1a25-4d3a-9df4-36947c5277cc",
+        "kind": "exterior",
+        "level": "759617c1-981b-418a-98ad-a51433453ab1",
+        "material": "paint-white",
+        "start": [
+          10.0,
+          0.0
+        ],
+        "structural": true,
+        "thickness": 0.15
+      },
+      "7e34b340-efe9-48b7-a116-553d6579623c": {
+        "color": null,
+        "end": [
+          10.0,
+          0.0
+        ],
+        "exteriorMaterial": null,
+        "height": null,
+        "id": "7e34b340-efe9-48b7-a116-553d6579623c",
+        "kind": "exterior",
+        "level": "759617c1-981b-418a-98ad-a51433453ab1",
+        "material": "paint-white",
+        "start": [
+          0.0,
+          0.0
+        ],
+        "structural": true,
+        "thickness": 0.15
+      },
+      "8257c844-dca1-4a2c-9b29-2e2b8eb04ba8": {
         "color": null,
         "end": [
           6.0,
@@ -651,9 +709,9 @@
         ],
         "exteriorMaterial": null,
         "height": null,
-        "id": "7c2159aa-bc45-4438-a822-2440e6c28500",
+        "id": "8257c844-dca1-4a2c-9b29-2e2b8eb04ba8",
         "kind": "interior",
-        "level": "460799a2-95f4-4a36-9b40-829b81f5fde3",
+        "level": "759617c1-981b-418a-98ad-a51433453ab1",
         "material": "paint-white",
         "start": [
           6.0,
@@ -661,63 +719,6 @@
         ],
         "structural": false,
         "thickness": 0.1
-      },
-      "c2e86b08-5240-4e40-9515-93eee1346bb5": {
-        "color": null,
-        "end": [
-          0.0,
-          0.0
-        ],
-        "exteriorMaterial": null,
-        "height": null,
-        "id": "c2e86b08-5240-4e40-9515-93eee1346bb5",
-        "kind": "exterior",
-        "level": "460799a2-95f4-4a36-9b40-829b81f5fde3",
-        "material": "paint-white",
-        "start": [
-          0.0,
-          8.0
-        ],
-        "structural": true,
-        "thickness": 0.15
-      },
-      "cfef5271-626f-4ec2-a052-80a81a3fdc45": {
-        "color": null,
-        "end": [
-          10.0,
-          0.0
-        ],
-        "exteriorMaterial": null,
-        "height": null,
-        "id": "cfef5271-626f-4ec2-a052-80a81a3fdc45",
-        "kind": "exterior",
-        "level": "460799a2-95f4-4a36-9b40-829b81f5fde3",
-        "material": "paint-white",
-        "start": [
-          0.0,
-          0.0
-        ],
-        "structural": true,
-        "thickness": 0.15
-      },
-      "e2323c53-58b4-4d15-b57b-4fe1e50913b7": {
-        "color": null,
-        "end": [
-          10.0,
-          8.0
-        ],
-        "exteriorMaterial": null,
-        "height": null,
-        "id": "e2323c53-58b4-4d15-b57b-4fe1e50913b7",
-        "kind": "exterior",
-        "level": "460799a2-95f4-4a36-9b40-829b81f5fde3",
-        "material": "paint-white",
-        "start": [
-          10.0,
-          0.0
-        ],
-        "structural": true,
-        "thickness": 0.15
       }
     }
   },
@@ -725,9 +726,163 @@
   "items": [
     {
       "clashes": [],
-      "id": "4dddb088-a954-4543-bcec-b003d0ed88c4",
+      "id": "0ce1a867-c9aa-43f8-a8dc-9b12ad33bf6d",
       "kind": "furniture",
-      "level": "460799a2-95f4-4a36-9b40-829b81f5fde3",
+      "level": "759617c1-981b-418a-98ad-a51433453ab1",
+      "lines": [],
+      "outline": [
+        [
+          1.95,
+          0.07500000000000001
+        ],
+        [
+          4.05,
+          0.07500000000000001
+        ],
+        [
+          4.05,
+          0.9750000000000001
+        ],
+        [
+          1.95,
+          0.9750000000000001
+        ]
+      ],
+      "overhead": false,
+      "shapes": [
+        [
+          [
+            2.15,
+            0.273
+          ],
+          [
+            3.85,
+            0.273
+          ],
+          [
+            3.85,
+            0.9750000000000001
+          ],
+          [
+            2.15,
+            0.9750000000000001
+          ]
+        ],
+        [
+          [
+            1.95,
+            0.07500000000000001
+          ],
+          [
+            4.05,
+            0.07500000000000001
+          ],
+          [
+            4.05,
+            0.273
+          ],
+          [
+            1.95,
+            0.273
+          ]
+        ],
+        [
+          [
+            1.95,
+            0.273
+          ],
+          [
+            2.15,
+            0.273
+          ],
+          [
+            2.15,
+            0.9750000000000001
+          ],
+          [
+            1.95,
+            0.9750000000000001
+          ]
+        ],
+        [
+          [
+            3.85,
+            0.273
+          ],
+          [
+            4.05,
+            0.273
+          ],
+          [
+            4.05,
+            0.9750000000000001
+          ],
+          [
+            3.85,
+            0.9750000000000001
+          ]
+        ],
+        [
+          [
+            2.155,
+            0.273
+          ],
+          [
+            2.711666666666667,
+            0.273
+          ],
+          [
+            2.711666666666667,
+            0.9650000000000001
+          ],
+          [
+            2.155,
+            0.9650000000000001
+          ]
+        ],
+        [
+          [
+            2.7216666666666667,
+            0.273
+          ],
+          [
+            3.2783333333333333,
+            0.273
+          ],
+          [
+            3.2783333333333333,
+            0.9650000000000001
+          ],
+          [
+            2.7216666666666667,
+            0.9650000000000001
+          ]
+        ],
+        [
+          [
+            3.2883333333333336,
+            0.273
+          ],
+          [
+            3.845,
+            0.273
+          ],
+          [
+            3.845,
+            0.9650000000000001
+          ],
+          [
+            3.2883333333333336,
+            0.9650000000000001
+          ]
+        ]
+      ]
+    },
+    {
+      "clashes": [],
+      "id": "5c2f6de3-f4ac-467b-ac8a-28bdaf246584",
+      "kind": "furniture",
+      "level": "759617c1-981b-418a-98ad-a51433453ab1",
       "lines": [],
       "outline": [
         [
@@ -917,163 +1072,9 @@
     },
     {
       "clashes": [],
-      "id": "e9496bed-d66d-479b-acbf-c1fc8f0b7f8c",
-      "kind": "furniture",
-      "level": "460799a2-95f4-4a36-9b40-829b81f5fde3",
-      "lines": [],
-      "outline": [
-        [
-          1.95,
-          0.07500000000000001
-        ],
-        [
-          4.05,
-          0.07500000000000001
-        ],
-        [
-          4.05,
-          0.9750000000000001
-        ],
-        [
-          1.95,
-          0.9750000000000001
-        ]
-      ],
-      "overhead": false,
-      "shapes": [
-        [
-          [
-            2.15,
-            0.273
-          ],
-          [
-            3.85,
-            0.273
-          ],
-          [
-            3.85,
-            0.9750000000000001
-          ],
-          [
-            2.15,
-            0.9750000000000001
-          ]
-        ],
-        [
-          [
-            1.95,
-            0.07500000000000001
-          ],
-          [
-            4.05,
-            0.07500000000000001
-          ],
-          [
-            4.05,
-            0.273
-          ],
-          [
-            1.95,
-            0.273
-          ]
-        ],
-        [
-          [
-            1.95,
-            0.273
-          ],
-          [
-            2.15,
-            0.273
-          ],
-          [
-            2.15,
-            0.9750000000000001
-          ],
-          [
-            1.95,
-            0.9750000000000001
-          ]
-        ],
-        [
-          [
-            3.85,
-            0.273
-          ],
-          [
-            4.05,
-            0.273
-          ],
-          [
-            4.05,
-            0.9750000000000001
-          ],
-          [
-            3.85,
-            0.9750000000000001
-          ]
-        ],
-        [
-          [
-            2.155,
-            0.273
-          ],
-          [
-            2.711666666666667,
-            0.273
-          ],
-          [
-            2.711666666666667,
-            0.9650000000000001
-          ],
-          [
-            2.155,
-            0.9650000000000001
-          ]
-        ],
-        [
-          [
-            2.7216666666666667,
-            0.273
-          ],
-          [
-            3.2783333333333333,
-            0.273
-          ],
-          [
-            3.2783333333333333,
-            0.9650000000000001
-          ],
-          [
-            2.7216666666666667,
-            0.9650000000000001
-          ]
-        ],
-        [
-          [
-            3.2883333333333336,
-            0.273
-          ],
-          [
-            3.845,
-            0.273
-          ],
-          [
-            3.845,
-            0.9650000000000001
-          ],
-          [
-            3.2883333333333336,
-            0.9650000000000001
-          ]
-        ]
-      ]
-    },
-    {
-      "clashes": [],
-      "id": "fdebe872-166d-485c-b026-d3382bbd2cb2",
+      "id": "1667ef7a-4ea9-4096-b6d7-0aa55a5a1ce3",
       "kind": "fence",
-      "level": "460799a2-95f4-4a36-9b40-829b81f5fde3",
+      "level": "759617c1-981b-418a-98ad-a51433453ab1",
       "lines": [
         [
           [
@@ -1237,9 +1238,9 @@
     },
     {
       "clashes": [],
-      "id": "6295c591-b706-4ee7-a9aa-0da3651bd6ad",
+      "id": "2c3078b3-517a-40c4-a742-433efc04ac8f",
       "kind": "pergola",
-      "level": "460799a2-95f4-4a36-9b40-829b81f5fde3",
+      "level": "759617c1-981b-418a-98ad-a51433453ab1",
       "lines": [],
       "outline": [
         [
@@ -1519,9 +1520,9 @@
   "lights": [
     {
       "color": "#ffd8a8",
-      "id": "4dddb088-a954-4543-bcec-b003d0ed88c4",
+      "id": "5c2f6de3-f4ac-467b-ac8a-28bdaf246584",
       "intensity": 40.0,
-      "level": "460799a2-95f4-4a36-9b40-829b81f5fde3",
+      "level": "759617c1-981b-418a-98ad-a51433453ab1",
       "position": [
         5.0,
         1.4500000000000002,
@@ -1553,8 +1554,8 @@
           8.575
         ]
       ],
-      "id": "a44618be-ed87-49ff-9996-79a3dba0858a",
-      "level": "460799a2-95f4-4a36-9b40-829b81f5fde3",
+      "id": "ba59ac26-5fde-4807-ba76-07784cd38004",
+      "level": "759617c1-981b-418a-98ad-a51433453ab1",
       "lines": [
         [
           [
@@ -1674,9 +1675,9 @@
         3.0124999999999997,
         3.999999999999999
       ],
-      "key": "geo:460799a2-95f4-4a36-9b40-829b81f5fde3:3.01:4.00",
+      "key": "geo:759617c1-981b-418a-98ad-a51433453ab1:3.01:4.00",
       "kind": "generic",
-      "level": "460799a2-95f4-4a36-9b40-829b81f5fde3",
+      "level": "759617c1-981b-418a-98ad-a51433453ab1",
       "name": "Room 1",
       "netArea": 46.118750000000006,
       "perimeter": 27.450000000000003,
@@ -1687,15 +1688,15 @@
       "sources": [
         0,
         1,
-        2,
-        3
+        3,
+        4
       ],
       "tag": null,
       "walls": [
-        "3ec731c5-24d9-409f-878d-00fce4f595d5",
-        "7c2159aa-bc45-4438-a822-2440e6c28500",
-        "c2e86b08-5240-4e40-9515-93eee1346bb5",
-        "cfef5271-626f-4ec2-a052-80a81a3fdc45"
+        "063741cd-4eed-4b6b-80a9-4ec06d6cf107",
+        "5139a57a-0c55-45e4-809b-f3405cc552fb",
+        "7e34b340-efe9-48b7-a116-553d6579623c",
+        "8257c844-dca1-4a2c-9b29-2e2b8eb04ba8"
       ]
     },
     {
@@ -1743,9 +1744,9 @@
         7.987500000000002,
         4.0
       ],
-      "key": "geo:460799a2-95f4-4a36-9b40-829b81f5fde3:7.99:4.00",
+      "key": "geo:759617c1-981b-418a-98ad-a51433453ab1:7.99:4.00",
       "kind": "generic",
-      "level": "460799a2-95f4-4a36-9b40-829b81f5fde3",
+      "level": "759617c1-981b-418a-98ad-a51433453ab1",
       "name": "Room 2",
       "netArea": 30.418749999999996,
       "perimeter": 23.450000000000003,
@@ -1755,16 +1756,16 @@
       ],
       "sources": [
         0,
-        1,
+        2,
         3,
         4
       ],
       "tag": null,
       "walls": [
-        "3ec731c5-24d9-409f-878d-00fce4f595d5",
-        "7c2159aa-bc45-4438-a822-2440e6c28500",
-        "cfef5271-626f-4ec2-a052-80a81a3fdc45",
-        "e2323c53-58b4-4d15-b57b-4fe1e50913b7"
+        "063741cd-4eed-4b6b-80a9-4ec06d6cf107",
+        "5d43c1a7-1a25-4d3a-9df4-36947c5277cc",
+        "7e34b340-efe9-48b7-a116-553d6579623c",
+        "8257c844-dca1-4a2c-9b29-2e2b8eb04ba8"
       ]
     }
   ],

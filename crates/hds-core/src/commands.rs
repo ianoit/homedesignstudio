@@ -120,6 +120,8 @@ pub struct RoofPatch {
     /// gable ridge or a shed's slope direction).
     #[serde(default)]
     #[ts(optional, as = "Option<bool>")] pub turn_ridge: bool,
+    /// Follow the floor's walls (refits at once when switched on).
+    pub follow_walls: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, ts_rs::TS)]
@@ -324,6 +326,7 @@ pub fn execute(doc: &mut Document, cmd: Command) -> CoreResult<ChangeSet> {
     let mut ed = Editor::new(doc);
     match run(&mut ed, cmd) {
         Ok(()) => {
+            refit_following_roofs(&mut ed);
             let cs = ed.commit(label);
             if cs.is_empty() { Err(CoreError::NoOp) } else { Ok(cs) }
         }
@@ -580,7 +583,7 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
             }
             for id in elements.roofs {
                 let r = ed.doc.roofs.get(&id).cloned().ok_or(CoreError::NotFound { kind: "roof" })?;
-                ed.put_roof(Roof { id: RoofId::new(), center: mv(r.center), ..r });
+                ed.put_roof(Roof { id: RoofId::new(), center: mv(r.center), follow_walls: false, ..r });
             }
             for id in elements.balconies {
                 let b = ed.doc.balconies.get(&id).cloned().ok_or(CoreError::NotFound { kind: "balcony" })?;
@@ -751,6 +754,7 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
             })?;
             let mut r = new_roof(ed.doc, level, fit.center, fit.size, fit.rotation, shape);
             r.outline = fit.outline;
+            r.follow_walls = true;
             validate_roof(&r)?;
             ed.put_roof(r);
             Ok(())
@@ -758,13 +762,16 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
         Command::UpdateRoof { id, patch } => {
             let mut r = ed.doc.roofs.get(&id).cloned().ok_or(CoreError::NotFound { kind: "roof" })?;
             if patch.turn_ridge {
-                r.rotation += 90.0;
-                r.size = DVec2::new(r.size.y, r.size.x);
-                // R(θ + 90°)·p' = R(θ)·p  =>  p' = R(-90°)·p = (y, -x).
-                if let Some(o) = &mut r.outline {
-                    for p in o.iter_mut() {
-                        *p = DVec2::new(p.y, -p.x);
-                    }
+                turn_roof(&mut r);
+            }
+            // Placing the roof by hand stops it following the walls.
+            if patch.center.is_some() || patch.size.is_some() || patch.rotation.is_some() {
+                r.follow_walls = false;
+            }
+            if let Some(f) = patch.follow_walls {
+                r.follow_walls = f;
+                if f {
+                    refit_roof(ed.doc, &mut r);
                 }
             }
             if let (Some(new), Some(o)) = (patch.size, &mut r.outline) {
@@ -1304,7 +1311,52 @@ fn new_roof(doc: &Document, level: LevelId, center: DVec2, size: DVec2, rotation
         None => (30.0, 0.5, "roof-clay".to_string()),
     };
     let material = if doc.materials.contains_key(&material) { material } else { "concrete".into() };
-    Roof { id: RoofId::new(), level, center, size, rotation, shape, pitch, overhang, thickness: 0.12, material, base_offset: 0.0, outline: None }
+    Roof { id: RoofId::new(), level, center, size, rotation, shape, pitch, overhang, thickness: 0.12, material, base_offset: 0.0, outline: None, follow_walls: false }
+}
+
+/// Turn a roof's frame 90° while covering the same area.
+fn turn_roof(r: &mut Roof) {
+    r.rotation += 90.0;
+    r.size = DVec2::new(r.size.y, r.size.x);
+    // R(θ + 90°)·p' = R(θ)·p  =>  p' = R(-90°)·p = (y, -x).
+    if let Some(o) = &mut r.outline {
+        for p in o.iter_mut() {
+            *p = DVec2::new(p.y, -p.x);
+        }
+    }
+}
+
+/// Fit a roof to its floor's walls again, keeping its ridge direction (the
+/// number of quarter turns from the fitted frame). Returns false when the
+/// walls do not enclose a building, leaving the roof as it was.
+fn refit_roof(doc: &Document, r: &mut Roof) -> bool {
+    let Some(fit) = footprint(doc, r.level).filter(|f| f.closed) else { return false };
+    let turns = ((r.rotation - fit.rotation) / 90.0).round().rem_euclid(4.0) as usize;
+    let mut next = Roof { center: fit.center, size: fit.size, rotation: fit.rotation, outline: fit.outline, ..r.clone() };
+    for _ in 0..turns {
+        turn_roof(&mut next);
+    }
+    if validate_roof(&next).is_err() {
+        return false;
+    }
+    *r = next;
+    true
+}
+
+/// After walls changed, refit the roofs that follow them on those floors
+/// (inside the same command, so undo restores walls and roof together).
+fn refit_following_roofs(ed: &mut Editor) {
+    let levels = ed.touched_wall_levels();
+    if levels.is_empty() {
+        return;
+    }
+    let roofs: Vec<Roof> = ed.doc.roofs.values().filter(|r| r.follow_walls && levels.contains(&r.level)).cloned().collect();
+    for mut r in roofs {
+        let before = r.clone();
+        if refit_roof(ed.doc, &mut r) && r != before {
+            ed.put_roof(r);
+        }
+    }
 }
 
 /// Roof fit for a floor: oriented rectangle plus, for L/T/U-shaped houses,
@@ -1314,6 +1366,8 @@ pub struct Footprint {
     pub size: DVec2,
     pub rotation: f64,
     pub outline: Option<Vec<DVec2>>,
+    /// The walls enclose at least one area (a building, not loose walls).
+    pub closed: bool,
 }
 
 /// Fit a roof to the outer faces of a floor's walls. Uses the building
@@ -1327,7 +1381,7 @@ pub fn footprint(doc: &Document, level: LevelId) -> Option<Footprint> {
         .map(|(i, w)| hds_floorplan::Segment { a: w.start, b: w.end, thickness: w.thickness, source: i })
         .collect();
     let Some(outline) = hds_floorplan::outer_outlines(&segs).into_iter().next() else {
-        return Some(Footprint { center, size, rotation, outline: None });
+        return Some(Footprint { center, size, rotation, outline: None, closed: false });
     };
     // Express the outline in the frame of the longest exterior wall.
     let (s, c) = rotation.to_radians().sin_cos();
@@ -1349,7 +1403,7 @@ pub fn footprint(doc: &Document, level: LevelId) -> Option<Footprint> {
     }
     // Rectangles and non-orthogonal plans use the plain rectangle roof.
     let outline = (orthogonal && local.len() > 4).then_some(local);
-    Some(Footprint { center, size, rotation, outline })
+    Some(Footprint { center, size, rotation, outline, closed: true })
 }
 
 /// Oriented rectangle around the outer faces of a floor's exterior walls,
@@ -1672,6 +1726,38 @@ mod tests {
         let before = d.clone();
         assert!(execute(&mut d, Command::TransferToLevel { elements: ElementSet { walls: vec![wid], ..Default::default() }, target: up, copy: false }).is_err());
         assert_eq!(d, before);
+    }
+
+    #[test]
+    fn auto_roofs_follow_their_walls() {
+        let (mut d, l) = doc();
+        rect(&mut d, l, 0.0, 0.0, 10.0, 6.0);
+        execute(&mut d, Command::AutoRoof { level: l, shape: RoofShape::Gable }).unwrap();
+        let id = *d.roofs.keys().next().unwrap();
+        assert!(d.roofs[&id].follow_walls);
+        let right = d.walls.values().find(|w| w.start.x > 9.9 && w.end.x > 9.9).unwrap().id;
+        // Moving a wall refits the roof in the same undoable step.
+        let cs = execute(&mut d, Command::MoveWalls { ids: vec![right], delta: v(2.0, 0.0) }).unwrap();
+        assert!(cs.changes.iter().any(|c| matches!(c, crate::Change::Roof { .. })));
+        let r = &d.roofs[&id];
+        assert!((r.size.x - 12.15).abs() < 1e-9 && (r.center - v(6.0, 3.0)).length() < 1e-9, "{:?}", r.size);
+        // A turned ridge stays turned.
+        execute(&mut d, Command::UpdateRoof { id, patch: RoofPatch { turn_ridge: true, ..Default::default() } }).unwrap();
+        execute(&mut d, Command::MoveWalls { ids: vec![right], delta: v(-1.0, 0.0) }).unwrap();
+        let r = &d.roofs[&id];
+        assert!((r.size.y - 11.15).abs() < 1e-9 && (r.size.x - 6.15).abs() < 1e-9, "{:?}", r.size);
+        // Resizing by hand stops following; switching it back on refits.
+        execute(&mut d, Command::UpdateRoof { id, patch: RoofPatch { size: Some(v(4.0, 13.0)), ..Default::default() } }).unwrap();
+        assert!(!d.roofs[&id].follow_walls);
+        execute(&mut d, Command::MoveWalls { ids: vec![right], delta: v(1.0, 0.0) }).unwrap();
+        assert_eq!(d.roofs[&id].size, v(4.0, 13.0));
+        execute(&mut d, Command::UpdateRoof { id, patch: RoofPatch { follow_walls: Some(true), ..Default::default() } }).unwrap();
+        let r = &d.roofs[&id];
+        assert!((r.size.y - 12.15).abs() < 1e-9 && (r.size.x - 6.15).abs() < 1e-9, "{:?}", r.size);
+        // Loose walls (nothing enclosed) leave the roof alone.
+        let walls: Vec<_> = d.walls.keys().copied().collect();
+        execute(&mut d, Command::DeleteElements { walls: walls[..2].to_vec(), openings: vec![], room_tags: vec![], columns: vec![], annotations: vec![], stairs: vec![], roofs: vec![], balconies: vec![], furniture: vec![], fences: vec![], structures: vec![] }).unwrap();
+        assert!((d.roofs[&id].size.y - 12.15).abs() < 1e-9);
     }
 
     #[test]

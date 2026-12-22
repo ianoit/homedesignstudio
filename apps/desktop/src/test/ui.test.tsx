@@ -124,6 +124,16 @@ describe('properties panel interactions', () => {
     expect(sent()).toEqual([{ type: 'updateRoof', id: roof.id, patch: { turnRidge: true } }]);
   });
 
+  it('roof: an auto roof follows the walls and the switch turns that off', async () => {
+    useEditor.getState().select({ type: 'roof', id: roof.id });
+    render(<PropertiesPanel />);
+    expect(roof.followWalls).toBe(true);
+    expect(screen.getByTestId('roof-follow-note').textContent).toMatch(/Refits to the walls/);
+    const toggle = screen.getByText('Follow walls').closest('label')!.querySelector('[role=switch]')!;
+    await act(async () => fireEvent.click(toggle));
+    expect(sent()).toEqual([{ type: 'updateRoof', id: roof.id, patch: { followWalls: false } }]);
+  });
+
   it('auto roof sends the chosen shape for the current floor', async () => {
     render(<PropertiesPanel />);
     await act(async () => fireEvent.click(screen.getByTestId('level-auto-roof')));

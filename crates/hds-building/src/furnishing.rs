@@ -1,11 +1,13 @@
 //! Furniture, lamps, fences, canopies and pergolas: scene specs, plan
 //! symbols, lights and collision checks.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use hds_core::materials as mats;
 use hds_core::{Document, Fence, Furniture, Level, LevelId, Mount, Structure, StructureKind};
 use hds_geometry::exterior::{build_fence, build_structure, StructureParams};
 use hds_geometry::furniture::{self as fu, FurnitureKind, GLOW, MAIN, ACCENT, SLOT_COUNT};
+use hds_geometry::solids::Part;
 use hds_geometry::{polygon, DVec2, DVec3};
 use serde::{Deserialize, Serialize};
 
@@ -217,60 +219,100 @@ fn convex_overlap(a: &[DVec2], b: &[DVec2], tol: f64) -> bool {
     true
 }
 
+/// Collision parts of a catalog item at a size, cached: building the solids
+/// for every item on every edit would redo the same work.
+fn item_parts(kind: FurnitureKind, size: DVec3) -> Arc<Vec<Part>> {
+    type Cache = Mutex<HashMap<(FurnitureKind, [u64; 3]), Arc<Vec<Part>>>>;
+    static CACHE: OnceLock<Cache> = OnceLock::new();
+    let key = (kind, [size.x.to_bits(), size.y.to_bits(), size.z.to_bits()]);
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(p) = cache.lock().unwrap().get(&key) {
+        return p.clone();
+    }
+    let parts = Arc::new(fu::build(kind, size).parts);
+    let mut c = cache.lock().unwrap();
+    if c.len() > 1024 {
+        c.clear();
+    }
+    c.insert(key, parts.clone());
+    parts
+}
+
+/// A collision volume in world coordinates.
+struct Volume {
+    hull: Vec<DVec2>,
+    z0: f64,
+    z1: f64,
+}
+
 /// For each item that runs into something: what it runs into. Only items
-/// marked `collides` in the catalog take part; items at different heights
-/// (a wall cabinet above a worktop) do not clash.
+/// marked `collides` in the catalog take part. Items are tested by their
+/// solid parts (legs, tops, backs, …), not their bounding boxes, so a chair
+/// pushed under a table or a stool under a counter is fine while its seat
+/// running into the table top is not.
 pub fn furniture_clashes(doc: &Document) -> BTreeMap<String, Vec<String>> {
     const TOUCH: f64 = 0.005;
     let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let vertical = |a0: f64, a1: f64, b0: f64, b1: f64| a1 - TOUCH > b0 && b1 - TOUCH > a0;
+    let hits = |a: &Volume, b: &Volume, tol: f64| vertical(a.z0, a.z1, b.z0, b.z1) && convex_overlap(&a.hull, &b.hull, tol);
     for level in &doc.levels {
-        let items: Vec<(&Furniture, Vec<DVec2>, f64, f64)> = doc
+        // (item, bounding volume, solid parts)
+        let items: Vec<(&Furniture, Volume, Vec<Volume>)> = doc
             .furniture
             .values()
             .filter(|f| f.level == level.id && fu::spec(f.kind).collides)
             .map(|f| {
                 let bottom = furniture_bottom(level, f);
-                (f, rect_outline(f.position, DVec2::new(f.size.x, f.size.y), f.rotation), bottom, bottom + f.size.z + fu::extra_height(f.kind))
+                let bound = Volume {
+                    hull: rect_outline(f.position, DVec2::new(f.size.x, f.size.y), f.rotation),
+                    z0: bottom,
+                    z1: bottom + f.size.z + fu::extra_height(f.kind),
+                };
+                let parts = item_parts(f.kind, f.size)
+                    .iter()
+                    .map(|p| Volume { hull: p.hull.iter().map(|q| place(*q, f.position, f.rotation)).collect(), z0: bottom + p.z0, z1: bottom + p.z1 })
+                    .collect();
+                (f, bound, parts)
             })
             .collect();
-        let walls: Vec<(Vec<DVec2>, f64, f64)> = doc
+        let walls: Vec<Volume> = doc
             .walls_on(level.id)
             .map(|w| {
                 let c = (w.start + w.end) * 0.5;
                 let ang = (w.end - w.start).to_angle().to_degrees();
-                (rect_outline(c, DVec2::new(w.length(), w.thickness), ang), level.elevation, level.elevation + w.effective_height(level))
+                Volume { hull: rect_outline(c, DVec2::new(w.length(), w.thickness), ang), z0: level.elevation, z1: level.elevation + w.effective_height(level) }
             })
             .collect();
-        let columns: Vec<(Vec<DVec2>, f64, f64)> = doc
+        let columns: Vec<Volume> = doc
             .columns
             .values()
             .filter(|c| c.level == level.id)
-            .map(|c| (crate::scene::column_outline(c), level.elevation, level.elevation + c.height.unwrap_or(level.height)))
+            .map(|c| Volume { hull: crate::scene::column_outline(c), z0: level.elevation, z1: level.elevation + c.height.unwrap_or(level.height) })
+            .filter(|v| polygon::area(&v.hull) > 0.0)
             .collect();
-        let vertical = |a0: f64, a1: f64, b0: f64, b1: f64| a1 - TOUCH > b0 && b1 - TOUCH > a0;
-        for (i, (f, poly, z0, z1)) in items.iter().enumerate() {
-            let mut hits = Vec::new();
-            for (j, (g, gp, g0, g1)) in items.iter().enumerate() {
-                if i != j && vertical(*z0, *z1, *g0, *g1) && convex_overlap(poly, gp, TOUCH) {
-                    hits.push(g.id.to_string());
+        // Any solid part of the item against `other` (a convex volume).
+        let any_part = |parts: &[Volume], bound: &Volume, other: &Volume, tol: f64| hits(bound, other, tol) && parts.iter().any(|p| hits(p, other, tol));
+        for (i, (f, bound, parts)) in items.iter().enumerate() {
+            let mut found = Vec::new();
+            for (j, (g, gb, gparts)) in items.iter().enumerate() {
+                if i != j && hits(bound, gb, TOUCH) && parts.iter().any(|p| any_part(gparts, gb, p, TOUCH)) {
+                    found.push(g.id.to_string());
                 }
             }
-            if walls.iter().any(|(wp, w0, w1)| vertical(*z0, *z1, *w0, *w1) && convex_overlap(poly, wp, TOUCH * 2.0)) {
-                hits.push("wall".into());
+            if walls.iter().any(|w| any_part(parts, bound, w, TOUCH * 2.0)) {
+                found.push("wall".into());
             }
-            // Columns may be round (convex polygons too).
-            if columns.iter().any(|(cp, c0, c1)| vertical(*z0, *z1, *c0, *c1) && polygon::area(cp) > 0.0 && convex_overlap(poly, cp, TOUCH)) {
-                hits.push("column".into());
+            if columns.iter().any(|c| any_part(parts, bound, c, TOUCH)) {
+                found.push("column".into());
             }
-            if !hits.is_empty() {
-                out.insert(f.id.to_string(), hits);
+            if !found.is_empty() {
+                out.insert(f.id.to_string(), found);
             }
         }
     }
     out
 }
 
-/// Catalog lookup for the UI and tests.
 pub fn catalog() -> Vec<fu::CatalogItem> {
     fu::catalog()
 }
@@ -389,6 +431,14 @@ mod tests {
         // The snapshot carries them for the plan.
         let item = e.snapshot().items.into_iter().find(|i| i.id == w).unwrap();
         assert_eq!(item.clashes, vec!["wall".to_string()]);
+        // A chair pushed under a dining table fits between the legs and
+        // below the top; pulled too far in, its back runs into the top.
+        let table = add(&mut e, l, FurnitureKind::DiningTable, v(2.0, 6.5), 0.0);
+        let tucked = add(&mut e, l, FurnitureKind::Chair, v(1.6, 6.95), 180.0);
+        let clashes = furniture_clashes(e.document());
+        assert!(!clashes.contains_key(&table) && !clashes.contains_key(&tucked), "{clashes:?}");
+        let pushed = add(&mut e, l, FurnitureKind::Chair, v(2.4, 6.5), 90.0);
+        assert_eq!(furniture_clashes(e.document()).get(&pushed), Some(&vec![table.clone()]));
         // A column in the way.
         e.execute(Command::AddColumn { level: l, position: v(2.0, 4.0), size: None, shape: hds_core::ColumnShape::Round }).unwrap();
         let p = add(&mut e, l, FurnitureKind::Plant, v(2.2, 4.0), 0.0);

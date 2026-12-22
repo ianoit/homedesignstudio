@@ -77,9 +77,18 @@ pub fn build_fence(points: &[DVec2], height: f64, style: FenceStyle, spacing: f6
                     let count = ((bay + 0.05) / (pw + 0.05)).floor().max(1.0) as usize;
                     let pitch = bay / count as f64;
                     let side = DVec2::new(-d.y, d.x) * 0.03;
+                    // Boards with pointed tops.
+                    let (top, tip) = (h - 0.03, pw * 0.6);
+                    let prof = [
+                        DVec2::new(-pw * 0.5, 0.05),
+                        DVec2::new(pw * 0.5, 0.05),
+                        DVec2::new(pw * 0.5, top - tip),
+                        DVec2::new(0.0, top),
+                        DVec2::new(-pw * 0.5, top - tip),
+                    ];
                     for q in 0..count {
                         let pc = p0 + d * (post * 0.5 + pitch * (q as f64 + 0.5)) + side;
-                        k.obox(0, pc, d, pw * 0.5, 0.01, 0.05, h - 0.03);
+                        k.profile(0, pc, d, &prof, 0.01);
                     }
                 }
                 FenceStyle::Slats => {

@@ -363,6 +363,10 @@ pub struct Roof {
     /// (relative to `center`, before rotation). `None` = the `size` rectangle.
     #[serde(default)]
     #[ts(as = "Option<Vec<[f64; 2]>>")] pub outline: Option<Vec<DVec2>>,
+    /// Refit to the floor's walls whenever they change (roofs made with
+    /// Auto roof). Moving or resizing the roof by hand turns this off.
+    #[serde(default)]
+    pub follow_walls: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]

@@ -159,7 +159,12 @@ baseOffset: number,
  * Orthogonal wall-face outline (L, T, U …) in the roof's local frame
  * (relative to `center`, before rotation). `None` = the `size` rectangle.
  */
-outline: Array<[number, number]> | null, };
+outline: Array<[number, number]> | null, 
+/**
+ * Refit to the floor's walls whenever they change (roofs made with
+ * Auto roof). Moving or resizing the roof by hand turns this off.
+ */
+followWalls: boolean, };
 
 export type BalconyKind = "balcony" | "terrace";
 
@@ -338,7 +343,11 @@ export type RoofPatch = { center?: [number, number], size?: [number, number], ro
  * Turn the roof's frame 90° while covering the same area (turns a
  * gable ridge or a shed's slope direction).
  */
-turnRidge?: boolean, };
+turnRidge?: boolean, 
+/**
+ * Follow the floor's walls (refits at once when switched on).
+ */
+followWalls?: boolean, };
 
 export type BalconyPatch = { kind?: BalconyKind, center?: [number, number], size?: [number, number], rotation?: number, thickness?: number, material?: string, railing?: boolean, railingHeight?: number, };
 

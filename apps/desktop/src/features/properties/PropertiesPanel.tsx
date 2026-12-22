@@ -507,7 +507,12 @@ function RoofProps({ r, doc, unit }: { r: Roof; doc: Document; unit: LengthUnit 
         {info && <ReadOnly label="Top above walls" value={formatLength(info.ridgeHeight, unit)} />}
       </Section>
       <Section title="Size & position">
-        {polygon && <p className="pb-1 text-[11px] text-[var(--muted)]">Follows the L/T/U shape of the walls. Changing the size scales that shape; use Auto roof again after moving walls.</p>}
+        <Toggle label="Follow walls" value={r.followWalls} onChange={(v) => patch({ followWalls: v })} />
+        <p className="pb-1 text-[11px] text-[var(--muted)]" data-testid="roof-follow-note">
+          {r.followWalls
+            ? `Refits to the walls of this floor whenever they change${polygon ? ', following their L/T/U shape' : ''}. Moving or resizing the roof by hand turns this off.`
+            : polygon ? 'Keeps its L/T/U shape; changing the size scales it. Turn on Follow walls to fit it to the walls again.' : 'Placed by hand. Turn on Follow walls to fit it to the walls of this floor.'}
+        </p>
         <LengthField label="Length" value={r.size[0]} unit={unit} hint="Along the ridge, to the outer wall face." onCommit={(v) => patch({ size: [v, r.size[1]] })} />
         <LengthField label="Width" value={r.size[1]} unit={unit} onCommit={(v) => patch({ size: [r.size[0], v] })} />
         <NumberField label="Rotation" value={r.rotation} suffix="°" onCommit={(v) => patch({ rotation: v })} />

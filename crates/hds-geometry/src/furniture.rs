@@ -757,6 +757,37 @@ mod tests {
         }
     }
 
+    /// The collision parts wrap the model: every vertex lies in some part,
+    /// and no part pokes out of the size box.
+    #[test]
+    fn collision_parts_wrap_every_item() {
+        for s in CATALOG {
+            let size = DVec3::from(s.size);
+            let kit = build(s.kind, size);
+            assert!(!kit.parts.is_empty(), "{:?} has no parts", s.kind);
+            let inside = |p: DVec3| {
+                kit.parts.iter().any(|q| {
+                    p.z >= q.z0 - 1e-3 && p.z <= q.z1 + 1e-3 && {
+                        let n = q.hull.len();
+                        (0..n).all(|i| (q.hull[(i + 1) % n] - q.hull[i]).perp_dot(p.truncate() - q.hull[i]) >= -1e-3 * (q.hull[(i + 1) % n] - q.hull[i]).length())
+                    }
+                })
+            };
+            for m in &kit.meshes {
+                for v in m.positions.chunks(3) {
+                    let p = DVec3::new(v[0] as f64, v[2] as f64, v[1] as f64);
+                    assert!(inside(p), "{:?}: vertex {p} outside every part", s.kind);
+                }
+            }
+            for q in &kit.parts {
+                assert!(q.z0 >= -1e-3 && q.z1 <= size.z + extra_height(s.kind) + 1e-3, "{:?} part height", s.kind);
+                for p in &q.hull {
+                    assert!(p.x.abs() <= size.x * 0.5 + 1e-3 && p.y.abs() <= size.y * 0.5 + 1e-3, "{:?} part outside footprint", s.kind);
+                }
+            }
+        }
+    }
+
     #[test]
     fn every_item_is_closed_and_has_a_plan_symbol() {
         for s in CATALOG {
