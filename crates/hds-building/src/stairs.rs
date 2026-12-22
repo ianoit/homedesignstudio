@@ -1,7 +1,7 @@
 //! Stair layout: derives risers, treads, step shapes and the stairwell
 //! opening from a parametric [`Stair`] and the floor-to-floor height.
 use hds_core::{Document, LevelId, Stair, StairShape, TurnSide};
-use hds_geometry::DVec2;
+use hds_geometry::{DVec2, DVec3};
 use serde::{Deserialize, Serialize};
 
 /// Maximum comfortable riser height (m).
@@ -10,6 +10,12 @@ pub const MAX_RISER: f64 = 0.18;
 pub const MIN_TREAD: f64 = 0.25;
 /// Recommended tread depth used for suggestions (m).
 pub const GOOD_TREAD: f64 = 0.28;
+/// Handrail height above the step nosing line (m).
+pub const RAIL_HEIGHT: f64 = 0.9;
+/// Maximum spacing between railing posts (m).
+const POST_SPACING: f64 = 1.2;
+/// Inset of the railing from the stair edge (m).
+const RAIL_INSET: f64 = 0.04;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,6 +44,41 @@ pub struct StairInfo {
     /// Arrow from the first step towards the top, for plan symbols.
     pub path: Vec<DVec2>,
     pub warnings: Vec<String>,
+    /// Railing bars (handrails and posts) as 3D segments; heights are
+    /// relative to the stair's floor level.
+    pub rails: Vec<(DVec3, DVec3)>,
+}
+
+/// One straight run of handrail in stair-local coordinates: plan points
+/// `a`→`b` with the nosing-line height at each end, and the step top
+/// function used to stand posts on the steps.
+struct RailRun {
+    a: DVec2,
+    b: DVec2,
+    ha: f64,
+    hb: f64,
+}
+
+fn rail_bars(runs: &[RailRun], step_top: &dyn Fn(DVec2) -> f64) -> Vec<(DVec3, DVec3)> {
+    let mut bars = Vec::new();
+    for r in runs {
+        let len = r.a.distance(r.b);
+        if len < 1e-6 {
+            continue;
+        }
+        let p3 = |p: DVec2, h: f64| DVec3::new(p.x, h, p.y);
+        bars.push((p3(r.a, r.ha + RAIL_HEIGHT), p3(r.b, r.hb + RAIL_HEIGHT)));
+        let posts = (len / POST_SPACING).ceil().max(1.0) as usize;
+        for i in 0..=posts {
+            let t = i as f64 / posts as f64;
+            // Keep posts slightly inside the run so they stand on a step.
+            let t = t.clamp(0.03, 0.97);
+            let p = r.a + (r.b - r.a) * t;
+            let rail_h = r.ha + (r.hb - r.ha) * t + RAIL_HEIGHT;
+            bars.push((p3(p, step_top(p)), p3(p, rail_h)));
+        }
+    }
+    bars
 }
 
 pub fn stair_rise(doc: &Document, s: &Stair) -> (f64, Option<LevelId>) {
@@ -120,12 +161,56 @@ pub fn layout(doc: &Document, s: &Stair) -> StairInfo {
             }
         }
     }
+    let rails = if s.railing {
+        let ri = hw - RAIL_INSET;
+        let runs: Vec<RailRun> = match s.shape {
+            StairShape::Straight => {
+                let t = tread;
+                // Nosing line: (x, R + x * R / T).
+                let h = |x: f64| r + x * r / t;
+                [-ri, ri].iter().map(|&y| RailRun { a: at(0.0, y), b: at(s.run, y), ha: h(0.0), hb: h(s.run) }).collect()
+            }
+            StairShape::LShape => {
+                let t1 = tread;
+                let t2 = second.unwrap_or(tread);
+                // The landing is the step that starts at the end of the first flight.
+                let landing = steps
+                    .iter()
+                    .find(|st| st.poly[0].distance(at(s.run, -hw)) < 1e-9)
+                    .map(|st| st.top)
+                    .expect("L-shaped layout always has a landing");
+                let h1 = |x: f64| r + x * r / t1;
+                let h2 = |y: f64| landing + r + (y - hw) * r / t2;
+                let (x0, x1, y_end) = (s.run, s.run + s.width, hw + s.second_run);
+                vec![
+                    // Inner side.
+                    RailRun { a: at(0.0, ri), b: at(x0 + RAIL_INSET, ri), ha: h1(0.0), hb: landing },
+                    RailRun { a: at(x0 + RAIL_INSET, ri), b: at(x0 + RAIL_INSET, y_end), ha: landing, hb: h2(y_end) },
+                    // Outer side, around the landing.
+                    RailRun { a: at(0.0, -ri), b: at(x0, -ri), ha: h1(0.0), hb: landing },
+                    RailRun { a: at(x0, -ri), b: at(x1 - RAIL_INSET, -ri), ha: landing, hb: landing },
+                    RailRun { a: at(x1 - RAIL_INSET, -ri), b: at(x1 - RAIL_INSET, hw), ha: landing, hb: landing },
+                    RailRun { a: at(x1 - RAIL_INSET, hw), b: at(x1 - RAIL_INSET, y_end), ha: landing, hb: h2(y_end) },
+                ]
+            }
+        };
+        let top_at = |p: DVec2| {
+            steps
+                .iter()
+                .filter(|st| hds_geometry::polygon::contains_point(&st.poly, p))
+                .map(|st| st.top)
+                .fold(0.0, f64::max)
+        };
+        rail_bars(&runs, &top_at)
+    } else {
+        Vec::new()
+    };
     if top_level.is_none() {
         warnings.push("This is the top floor, so the stair has no floor to reach. Add a floor above it.".into());
     }
     StairInfo {
         id: s.id, level: s.level, top_level, rise, risers: n, riser_height: r,
-        tread_depth: tread, second_tread_depth: second, steps, outline, path, warnings,
+        tread_depth: tread, second_tread_depth: second, steps, outline, path, warnings, rails,
     }
 }
 
@@ -161,6 +246,21 @@ mod tests {
     }
 
     #[test]
+    fn railing_is_90cm_above_nosing_and_optional() {
+        let (mut d, l) = doc_two_levels();
+        execute(&mut d, Command::AddStair { level: l, position: DVec2::ZERO, direction: 0.0, run: 4.5, width: None }).unwrap();
+        let id = *d.stairs.keys().next().unwrap();
+        let info = layout(&d, &d.stairs[&id]);
+        assert!(!info.rails.is_empty());
+        // The first bar is the left handrail: starts at first riser + 0.9 m.
+        let (a, b) = info.rails[0];
+        assert!((a.y - (info.riser_height + RAIL_HEIGHT)).abs() < 1e-9);
+        assert!((b.y - (info.rise + RAIL_HEIGHT)).abs() < 1e-9);
+        execute(&mut d, Command::UpdateStair { id, patch: hds_core::commands::StairPatch { railing: Some(false), ..Default::default() } }).unwrap();
+        assert!(layout(&d, &d.stairs[&id]).rails.is_empty());
+    }
+
+    #[test]
     fn short_stair_warns() {
         let (mut d, l) = doc_two_levels();
         execute(&mut d, Command::AddStair { level: l, position: DVec2::ZERO, direction: 90.0, run: 2.0, width: None }).unwrap();
@@ -177,6 +277,9 @@ mod tests {
         let info = layout(&d, &d.stairs[&id]);
         assert_eq!(info.steps.len(), info.risers - 1);
         assert_eq!(info.outline.len(), 6);
+        // Landing rail sits 0.9 m above the landing.
+        let flat: Vec<_> = info.rails.iter().filter(|(a, b)| (a.y - b.y).abs() < 1e-9 && (a.x - b.x).abs() + (a.z - b.z).abs() > 0.5).collect();
+        assert_eq!(flat.len(), 2, "two level rails around the landing");
         // Heights strictly increase by one riser per step.
         for (i, s) in info.steps.iter().enumerate() {
             assert!((s.top - (i + 1) as f64 * info.riser_height).abs() < 1e-9);

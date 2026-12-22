@@ -31,5 +31,11 @@ The 2D editor and the 3D view both render the same snapshot, and neither edits t
 ## Coordinates
 Plan uses metres with +y pointing down the screen. 3D is Y-up: plan (x, y) at height h maps to (x, h, y).
 
-## Known risks
-IPC transfers JSON floats (switch to binary for large scenes). O(n²) intersection pass in room detection is fine for houses but not for very large plans. Rooms with interior islands are not yet subtracted. TS types are mirrored by hand (`src/types/model.ts`).
+## Known risks / remaining debt
+- IPC sends meshes as JSON float arrays. Fine for houses; switch to binary (Tauri raw responses) for very large scenes.
+- TS protocol types in `src/types/model.ts` are mirrored by hand; consider generating them (e.g. `ts-rs`).
+- Room detection intersects all wall pairs (O(n²)); fine for houses, not for very large plans.
+
+## Geometry notes
+- Floors, slabs and ceilings are `room − cuts`, where cuts are islands (free-standing wall loops) and stairwells. Subtraction triangulates both polygons and clips convex pieces (`polygon::subtract_polygons`), so cuts may be concave, may touch walls and may overhang the room.
+- Each wall is one spec group producing three meshes (core, left face, right face); groups are hashed for incremental updates.

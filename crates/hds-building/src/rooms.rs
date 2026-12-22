@@ -32,18 +32,24 @@ pub fn rooms_for_level(doc: &Document, level: LevelId) -> Vec<Room> {
         (a.interior_point.y, a.interior_point.x).partial_cmp(&(b.interior_point.y, b.interior_point.x)).unwrap()
     });
     let tags: Vec<_> = doc.room_tags.values().filter(|t| t.level == level).collect();
-    let mut used = std::collections::HashSet::new();
+    // Each tag belongs to the smallest room containing its anchor (islands
+    // are excluded from their host room).
+    let inside = |g: &DetectedRoom, p: DVec2| polygon::contains_point(&g.boundary, p) && !g.holes.iter().any(|h| polygon::contains_point(h, p));
+    let owner: Vec<Option<usize>> = tags
+        .iter()
+        .map(|t| {
+            detected.iter().enumerate()
+                .filter(|(_, g)| inside(g, t.anchor))
+                .min_by(|a, b| a.1.gross_area.partial_cmp(&b.1.gross_area).unwrap())
+                .map(|(i, _)| i)
+        })
+        .collect();
     let mut generic_count = 0;
     detected
         .into_iter()
-        .map(|g| {
-            let tag = tags
-                .iter()
-                .find(|t| !used.contains(&t.id) && polygon::contains_point(&g.boundary, t.anchor))
-                .copied();
-            if let Some(t) = tag {
-                used.insert(t.id);
-            }
+        .enumerate()
+        .map(|(i, g)| {
+            let tag = tags.iter().zip(&owner).find(|(_, o)| **o == Some(i)).map(|(t, _)| *t);
             let kind = tag.map_or(RoomKind::Generic, |t| t.kind);
             let name = match tag {
                 Some(t) => t.name.clone(),

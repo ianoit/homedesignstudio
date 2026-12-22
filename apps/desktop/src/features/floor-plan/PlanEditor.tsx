@@ -208,7 +208,10 @@ export function PlanEditor() {
         if (d < w.thickness / 2 + tol && (!best || d < best.d)) best = { w, d };
       }
       if (best) return { type: 'wall' as const, id: best.w.id };
-      const room = rooms.find((r) => pointInPolygon(p, r.inner));
+      // Smallest room first so islands (closets) win over their host room.
+      const room = [...rooms]
+        .sort((a, b) => a.grossArea - b.grossArea)
+        .find((r) => pointInPolygon(p, r.inner) && !r.innerHoles.some((h) => pointInPolygon(p, h)));
       if (room) return { type: 'room' as const, key: room.key };
       return null;
     },
@@ -622,9 +625,11 @@ export function PlanEditor() {
 }
 
 function RoomShape({ room, selected, px }: { room: Room; selected: boolean; px: number }) {
+  const ring = (pts: Vec2[]) => `M ${pts.map((p) => p.join(' ')).join(' L ')} Z`;
   return (
-    <polygon
-      points={room.inner.map((p) => p.join(',')).join(' ')}
+    <path
+      d={[room.inner, ...room.innerHoles].map(ring).join(' ')}
+      fillRule="evenodd"
       fill={ROOM_FILL[room.kind] ?? ROOM_FILL.generic}
       stroke={selected ? 'var(--accent)' : 'none'}
       strokeWidth={2 * px}

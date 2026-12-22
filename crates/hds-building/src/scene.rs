@@ -1,8 +1,9 @@
 //! 3D scene generation from the parametric model.
 //!
 //! Generation is split into two steps:
-//! 1. Build lightweight, serialisable *specs* for every element on a level
-//!    (cheap: joins and parameters only).
+//! 1. Build lightweight, serialisable *specs* for every element group on a
+//!    level (cheap: joins and parameters only). One spec may produce several
+//!    meshes (e.g. a wall's core and its two faces with different finishes).
 //! 2. Hash each spec and build meshes only for specs whose hash changed.
 //!
 //! This makes edits incremental: moving one wall re-meshes that wall, its
@@ -15,7 +16,7 @@ use hds_core::{Column, ColumnShape, Document, Level, LevelId, OpeningKind};
 use hds_geometry::mesh::Mesh;
 use hds_geometry::polygon;
 use hds_geometry::wall::{compute_footprints, extrude_wall_split, Footprint, OpeningCut, WallSeg};
-use hds_geometry::DVec2;
+use hds_geometry::{DVec2, DVec3};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +26,7 @@ use crate::rooms::Room;
 const FINISH_THICKNESS: f64 = 0.01;
 const FRAME: f64 = 0.05;
 const FRAME_DEPTH: f64 = 0.07;
+const RAIL_SIZE: f64 = 0.04;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,12 +40,13 @@ pub enum ElementKind {
     DoorLeaf,
     Column,
     Stair,
+    Railing,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SceneElement {
-    /// Unique key, e.g. `wall:<id>` or `opening:<id>:glass`.
+    /// Unique key, e.g. `wall:<id>:left` or `opening:<id>:glass`.
     pub key: String,
     pub kind: ElementKind,
     /// Id of the model entity this mesh represents (for picking).
@@ -63,32 +66,41 @@ pub struct ScenePatch {
     pub removed: Vec<String>,
 }
 
-/// Pure description of an element; hashing it detects changes.
+/// Pure geometric description of an element group; hashing it detects changes.
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "t")]
 pub enum Spec {
-    /// One part of a wall: `Core` (top/bottom/caps/reveals), `Left` or `Right` face.
-    Wall { part: WallPart, seg: WallSeg, fp: Footprint, base: f64, height: f64, cuts: Vec<OpeningCut> },
-    Slab { poly: Vec<DVec2>, holes: Vec<Vec<DVec2>>, bottom: f64, top: f64 },
-    Ceiling { poly: Vec<DVec2>, holes: Vec<Vec<DVec2>>, h: f64 },
-    Steps { steps: Vec<(Vec<DVec2>, f64)>, base: f64 },
-    OpeningPart { part: Part, center: DVec2, dir: DVec2, width: f64, depth: f64, bottom: f64, top: f64, flip: bool },
+    /// Outputs: [core (top/bottom/caps/reveals), left face, right face].
+    Wall { seg: WallSeg, fp: Footprint, base: f64, height: f64, cuts: Vec<OpeningCut> },
+    /// `poly - cuts` extruded. Output: [prism].
+    Slab { poly: Vec<DVec2>, cuts: Vec<Vec<DVec2>>, bottom: f64, top: f64 },
+    /// Downward-facing `poly - cuts`. Output: [surface].
+    Ceiling { poly: Vec<DVec2>, cuts: Vec<Vec<DVec2>>, h: f64 },
+    /// Outputs: [steps, railing].
+    Stair { steps: Vec<(Vec<DVec2>, f64)>, rails: Vec<(DVec3, DVec3)>, base: f64 },
+    /// Output: [part].
+    OpeningPart { part: Part, center: DVec2, dir: DVec2, width: f64, depth: f64, bottom: f64, top: f64 },
 }
-
-#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
-pub enum WallPart { Core, Left, Right }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq)]
 pub enum Part { WindowFrame, WindowGlass, DoorFrame, DoorLeaf }
 
+/// Rendering metadata of one output mesh.
 #[derive(Debug, Clone, Serialize)]
-pub struct ElementSpec {
+pub struct Output {
     pub key: String,
     pub kind: ElementKind,
-    pub entity: String,
-    pub level: LevelId,
     pub material: String,
     pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ElementSpec {
+    /// Group key used for change tracking.
+    pub key: String,
+    pub entity: String,
+    pub level: LevelId,
+    pub outputs: Vec<Output>,
     pub spec: Spec,
 }
 
@@ -99,38 +111,61 @@ impl ElementSpec {
         h.finish()
     }
 
-    pub fn build(&self) -> SceneElement {
-        let mut mesh = Mesh::default();
-        match &self.spec {
-            Spec::Wall { part, seg, fp, base, height, cuts } => {
+    /// Build all output meshes (one geometry evaluation per group).
+    pub fn build(&self) -> Vec<SceneElement> {
+        let meshes: Vec<Mesh> = match &self.spec {
+            Spec::Wall { seg, fp, base, height, cuts } => {
                 let (mut l, mut r, mut core) = (Mesh::default(), Mesh::default(), Mesh::default());
                 extrude_wall_split(seg, fp, *base, *height, cuts, &mut l, &mut r, &mut core);
-                mesh = match part { WallPart::Core => core, WallPart::Left => l, WallPart::Right => r };
+                vec![core, l, r]
             }
-            Spec::Slab { poly, holes, bottom, top } => mesh.add_prism_with_holes(poly, holes, *bottom, *top),
-            Spec::Ceiling { poly, holes, h } => {
-                let merged = hds_geometry::triangulate::bridge_holes(poly, holes);
-                mesh.add_horizontal_polygon(&merged, *h, false)
+            Spec::Slab { poly, cuts, bottom, top } => {
+                let mut m = Mesh::default();
+                m.add_prism_minus(poly, cuts, *bottom, *top);
+                vec![m]
             }
-            Spec::Steps { steps, base } => {
+            Spec::Ceiling { poly, cuts, h } => {
+                let mut m = Mesh::default();
+                m.add_horizontal_minus(poly, cuts, *h, false);
+                vec![m]
+            }
+            Spec::Stair { steps, rails, base } => {
+                let mut m = Mesh::default();
                 for (poly, top) in steps {
-                    mesh.add_prism(poly, *base, base + top);
+                    m.add_prism(poly, *base, base + top);
                 }
+                let mut r = Mesh::default();
+                let lift = DVec3::new(0.0, *base, 0.0);
+                for (a, b) in rails {
+                    r.add_bar(*a + lift, *b + lift, RAIL_SIZE);
+                }
+                vec![m, r]
             }
-            Spec::OpeningPart { part, center, dir, width, depth, bottom, top, flip: _ } => {
-                build_opening_part(&mut mesh, *part, *center, *dir, *width, *depth, *bottom, *top)
+            Spec::OpeningPart { part, center, dir, width, depth, bottom, top } => {
+                let mut m = Mesh::default();
+                build_opening_part(&mut m, *part, *center, *dir, *width, *depth, *bottom, *top);
+                vec![m]
             }
-        }
-        SceneElement {
-            key: self.key.clone(),
-            kind: self.kind,
-            entity: self.entity.clone(),
-            level: self.level,
-            material: self.material.clone(),
-            color: self.color.clone(),
-            mesh,
-        }
+        };
+        debug_assert_eq!(meshes.len(), self.outputs.len());
+        self.outputs
+            .iter()
+            .zip(meshes)
+            .map(|(o, mesh)| SceneElement {
+                key: o.key.clone(),
+                kind: o.kind,
+                entity: self.entity.clone(),
+                level: self.level,
+                material: o.material.clone(),
+                color: o.color.clone(),
+                mesh,
+            })
+            .collect()
     }
+}
+
+fn out(key: String, kind: ElementKind, material: impl Into<String>, color: Option<String>) -> Output {
+    Output { key, kind, material: material.into(), color }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -193,7 +228,7 @@ pub fn side_faces_room(seg: &WallSeg, rooms: &[Room]) -> [bool; 2] {
 
 /// Build all element specs for one level.
 pub fn level_specs(doc: &Document, level: &Level, rooms: &[Room]) -> Vec<ElementSpec> {
-    let mut out = Vec::new();
+    let mut specs = Vec::new();
     let walls: Vec<_> = doc.walls_on(level.id).collect();
     let segs: Vec<WallSeg> = walls.iter().map(|w| WallSeg { start: w.start, end: w.end, thickness: w.thickness }).collect();
     let fps = compute_footprints(&segs, hds_core::commands::NODE_MERGE_DISTANCE);
@@ -204,32 +239,34 @@ pub fn level_specs(doc: &Document, level: &Level, rooms: &[Room]) -> Vec<Element
         let cuts: Vec<OpeningCut> = ops.iter().map(|o| OpeningCut { center: o.offset, width: o.width, sill: o.sill, height: o.height }).collect();
         let exterior = w.exterior_material.clone().unwrap_or_else(|| doc.settings.default_exterior_material.clone());
         let [left_inside, right_inside] = side_faces_room(seg, rooms);
-        for (part, suffix, inside) in [(WallPart::Core, "", true), (WallPart::Left, ":left", left_inside), (WallPart::Right, ":right", right_inside)] {
-            out.push(ElementSpec {
-                key: format!("wall:{}{suffix}", w.id),
-                kind: ElementKind::Wall,
-                entity: w.id.to_string(),
-                level: level.id,
-                material: if inside { w.material.clone() } else { exterior.clone() },
-                // The colour override is an interior paint colour.
-                color: if inside { w.color.clone() } else { None },
-                spec: Spec::Wall { part, seg: *seg, fp: *fp, base, height, cuts: cuts.clone() },
-            });
-        }
+        // The colour override is an interior paint colour.
+        let face = |suffix: &str, inside: bool| {
+            if inside {
+                out(format!("wall:{}{suffix}", w.id), ElementKind::Wall, w.material.clone(), w.color.clone())
+            } else {
+                out(format!("wall:{}{suffix}", w.id), ElementKind::Wall, exterior.clone(), None)
+            }
+        };
+        specs.push(ElementSpec {
+            key: format!("wall:{}", w.id),
+            entity: w.id.to_string(),
+            level: level.id,
+            outputs: vec![face("", true), face(":left", left_inside), face(":right", right_inside)],
+            spec: Spec::Wall { seg: *seg, fp: *fp, base, height, cuts },
+        });
         let d = w.dir();
         for o in ops {
             let center = w.start + d * o.offset;
             let (bottom, top) = (base + o.sill, base + o.sill + o.height);
             let depth = FRAME_DEPTH.min(w.thickness);
             let mut part = |suffix: &str, part: Part, kind: ElementKind, material: &str| {
-                out.push(ElementSpec {
-                    key: format!("opening:{}:{suffix}", o.id),
-                    kind,
+                let key = format!("opening:{}:{suffix}", o.id);
+                specs.push(ElementSpec {
+                    key: key.clone(),
                     entity: o.id.to_string(),
                     level: level.id,
-                    material: material.into(),
-                    color: None,
-                    spec: Spec::OpeningPart { part, center, dir: d, width: o.width, depth, bottom, top, flip: o.flip },
+                    outputs: vec![out(key, kind, material, None)],
+                    spec: Spec::OpeningPart { part, center, dir: d, width: o.width, depth, bottom, top },
                 });
             };
             match o.kind {
@@ -246,79 +283,77 @@ pub fn level_specs(doc: &Document, level: &Level, rooms: &[Room]) -> Vec<Element
         }
     }
     for c in doc.columns.values().filter(|c| c.level == level.id) {
-        out.push(ElementSpec {
-            key: format!("column:{}", c.id),
-            kind: ElementKind::Column,
+        let key = format!("column:{}", c.id);
+        specs.push(ElementSpec {
+            key: key.clone(),
             entity: c.id.to_string(),
             level: level.id,
-            material: c.material.clone(),
-            color: None,
-            spec: Spec::Slab { poly: column_outline(c), holes: vec![], bottom: base, top: base + c.height.unwrap_or(level.height) },
+            outputs: vec![out(key, ElementKind::Column, c.material.clone(), None)],
+            spec: Spec::Slab { poly: column_outline(c), cuts: vec![], bottom: base, top: base + c.height.unwrap_or(level.height) },
         });
     }
-    // Stairs starting on this level.
-    for s in doc.stairs.values().filter(|s| s.level == level.id) {
-        let info = crate::stairs::layout(doc, s);
-        out.push(ElementSpec {
-            key: format!("stair:{}", s.id),
-            kind: ElementKind::Stair,
+    let infos = crate::stairs::all_stairs(doc);
+    for info in infos.iter().filter(|i| i.level == level.id) {
+        let s = &doc.stairs[&info.id];
+        let key = format!("stair:{}", s.id);
+        specs.push(ElementSpec {
+            key: key.clone(),
             entity: s.id.to_string(),
             level: level.id,
-            material: s.material.clone(),
-            color: None,
-            spec: Spec::Steps { steps: info.steps.into_iter().map(|st| (st.poly, st.top)).collect(), base },
+            outputs: vec![
+                out(key.clone(), ElementKind::Stair, s.material.clone(), None),
+                out(format!("{key}:railing"), ElementKind::Railing, "metal-black", None),
+            ],
+            spec: Spec::Stair { steps: info.steps.iter().map(|st| (st.poly.clone(), st.top)).collect(), rails: info.rails.clone(), base },
         });
     }
-    // Stairwell openings: stairs arriving at this level cut the slab/floor,
+    // Stairwells: stairs arriving at this level cut its slab and floor;
     // stairs leaving this level cut its ceiling.
-    let arriving: Vec<Vec<DVec2>> = doc.stairs.values()
-        .map(|s| crate::stairs::layout(doc, s))
-        .filter(|i| i.top_level == Some(level.id))
-        .map(|i| i.outline)
-        .collect();
-    let leaving: Vec<Vec<DVec2>> = doc.stairs.values()
-        .filter(|s| s.level == level.id)
-        .map(|s| crate::stairs::layout(doc, s))
-        .filter(|i| i.top_level.is_some())
-        .map(|i| i.outline)
-        .collect();
-    let holes_in = |poly: &[DVec2], cands: &[Vec<DVec2>]| -> Vec<Vec<DVec2>> {
-        cands.iter().filter(|h| h.iter().all(|p| polygon::contains_point(poly, *p))).cloned().collect()
+    let arriving: Vec<Vec<DVec2>> = infos.iter().filter(|i| i.top_level == Some(level.id)).map(|i| i.outline.clone()).collect();
+    let leaving: Vec<Vec<DVec2>> = infos.iter().filter(|i| i.level == level.id && i.top_level.is_some()).map(|i| i.outline.clone()).collect();
+    let overlapping = |poly: &[DVec2], cands: &[Vec<DVec2>]| -> Vec<Vec<DVec2>> {
+        let (pmin, pmax) = polygon::bbox(poly);
+        cands.iter().filter(|c| {
+            let (cmin, cmax) = polygon::bbox(c);
+            cmax.x > pmin.x && cmin.x < pmax.x && cmax.y > pmin.y && cmin.y < pmax.y
+        }).cloned().collect()
     };
     for r in rooms {
         let g = &r.geometry;
-        out.push(ElementSpec {
-            key: format!("slab:{}", r.key),
-            kind: ElementKind::Slab,
+        let mut slab_cuts = g.holes.clone();
+        slab_cuts.extend(overlapping(&g.boundary, &arriving));
+        let mut floor_cuts = g.inner_holes.clone();
+        floor_cuts.extend(overlapping(&g.inner, &arriving));
+        let mut ceiling_cuts = g.inner_holes.clone();
+        ceiling_cuts.extend(overlapping(&g.inner, &leaving));
+        let group = |prefix: &str| format!("{prefix}:{}", r.key);
+        specs.push(ElementSpec {
+            key: group("slab"),
             entity: r.key.clone(),
             level: level.id,
-            material: mats::DEFAULT_SLAB_MATERIAL.into(),
-            color: None,
-            spec: Spec::Slab { poly: g.boundary.clone(), holes: holes_in(&g.boundary, &arriving), bottom: base - level.slab_thickness.max(FINISH_THICKNESS * 2.0), top: base - FINISH_THICKNESS },
+            outputs: vec![out(group("slab"), ElementKind::Slab, mats::DEFAULT_SLAB_MATERIAL, None)],
+            spec: Spec::Slab { poly: g.boundary.clone(), cuts: slab_cuts, bottom: base - level.slab_thickness.max(FINISH_THICKNESS * 2.0), top: base - FINISH_THICKNESS },
         });
-        out.push(ElementSpec {
-            key: format!("floor:{}", r.key),
-            kind: ElementKind::Floor,
+        specs.push(ElementSpec {
+            key: group("floor"),
             entity: r.key.clone(),
             level: level.id,
-            material: r.floor_material.clone(),
-            color: None,
-            spec: Spec::Slab { poly: g.inner.clone(), holes: holes_in(&g.inner, &arriving), bottom: base - FINISH_THICKNESS, top: base },
+            outputs: vec![out(group("floor"), ElementKind::Floor, r.floor_material.clone(), None)],
+            spec: Spec::Slab { poly: g.inner.clone(), cuts: floor_cuts, bottom: base - FINISH_THICKNESS, top: base },
         });
-        out.push(ElementSpec {
-            key: format!("ceiling:{}", r.key),
-            kind: ElementKind::Ceiling,
+        specs.push(ElementSpec {
+            key: group("ceiling"),
             entity: r.key.clone(),
             level: level.id,
-            material: mats::DEFAULT_CEILING_MATERIAL.into(),
-            color: None,
-            spec: Spec::Ceiling { poly: g.inner.clone(), holes: holes_in(&g.inner, &leaving), h: base + level.height },
+            outputs: vec![out(group("ceiling"), ElementKind::Ceiling, mats::DEFAULT_CEILING_MATERIAL, None)],
+            spec: Spec::Ceiling { poly: g.inner.clone(), cuts: ceiling_cuts, h: base + level.height },
         });
     }
-    out
+    specs
 }
 
-/// Build meshes for specs in parallel.
-pub fn build_all(specs: &[&ElementSpec]) -> Vec<SceneElement> {
-    specs.par_iter().map(|s| s.build()).filter(|e| !e.mesh.is_empty()).collect()
+/// Build meshes for specs in parallel. Empty meshes are kept so callers can
+/// tell which output keys no longer exist.
+pub fn build_all(specs: &[&ElementSpec]) -> Vec<Vec<SceneElement>> {
+    specs.par_iter().map(|s| s.build()).collect()
 }

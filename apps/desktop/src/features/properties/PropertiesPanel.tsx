@@ -402,6 +402,7 @@ function StairProps({ s, info, doc, unit }: { s: Stair; info: StairInfo; doc: Do
         </div>
         <SelectField label="Material" value={s.material} options={materialOptions(doc, ['wood', 'concrete', 'stone', 'marble', 'granite', 'ceramic', 'metal'])}
           onChange={(v) => patch({ material: v })} />
+        <Toggle label="Handrails" value={s.railing} onChange={(v) => patch({ railing: v })} />
       </Section>
       <Section title="Calculated">
         <ReadOnly label="Connects" value={`${levelName(s.level)} → ${levelName(info.topLevel)}`} />

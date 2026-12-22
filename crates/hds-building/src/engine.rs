@@ -39,8 +39,8 @@ pub struct Engine {
     dirty: bool,
     pub path: Option<PathBuf>,
     rooms: BTreeMap<LevelId, Vec<Room>>,
-    /// Last emitted element hashes: key -> (level, hash).
-    emitted: HashMap<String, (LevelId, u64)>,
+    /// Last emitted spec groups by group key.
+    emitted: HashMap<String, Emitted>,
 }
 
 impl Engine {
@@ -128,7 +128,7 @@ impl Engine {
         let ids: Vec<LevelId> = self.doc.levels.iter().map(|l| l.id).collect();
         self.rooms.retain(|k, _| ids.contains(k));
         for id in ids {
-            if levels.map_or(true, |s| s.contains(&id)) {
+            if levels.is_none_or(|s| s.contains(&id)) {
                 self.rooms.insert(id, rooms_for_level(&self.doc, id));
             }
         }
@@ -143,7 +143,7 @@ impl Engine {
     }
 
     fn scene_patch(&mut self, levels: Option<&BTreeSet<LevelId>>) -> ScenePatch {
-        let in_scope = |l: &LevelId| levels.map_or(true, |s| s.contains(l));
+        let in_scope = |l: &LevelId| levels.is_none_or(|s| s.contains(l));
         let mut specs = Vec::new();
         for level in self.doc.levels.iter().filter(|l| in_scope(&l.id)) {
             let rooms = self.rooms.get(&level.id).map(Vec::as_slice).unwrap_or(&[]);
@@ -151,31 +151,52 @@ impl Engine {
         }
         let mut present = std::collections::HashSet::new();
         let mut changed = Vec::new();
-        let mut hashes = Vec::new();
         for s in &specs {
             let h = s.content_hash();
             present.insert(s.key.clone());
-            if self.emitted.get(&s.key).map(|e| e.1) != Some(h) {
-                changed.push(s);
-                hashes.push((s.key.clone(), s.level, h));
+            if self.emitted.get(&s.key).map(|e| e.hash) != Some(h) {
+                changed.push((s, h));
             }
         }
         let level_ids: Vec<LevelId> = self.doc.levels.iter().map(|l| l.id).collect();
-        let removed: Vec<String> = self
+        let gone: Vec<String> = self
             .emitted
             .iter()
-            .filter(|(k, (l, _))| (!level_ids.contains(l) || in_scope(l)) && !present.contains(*k))
+            .filter(|(k, e)| (!level_ids.contains(&e.level) || in_scope(&e.level)) && !present.contains(*k))
             .map(|(k, _)| k.clone())
             .collect();
-        for k in &removed {
-            self.emitted.remove(k);
+        let mut removed: Vec<String> = Vec::new();
+        for k in &gone {
+            if let Some(e) = self.emitted.remove(k) {
+                removed.extend(e.outputs);
+            }
         }
-        let upserts = build_all(&changed);
-        for (k, l, h) in hashes {
-            self.emitted.insert(k, (l, h));
+        let refs: Vec<&crate::scene::ElementSpec> = changed.iter().map(|(s, _)| *s).collect();
+        let built = build_all(&refs);
+        let mut upserts = Vec::new();
+        for ((spec, hash), elements) in changed.into_iter().zip(built) {
+            let previous = self.emitted.remove(&spec.key).map(|e| e.outputs).unwrap_or_default();
+            let mut outputs = Vec::new();
+            for el in elements {
+                if el.mesh.is_empty() {
+                    continue;
+                }
+                outputs.push(el.key.clone());
+                upserts.push(el);
+            }
+            // Outputs that existed before but are empty now must be removed.
+            removed.extend(previous.into_iter().filter(|k| !outputs.contains(k)));
+            self.emitted.insert(spec.key.clone(), Emitted { level: spec.level, hash, outputs });
         }
         ScenePatch { full: false, upserts, removed }
     }
+}
+
+/// What was last sent to the client for one spec group.
+struct Emitted {
+    level: LevelId,
+    hash: u64,
+    outputs: Vec<String>,
 }
 
 #[cfg(test)]
@@ -278,6 +299,7 @@ mod tests {
                 // Top faces only (normal +Y).
                 m.indices.chunks(3).filter(|t| m.normals[t[0] as usize * 3 + 1] > 0.9)
                     .map(|t| (p(t[1]) - p(t[0])).cross(p(t[2]) - p(t[0])).length() * 0.5).sum::<f64>()
+
             }).sum()
         };
         let before = floor_area(&mut e);

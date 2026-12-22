@@ -74,7 +74,7 @@ pub fn contains_point(poly: &[DVec2], p: DVec2) -> bool {
 pub fn simplify(poly: &[DVec2], eps: f64) -> Vec<DVec2> {
     let mut pts: Vec<DVec2> = Vec::with_capacity(poly.len());
     for &p in poly {
-        if pts.last().map_or(true, |l: &DVec2| l.distance(p) > eps) {
+        if pts.last().is_none_or(|l: &DVec2| l.distance(p) > eps) {
             pts.push(p);
         }
     }
@@ -100,6 +100,132 @@ pub fn simplify(poly: &[DVec2], eps: f64) -> Vec<DVec2> {
         }
     }
     pts
+}
+
+/// Offset each edge outward (positive) or inward (negative) by its own
+/// distance, regardless of winding. Returns `None` if the result inverts.
+pub fn offset_per_edge(poly: &[DVec2], outward: &[f64]) -> Option<Vec<DVec2>> {
+    let inward: Vec<f64> = outward.iter().map(|o| -o).collect();
+    let n = poly.len();
+    if n < 3 || outward.len() != n {
+        return None;
+    }
+    let ccw = signed_area(poly) > 0.0;
+    let lines: Vec<(DVec2, DVec2)> = (0..n)
+        .map(|i| {
+            let a = poly[i];
+            let b = poly[(i + 1) % n];
+            let d = (b - a).normalize_or_zero();
+            let inn = if ccw { DVec2::new(-d.y, d.x) } else { DVec2::new(d.y, -d.x) };
+            (a + inn * inward[i], d)
+        })
+        .collect();
+    let out: Vec<DVec2> = (0..n)
+        .map(|i| {
+            let prev = lines[(i + n - 1) % n];
+            let cur = lines[i];
+            line_intersection(prev.0, prev.1, cur.0, cur.1).unwrap_or(cur.0)
+        })
+        .collect();
+    let (a0, a1) = (signed_area(poly), signed_area(&out));
+    (a1.signum() == a0.signum() && a1.abs() > 1e-9).then_some(out)
+}
+
+/// Split a convex polygon by the line through `p` with direction `d`.
+/// Returns (left part, right part) in math orientation; either may be empty.
+pub fn split_convex(poly: &[DVec2], p: DVec2, d: DVec2) -> (Vec<DVec2>, Vec<DVec2>) {
+    let side = |q: DVec2| cross(d, q - p);
+    let (mut left, mut right) = (Vec::new(), Vec::new());
+    let n = poly.len();
+    for i in 0..n {
+        let a = poly[i];
+        let b = poly[(i + 1) % n];
+        let (sa, sb) = (side(a), side(b));
+        // Points within EPS of the line belong to both sides; a crossing is
+        // only inserted between points clearly on opposite sides.
+        const EPS: f64 = 1e-12;
+        if sa >= -EPS { left.push(a); }
+        if sa <= EPS { right.push(a); }
+        if (sa > EPS && sb < -EPS) || (sa < -EPS && sb > EPS) {
+            let x = a + (b - a) * (sa / (sa - sb));
+            left.push(x);
+            right.push(x);
+        }
+    }
+    let clean = |v: Vec<DVec2>| if v.len() >= 3 && area(&v) > 1e-10 { v } else { Vec::new() };
+    (clean(left), clean(right))
+}
+
+/// `subject - clip` for convex polygons, as a list of convex pieces.
+pub fn subtract_convex(subject: &[DVec2], clip: &[DVec2]) -> Vec<Vec<DVec2>> {
+    let mut clip = clip.to_vec();
+    if signed_area(&clip) < 0.0 {
+        clip.reverse();
+    }
+    let mut out = Vec::new();
+    let mut rest = subject.to_vec();
+    for i in 0..clip.len() {
+        if rest.is_empty() {
+            break;
+        }
+        let a = clip[i];
+        let b = clip[(i + 1) % clip.len()];
+        // For a CCW clip polygon its interior is on the left of each edge.
+        let (inside, outside) = split_convex(&rest, a, b - a);
+        if !outside.is_empty() {
+            out.push(outside);
+        }
+        rest = inside;
+    }
+    out
+}
+
+/// `poly - cuts` as convex pieces. `poly` may be concave; cuts may be
+/// concave and may extend beyond `poly`.
+pub fn subtract_polygons(poly: &[DVec2], cuts: &[Vec<DVec2>]) -> Vec<Vec<DVec2>> {
+    let tri = |p: &[DVec2]| -> Vec<Vec<DVec2>> {
+        crate::triangulate::triangulate(p).chunks(3).map(|t| t.iter().map(|&i| p[i as usize]).collect()).collect()
+    };
+    let mut pieces = tri(poly);
+    for cut in cuts {
+        let (cmin, cmax) = bbox(cut);
+        for part in tri(cut) {
+            let mut next = Vec::with_capacity(pieces.len());
+            for piece in pieces {
+                let (pmin, pmax) = bbox(&piece);
+                if pmax.x < cmin.x || pmin.x > cmax.x || pmax.y < cmin.y || pmin.y > cmax.y {
+                    next.push(piece);
+                } else {
+                    next.extend(subtract_convex(&piece, &part));
+                }
+            }
+            pieces = next;
+        }
+    }
+    pieces
+}
+
+/// Parts of segment `a-b` (as parameter intervals) split at every crossing
+/// with the edges of `polys`, keeping those whose probe point passes `keep`.
+/// The probe is the interval midpoint nudged by `nudge` (a plan offset).
+pub fn split_segment_by(a: DVec2, b: DVec2, polys: &[&[DVec2]], nudge: DVec2, keep: impl Fn(DVec2) -> bool) -> Vec<(DVec2, DVec2)> {
+    let mut ts = vec![0.0, 1.0];
+    for poly in polys {
+        for i in 0..poly.len() {
+            let (c, d) = (poly[i], poly[(i + 1) % poly.len()]);
+            if let Some((t, _)) = crate::segment::segment_intersection(a, b, c, d, 1e-9) {
+                ts.push(t);
+            }
+        }
+    }
+    ts.sort_by(|x, y| x.partial_cmp(y).unwrap());
+    ts.dedup_by(|x, y| (*x - *y).abs() < 1e-9);
+    ts.windows(2)
+        .filter_map(|w| {
+            let (p, q) = (a + (b - a) * w[0], a + (b - a) * w[1]);
+            keep((p + q) * 0.5 + nudge).then_some((p, q))
+        })
+        .collect()
 }
 
 /// Offset each edge of a CCW polygon inward by its own distance
@@ -191,6 +317,45 @@ mod tests {
         let sq = square(4.0);
         let inset = inset_per_edge(&sq, &[0.1; 4]).unwrap();
         assert!((area(&inset) - 3.8 * 3.8).abs() < 1e-9);
+    }
+
+    #[test]
+    fn subtract_rect_from_square_touching_edge() {
+        let sq = square(4.0);
+        // Hole flush with the left edge and sticking out of it.
+        let cut = vec![DVec2::new(-1.0, 1.0), DVec2::new(1.0, 1.0), DVec2::new(1.0, 3.0), DVec2::new(-1.0, 3.0)];
+        let pieces = subtract_polygons(&sq, &[cut]);
+        let a: f64 = pieces.iter().map(|p| area(p)).sum();
+        assert!((a - (16.0 - 2.0)).abs() < 1e-9, "{a}");
+    }
+
+    #[test]
+    fn subtract_l_shape_from_concave_room() {
+        let l = vec![
+            DVec2::new(0.0, 0.0), DVec2::new(6.0, 0.0), DVec2::new(6.0, 3.0),
+            DVec2::new(3.0, 3.0), DVec2::new(3.0, 6.0), DVec2::new(0.0, 6.0),
+        ];
+        let cut = vec![
+            DVec2::new(1.0, 1.0), DVec2::new(5.0, 1.0), DVec2::new(5.0, 2.0),
+            DVec2::new(2.0, 2.0), DVec2::new(2.0, 5.0), DVec2::new(1.0, 5.0),
+        ];
+        let pieces = subtract_polygons(&l, std::slice::from_ref(&cut));
+        let a: f64 = pieces.iter().map(|p| area(p)).sum();
+        assert!((a - (27.0 - area(&cut))).abs() < 1e-9, "{a}");
+    }
+
+    #[test]
+    fn subtraction_is_exact_with_float_noise() {
+        let room = vec![DVec2::new(0.075, 0.07500000000000018), DVec2::new(3.95, 0.075), DVec2::new(3.95, 5.925), DVec2::new(0.07500000000000018, 5.925)];
+        let cut = vec![DVec2::new(0.5, 0.8), DVec2::new(0.5000000000000002, 5.3), DVec2::new(1.5000000000000002, 5.3), DVec2::new(1.5, 0.8)];
+        let a: f64 = subtract_polygons(&room, &[cut]).iter().map(|p| area(p)).sum();
+        assert!((a - (area(&room) - 4.5)).abs() < 1e-9, "{a}");
+    }
+
+    #[test]
+    fn offset_grows_square() {
+        let grown = offset_per_edge(&square(2.0), &[0.5; 4]).unwrap();
+        assert!((area(&grown) - 9.0).abs() < 1e-9);
     }
 
     #[test]

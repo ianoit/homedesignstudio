@@ -92,6 +92,7 @@ pub struct StairPatch {
     pub second_run: Option<f64>,
     pub turn: Option<TurnSide>,
     pub material: Option<String>,
+    pub railing: Option<bool>,
 }
 
 /// Elements addressed by cross-floor operations.
@@ -342,7 +343,7 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
             let s = Stair {
                 id: StairId::new(), level, position: finite(position)?, direction,
                 width: width.unwrap_or(1.0), shape: StairShape::Straight, run, second_run: 1.5,
-                turn: TurnSide::Left, material: crate::materials::DEFAULT_FLOOR_MATERIAL.into(),
+                turn: TurnSide::Left, material: crate::materials::DEFAULT_FLOOR_MATERIAL.into(), railing: true,
             };
             validate_stair(&s)?;
             ed.put_stair(s);
@@ -357,6 +358,7 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
             if let Some(v) = patch.run { s.run = v; }
             if let Some(v) = patch.second_run { s.second_run = v; }
             if let Some(v) = patch.turn { s.turn = v; }
+            if let Some(v) = patch.railing { s.railing = v; }
             if let Some(m) = patch.material {
                 if !ed.doc.materials.contains_key(&m) { return Err(CoreError::NotFound { kind: "material" }); }
                 s.material = m;
@@ -511,6 +513,11 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
                 let cols: Vec<Column> = ed.doc.columns.values().filter(|c| c.level == src).cloned().collect();
                 for c in cols {
                     ed.put_column(Column { id: ColumnId::new(), level: new_id, ..c });
+                }
+                // Stairs continue upwards in the copied floor.
+                let stairs: Vec<Stair> = ed.doc.stairs.values().filter(|s| s.level == src).cloned().collect();
+                for s in stairs {
+                    ed.put_stair(Stair { id: StairId::new(), level: new_id, ..s });
                 }
             }
             Ok(())
@@ -911,7 +918,7 @@ mod tests {
         assert!(execute(&mut d, Command::UpdateColumn { id: cid, patch: ColumnPatch { size: Some(v(0.0, 1.0)), ..Default::default() } }).is_err());
         execute(&mut d, Command::AddAnnotation { level: l, kind: AnnotationKind::Dimension { start: v(0.0, 0.0), end: v(3.0, 0.0), offset: 0.5 } }).unwrap();
         assert!(execute(&mut d, Command::AddAnnotation { level: l, kind: AnnotationKind::Text { position: v(0.0, 0.0), text: "  ".into(), size: 0.3 } }).is_err());
-        // Duplicating a floor copies columns; deleting a floor removes its items.
+        // Duplicating a floor copies columns (and stairs); deleting a floor removes its items.
         execute(&mut d, Command::AddLevel { name: None, copy_from: Some(l) }).unwrap();
         assert_eq!(d.columns.len(), 2);
         let up = d.levels[1].id;

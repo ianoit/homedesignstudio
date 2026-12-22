@@ -15,9 +15,23 @@ import type { Material, Room } from '../../types/model';
 import { parsePattern, proceduralTexture } from '../../lib/textures';
 
 const materialCache = new Map<string, THREE.MeshStandardMaterial>();
+/** Keys requested during the current render; used to evict stale materials. */
+const usedKeys = new Set<string>();
+
+/** Dispose materials (and their texture clones) not used by the last render. */
+function evictUnusedMaterials() {
+  for (const [key, mat] of materialCache) {
+    if (usedKeys.has(key)) continue;
+    mat.map?.dispose();
+    mat.dispose();
+    materialCache.delete(key);
+  }
+  usedKeys.clear();
+}
 
 function getMaterial(m: Material | undefined, color: string | null, highlight: boolean): THREE.MeshStandardMaterial {
   const key = `${m?.id ?? 'none'}|${m?.color}|${m?.roughness}|${m?.metalness}|${m?.opacity}|${m?.texture}|${m?.textureScale}|${m?.textureRotation}|${color ?? ''}|${highlight}`;
+  usedKeys.add(key);
   let mat = materialCache.get(key);
   if (!mat) {
     const opacity = m?.opacity ?? 1;
@@ -167,6 +181,12 @@ export function Viewport3D() {
     // Recompute framing on structural changes only (not every edit).
   }, [entries.length > 0, doc?.levels.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // After each commit, free GPU materials that are no longer referenced
+  // (e.g. after editing a material's colour many times).
+  useEffect(() => {
+    evictUnusedMaterials();
+  });
+
   const roomByKey = useMemo(() => new Map<string, Room>((rooms ?? []).map((r) => [r.key, r])), [rooms]);
 
   const isSelected = (entry: SceneEntry) => {
@@ -181,7 +201,7 @@ export function Viewport3D() {
     if (e.delta > 4) return; // it was an orbit drag, not a click
     const el = entry.element;
     if (el.kind === 'wall') select({ type: 'wall', id: el.entity });
-    else if (el.kind === 'stair') select({ type: 'stair', id: el.entity });
+    else if (el.kind === 'stair' || el.kind === 'railing') select({ type: 'stair', id: el.entity });
     else if (el.kind === 'column') select({ type: 'column', id: el.entity });
     else if (el.kind === 'frame' || el.kind === 'glass' || el.kind === 'doorLeaf') select({ type: 'opening', id: el.entity });
     else if (roomByKey.has(el.entity)) select({ type: 'room', key: el.entity });

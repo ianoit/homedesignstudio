@@ -110,6 +110,117 @@ impl Mesh {
         }
     }
 
+    /// Extrude `outer` minus `cuts` (stairwells, islands). Cuts may be
+    /// concave, may touch the boundary and may extend beyond it.
+    pub fn add_prism_minus(&mut self, outer: &[DVec2], cuts: &[Vec<DVec2>], bottom: f64, top: f64) {
+        if cuts.is_empty() {
+            return self.add_prism(outer, bottom, top);
+        }
+        if outer.len() < 3 || top - bottom < 1e-9 {
+            return;
+        }
+        let pieces = crate::polygon::subtract_polygons(outer, cuts);
+        for p in &pieces {
+            self.add_horizontal_convex(p, top, true);
+            self.add_horizontal_convex(p, bottom, false);
+        }
+        let cut_refs: Vec<&[DVec2]> = cuts.iter().map(|c| c.as_slice()).collect();
+        let in_cut = |q: DVec2| cuts.iter().any(|c| crate::polygon::contains_point(c, q));
+        let outer_ccw = crate::polygon::signed_area(outer) > 0.0;
+        // Outer boundary, except where it lies inside a cut.
+        for i in 0..outer.len() {
+            let (a, b) = (outer[i], outer[(i + 1) % outer.len()]);
+            let d = (b - a).normalize_or_zero();
+            let inward = if outer_ccw { DVec2::new(-d.y, d.x) } else { DVec2::new(d.y, -d.x) };
+            for (p, q) in crate::polygon::split_segment_by(a, b, &cut_refs, inward * 1e-3, |x| !in_cut(x)) {
+                self.add_side(p, q, -inward, bottom, top);
+            }
+        }
+        // Cut boundaries, where they lie inside the outer polygon.
+        for c in cuts {
+            let ccw = crate::polygon::signed_area(c) > 0.0;
+            for i in 0..c.len() {
+                let (a, b) = (c[i], c[(i + 1) % c.len()]);
+                let d = (b - a).normalize_or_zero();
+                let outward = if ccw { DVec2::new(d.y, -d.x) } else { DVec2::new(-d.y, d.x) };
+                let others: Vec<&[DVec2]> = std::iter::once(outer).chain(cut_refs.iter().copied()).collect();
+                for (p, q) in crate::polygon::split_segment_by(a, b, &others, outward * 1e-3, |x| {
+                    crate::polygon::contains_point(outer, x) && !in_cut(x)
+                }) {
+                    // The face looks into the cut (towards the void).
+                    self.add_side(p, q, -outward, bottom, top);
+                }
+            }
+        }
+    }
+
+    /// Horizontal `outer - cuts` at height `h`.
+    pub fn add_horizontal_minus(&mut self, outer: &[DVec2], cuts: &[Vec<DVec2>], h: f64, up: bool) {
+        if cuts.is_empty() {
+            return self.add_horizontal_polygon(outer, h, up);
+        }
+        for p in crate::polygon::subtract_polygons(outer, cuts) {
+            self.add_horizontal_convex(&p, h, up);
+        }
+    }
+
+    /// Horizontal convex polygon, fan-triangulated (exact even with nearly
+    /// collinear vertices, which ear clipping may drop).
+    pub fn add_horizontal_convex(&mut self, poly: &[DVec2], h: f64, up: bool) {
+        if poly.len() < 3 {
+            return;
+        }
+        let ccw = crate::polygon::signed_area(poly) > 0.0;
+        let n = if up { DVec3::Y } else { DVec3::NEG_Y };
+        let base = self.vertex_count() as u32;
+        for p in poly {
+            self.push_vertex(to3(*p, h), n, *p);
+        }
+        // Plan-CCW triangles face -Y in 3D (see add_horizontal_polygon).
+        let flip = ccw == up;
+        for i in 1..poly.len() as u32 - 1 {
+            let (a, b, c) = (base, base + i, base + i + 1);
+            if flip {
+                self.indices.extend_from_slice(&[a, c, b]);
+            } else {
+                self.indices.extend_from_slice(&[a, b, c]);
+            }
+        }
+    }
+
+    fn add_side(&mut self, a: DVec2, b: DVec2, normal: DVec2, bottom: f64, top: f64) {
+        let len = a.distance(b);
+        if len < 1e-9 {
+            return;
+        }
+        self.add_quad(
+            [to3(a, bottom), to3(b, bottom), to3(b, top), to3(a, top)],
+            DVec3::new(normal.x, 0.0, normal.y),
+            [DVec2::new(0.0, bottom), DVec2::new(len, bottom), DVec2::new(len, top), DVec2::new(0.0, top)],
+        );
+    }
+
+    /// A square-section bar between two 3D points (railings, posts).
+    pub fn add_bar(&mut self, a: DVec3, b: DVec3, size: f64) {
+        let axis = (b - a).normalize_or_zero();
+        if axis == DVec3::ZERO {
+            return;
+        }
+        let helper = if axis.y.abs() < 0.9 { DVec3::Y } else { DVec3::X };
+        let u = axis.cross(helper).normalize() * (size * 0.5);
+        let v = axis.cross(u).normalize() * (size * 0.5);
+        let ring = |c: DVec3| [c + u + v, c - u + v, c - u - v, c + u - v];
+        let (ra, rb) = (ring(a), ring(b));
+        let uv = [DVec2::ZERO, DVec2::X, DVec2::ONE, DVec2::Y];
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            let mid = (ra[i] + ra[j]) * 0.5 - a;
+            self.add_quad([ra[i], ra[j], rb[j], rb[i]], mid.normalize(), uv);
+        }
+        self.add_quad([ra[0], ra[1], ra[2], ra[3]], -axis, uv);
+        self.add_quad([rb[0], rb[1], rb[2], rb[3]], axis, uv);
+    }
+
     /// Extrude a polygon with holes (e.g. a slab with a stairwell).
     pub fn add_prism_with_holes(&mut self, outer: &[DVec2], holes: &[Vec<DVec2>], bottom: f64, top: f64) {
         if holes.is_empty() {
@@ -195,6 +306,27 @@ mod tests {
             DVec3::new(m.positions[i] as f64, m.positions[i + 1] as f64, m.positions[i + 2] as f64)
         };
         m.indices.chunks(3).map(|t| p(t[0]).dot(p(t[1]).cross(p(t[2]))) / 6.0).sum()
+    }
+
+    #[test]
+    fn prism_minus_touching_cut_is_closed() {
+        let sq = [DVec2::new(0.0, 0.0), DVec2::new(4.0, 0.0), DVec2::new(4.0, 4.0), DVec2::new(0.0, 4.0)];
+        // Cut flush with the left edge (stair against a wall) and one overhanging it.
+        for cut in [
+            vec![DVec2::new(0.0, 1.0), DVec2::new(1.0, 1.0), DVec2::new(1.0, 3.0), DVec2::new(0.0, 3.0)],
+            vec![DVec2::new(-0.5, 1.0), DVec2::new(1.0, 1.0), DVec2::new(1.0, 3.0), DVec2::new(-0.5, 3.0)],
+        ] {
+            let mut m = Mesh::default();
+            m.add_prism_minus(&sq, &[cut], 0.0, 0.5);
+            assert!((signed_volume(&m) - (16.0 - 2.0) * 0.5).abs() < 1e-6, "{}", signed_volume(&m));
+        }
+    }
+
+    #[test]
+    fn bar_volume() {
+        let mut m = Mesh::default();
+        m.add_bar(DVec3::ZERO, DVec3::new(0.0, 0.0, 2.0), 0.1);
+        assert!((signed_volume(&m) - 0.02).abs() < 1e-6, "{}", signed_volume(&m));
     }
 
     #[test]

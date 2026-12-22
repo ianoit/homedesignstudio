@@ -296,6 +296,13 @@ pub struct Stair {
     pub second_run: f64,
     pub turn: TurnSide,
     pub material: String,
+    /// Handrails on both sides (and around the landing).
+    #[serde(default = "default_true")]
+    pub railing: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 /// 2D-only drawing annotations.

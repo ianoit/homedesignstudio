@@ -40,6 +40,12 @@ pub struct DetectedRoom {
     pub interior_point: DVec2,
     /// Sources (wall indices) bounding this room, deduplicated.
     pub sources: Vec<usize>,
+    /// Free-standing wall loops inside the room (centreline outlines).
+    #[serde(default)]
+    pub holes: Vec<Vec<DVec2>>,
+    /// The same islands measured to the outer face of their walls.
+    #[serde(default)]
+    pub inner_holes: Vec<Vec<DVec2>>,
 }
 
 struct Graph {
@@ -128,8 +134,22 @@ pub fn detect_rooms(segs: &[Segment]) -> Vec<DetectedRoom> {
             da.y.atan2(da.x).partial_cmp(&db.y.atan2(db.x)).unwrap()
         });
     }
+    // Connected components, so islands can be matched to their host room.
+    let mut parent: Vec<usize> = (0..n).collect();
+    fn find(p: &mut [usize], x: usize) -> usize {
+        let mut r = x;
+        while p[r] != r { r = p[r]; }
+        let mut c = x;
+        while p[c] != r { let nx = p[c]; p[c] = r; c = nx; }
+        r
+    }
+    for e in &g.edges {
+        let (a, b) = (find(&mut parent, e.0), find(&mut parent, e.1));
+        parent[a] = b;
+    }
+    struct Face { comp: usize, area: f64, poly: Vec<DVec2>, edges: Vec<usize> }
+    let mut faces: Vec<Face> = Vec::new();
     let mut visited = std::collections::HashSet::new();
-    let mut rooms = Vec::new();
     for e in &g.edges {
         for (s, t) in [(e.0, e.1), (e.1, e.0)] {
             if visited.contains(&(s, t)) {
@@ -154,29 +174,70 @@ pub fn detect_rooms(segs: &[Segment]) -> Vec<DetectedRoom> {
                 }
             }
             let poly: Vec<DVec2> = face.iter().map(|&i| g.nodes[i]).collect();
-            let gross = polygon::signed_area(&poly);
-            if gross < MIN_ROOM_AREA {
-                continue; // outer face (negative) or sliver
+            let area = polygon::signed_area(&poly);
+            if area.abs() < MIN_ROOM_AREA {
+                continue;
             }
-            let offsets: Vec<f64> = face_edges.iter().map(|&k| g.edges[k].2 * 0.5).collect();
-            let inner = polygon::inset_per_edge(&poly, &offsets).unwrap_or_else(|| poly.clone());
-            let inner = polygon::simplify(&inner, 1e-6);
-            let boundary = polygon::simplify(&poly, 1e-6);
-            let (min, max) = polygon::bbox(&inner);
-            let mut sources: Vec<usize> = face_edges.iter().map(|&k| g.edges[k].3).collect();
-            sources.sort_unstable();
-            sources.dedup();
-            rooms.push(DetectedRoom {
-                net_area: polygon::area(&inner),
-                perimeter: polygon::perimeter(&inner),
-                size: max - min,
-                interior_point: polygon::interior_point(&inner),
-                gross_area: gross,
-                boundary,
-                inner,
-                sources,
-            });
+            faces.push(Face { comp: find(&mut parent, s), area, poly, edges: face_edges });
         }
+    }
+    // Each negative face is the outer outline of a component. If it sits
+    // inside a room of another component, it is an island of that room.
+    let mut islands: Vec<Vec<usize>> = vec![Vec::new(); faces.len()];
+    for (k, f) in faces.iter().enumerate().filter(|(_, f)| f.area < 0.0) {
+        let probe = f.poly[0];
+        let host = faces
+            .iter()
+            .enumerate()
+            .filter(|(_, h)| h.area > 0.0 && h.comp != f.comp && polygon::contains_point(&h.poly, probe))
+            .min_by(|a, b| a.1.area.partial_cmp(&b.1.area).unwrap())
+            .map(|(i, _)| i);
+        if let Some(h) = host {
+            islands[h].push(k);
+        }
+    }
+    let mut rooms = Vec::new();
+    for (k, f) in faces.iter().enumerate().filter(|(_, f)| f.area > 0.0) {
+        let offsets: Vec<f64> = f.edges.iter().map(|&e| g.edges[e].2 * 0.5).collect();
+        let inner = polygon::inset_per_edge(&f.poly, &offsets).unwrap_or_else(|| f.poly.clone());
+        let inner = polygon::simplify(&inner, 1e-6);
+        let boundary = polygon::simplify(&f.poly, 1e-6);
+        let mut holes = Vec::new();
+        let mut inner_holes = Vec::new();
+        for &i in &islands[k] {
+            let isl = &faces[i];
+            let grow: Vec<f64> = isl.edges.iter().map(|&e| g.edges[e].2 * 0.5).collect();
+            let grown = polygon::offset_per_edge(&isl.poly, &grow).unwrap_or_else(|| isl.poly.clone());
+            holes.push(polygon::simplify(&isl.poly, 1e-6));
+            inner_holes.push(polygon::simplify(&grown, 1e-6));
+        }
+        let hole_gross: f64 = holes.iter().map(|h| polygon::area(h)).sum();
+        let hole_net: f64 = inner_holes.iter().map(|h| polygon::area(h)).sum();
+        let hole_perim: f64 = inner_holes.iter().map(|h| polygon::perimeter(h)).sum();
+        let (min, max) = polygon::bbox(&inner);
+        let mut sources: Vec<usize> = f.edges.iter().chain(islands[k].iter().flat_map(|&i| faces[i].edges.iter())).map(|&e| g.edges[e].3).collect();
+        sources.sort_unstable();
+        sources.dedup();
+        // Label point: inside the floor and outside every island.
+        let mut label = polygon::interior_point(&inner);
+        if inner_holes.iter().any(|h| polygon::contains_point(h, label)) {
+            let pieces = polygon::subtract_polygons(&inner, &inner_holes);
+            if let Some(big) = pieces.iter().max_by(|a, b| polygon::area(a).partial_cmp(&polygon::area(b)).unwrap()) {
+                label = polygon::centroid(big);
+            }
+        }
+        rooms.push(DetectedRoom {
+            net_area: polygon::area(&inner) - hole_net,
+            perimeter: polygon::perimeter(&inner) + hole_perim,
+            size: max - min,
+            interior_point: label,
+            gross_area: f.area - hole_gross,
+            boundary,
+            inner,
+            sources,
+            holes,
+            inner_holes,
+        });
     }
     rooms
 }
@@ -238,6 +299,22 @@ mod tests {
         let rooms = detect_rooms(&segs);
         assert_eq!(rooms.len(), 1);
         assert!((rooms[0].gross_area - 27.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn island_inside_room_is_subtracted() {
+        // 8x8 room with a free-standing 2x2 closet (walls 0.2 thick).
+        let mut segs = rect(0.0, 0.0, 8.0, 8.0, 0.2);
+        segs.extend(rect(3.0, 3.0, 5.0, 5.0, 0.2));
+        let mut rooms = detect_rooms(&segs);
+        rooms.sort_by(|a, b| a.gross_area.partial_cmp(&b.gross_area).unwrap());
+        assert_eq!(rooms.len(), 2);
+        let (closet, big) = (&rooms[0], &rooms[1]);
+        assert!((closet.gross_area - 4.0).abs() < 1e-9);
+        assert_eq!(big.holes.len(), 1);
+        assert!((big.gross_area - 60.0).abs() < 1e-9);
+        assert!((big.net_area - (7.8 * 7.8 - 2.2 * 2.2)).abs() < 1e-9, "{}", big.net_area);
+        assert!(!polygon::contains_point(&big.inner_holes[0], big.interior_point));
     }
 
     #[test]

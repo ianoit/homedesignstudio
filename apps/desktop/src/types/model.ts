@@ -54,7 +54,7 @@ export type StairShape = 'straight' | 'lShape';
 export type TurnSide = 'left' | 'right';
 export interface Stair {
   id: Id; level: Id; position: Vec2; direction: number; width: number; shape: StairShape;
-  run: number; secondRun: number; turn: TurnSide; material: string;
+  run: number; secondRun: number; turn: TurnSide; material: string; railing: boolean;
 }
 export interface StairInfo {
   id: Id; level: Id; topLevel: Id | null; rise: number; risers: number; riserHeight: number;
@@ -63,7 +63,7 @@ export interface StairInfo {
 }
 export interface StairPatch {
   position?: Vec2; direction?: number; width?: number; shape?: StairShape; run?: number;
-  secondRun?: number; turn?: TurnSide; material?: string;
+  secondRun?: number; turn?: TurnSide; material?: string; railing?: boolean;
 }
 export interface ElementSet { walls?: Id[]; columns?: Id[]; stairs?: Id[]; annotations?: Id[] }
 
@@ -90,6 +90,9 @@ export interface Room {
   key: string; level: Id; tag: Id | null; name: string; kind: RoomKind; floorMaterial: string; walls: Id[];
   boundary: Vec2[]; inner: Vec2[]; grossArea: number; netArea: number; perimeter: number; size: Vec2; interiorPoint: Vec2;
   sources: number[];
+  /** Free-standing wall loops inside the room (centreline / outer face). */
+  holes: Vec2[][];
+  innerHoles: Vec2[][];
 }
 
 export interface Snapshot {
@@ -97,7 +100,7 @@ export interface Snapshot {
   undoLabel: string | null; redoLabel: string | null; dirty: boolean; filePath: string | null;
 }
 
-export type ElementKind = 'wall' | 'floor' | 'slab' | 'ceiling' | 'frame' | 'glass' | 'doorLeaf' | 'column' | 'stair';
+export type ElementKind = 'wall' | 'floor' | 'slab' | 'ceiling' | 'frame' | 'glass' | 'doorLeaf' | 'column' | 'stair' | 'railing';
 
 export interface MeshData { positions: number[]; normals: number[]; uvs: number[]; indices: number[] }
 
