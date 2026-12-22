@@ -10,6 +10,7 @@ const TOOLS: { tool: Tool; label: string; key: string; help: string }[] = [
   { tool: 'window', label: 'Window', key: 'N', help: 'Click on a wall to place a window.' },
   { tool: 'opening', label: 'Opening', key: 'O', help: 'Click on a wall to cut a doorless opening.' },
   { tool: 'column', label: 'Column', key: 'C', help: 'Click to place a 30 × 30 cm column. Edit its size and shape in the properties panel.' },
+  { tool: 'stair', label: 'Stair', key: 'S', help: 'Drag in the walking-up direction to draw a stair. Steps are calculated from the floor height.' },
   { tool: 'dimension', label: 'Dimension', key: 'M', help: 'Click two points to add a measured dimension line.' },
   { tool: 'text', label: 'Text', key: 'T', help: 'Click to place a text label, then type the text in the properties panel.' },
   { tool: 'pan', label: 'Pan', key: 'H', help: 'Drag to move the view. You can also hold Space or use the middle mouse button.' },

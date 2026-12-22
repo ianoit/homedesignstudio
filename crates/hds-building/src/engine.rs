@@ -15,6 +15,7 @@ pub struct Snapshot {
     pub revision: u64,
     pub document: Document,
     pub rooms: Vec<Room>,
+    pub stairs: Vec<crate::stairs::StairInfo>,
     pub can_undo: bool,
     pub can_redo: bool,
     pub undo_label: Option<String>,
@@ -79,6 +80,7 @@ impl Engine {
             revision: self.revision,
             document: self.doc.clone(),
             rooms: self.rooms().cloned().collect(),
+            stairs: crate::stairs::all_stairs(&self.doc),
             can_undo: self.history.can_undo(),
             can_redo: self.history.can_redo(),
             undo_label: self.history.undo_label().map(Into::into),
@@ -261,6 +263,30 @@ mod tests {
         // Interior partition: both faces see rooms.
         let int = doc.walls.values().find(|w| w.kind == WallKind::Interior).unwrap();
         assert!(s.upserts.iter().filter(|x| x.key.starts_with(&format!("wall:{}:", int.id))).all(|x| x.material == "paint-white"));
+    }
+
+    #[test]
+    fn stair_cuts_opening_in_floor_above() {
+        let (mut e, l) = house();
+        e.execute(Command::AddLevel { name: None, copy_from: Some(l) }).unwrap();
+        let up = e.document().levels[1].id;
+        let floor_area = |e: &mut Engine| -> f64 {
+            let s = e.full_scene();
+            s.upserts.iter().filter(|x| x.level == up && x.key.starts_with("floor:")).map(|x| {
+                let m = &x.mesh;
+                let p = |i: u32| { let i = i as usize * 3; hds_geometry::DVec3::new(m.positions[i] as f64, m.positions[i+1] as f64, m.positions[i+2] as f64) };
+                // Top faces only (normal +Y).
+                m.indices.chunks(3).filter(|t| m.normals[t[0] as usize * 3 + 1] > 0.9)
+                    .map(|t| (p(t[1]) - p(t[0])).cross(p(t[2]) - p(t[0])).length() * 0.5).sum::<f64>()
+            }).sum()
+        };
+        let before = floor_area(&mut e);
+        // Stair inside the left room (x 0..4, y 0..6): 1 m wide, 4.5 m long.
+        let up_patch = e.execute(Command::AddStair { level: l, position: DVec2::new(1.0, 0.8), direction: 90.0, run: 4.5, width: Some(1.0) }).unwrap();
+        assert!(up_patch.scene.upserts.iter().any(|x| x.key.starts_with("stair:")));
+        assert_eq!(up_patch.snapshot.stairs.len(), 1);
+        let after = floor_area(&mut e);
+        assert!((before - after - 4.5).abs() < 1e-3, "{before} -> {after}");
     }
 
     #[test]

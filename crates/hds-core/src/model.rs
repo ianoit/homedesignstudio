@@ -26,6 +26,8 @@ pub struct Document {
     pub columns: BTreeMap<ColumnId, Column>,
     #[serde(default)]
     pub annotations: BTreeMap<AnnotationId, Annotation>,
+    #[serde(default)]
+    pub stairs: BTreeMap<StairId, Stair>,
     pub materials: BTreeMap<String, Material>,
 }
 
@@ -260,6 +262,42 @@ pub struct Column {
     pub material: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StairShape {
+    Straight,
+    /// Two flights with a square landing and a 90° turn.
+    LShape,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TurnSide {
+    Left,
+    Right,
+}
+
+/// A stair rising from `level` to the floor directly above it (or to the
+/// top of `level` when it is the highest floor).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Stair {
+    pub id: StairId,
+    pub level: LevelId,
+    /// Centre of the bottom edge of the first step.
+    pub position: DVec2,
+    /// Walking direction of the first flight in degrees (0 = +x, clockwise on screen).
+    pub direction: f64,
+    pub width: f64,
+    pub shape: StairShape,
+    /// Horizontal length of the first flight.
+    pub run: f64,
+    /// Horizontal length of the second flight (L-shape only).
+    pub second_run: f64,
+    pub turn: TurnSide,
+    pub material: String,
+}
+
 /// 2D-only drawing annotations.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -349,6 +387,7 @@ impl Document {
             room_tags: BTreeMap::new(),
             columns: BTreeMap::new(),
             annotations: BTreeMap::new(),
+            stairs: BTreeMap::new(),
             materials: materials::builtin_materials().into_iter().map(|m| (m.id.clone(), m)).collect(),
         }
     }

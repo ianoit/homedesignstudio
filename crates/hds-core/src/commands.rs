@@ -81,6 +81,29 @@ pub struct ColumnPatch {
     pub material: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct StairPatch {
+    pub position: Option<DVec2>,
+    pub direction: Option<f64>,
+    pub width: Option<f64>,
+    pub shape: Option<StairShape>,
+    pub run: Option<f64>,
+    pub second_run: Option<f64>,
+    pub turn: Option<TurnSide>,
+    pub material: Option<String>,
+}
+
+/// Elements addressed by cross-floor operations.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ElementSet {
+    #[serde(default)] pub walls: Vec<WallId>,
+    #[serde(default)] pub columns: Vec<ColumnId>,
+    #[serde(default)] pub stairs: Vec<StairId>,
+    #[serde(default)] pub annotations: Vec<AnnotationId>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum WallAnchor {
@@ -106,7 +129,13 @@ pub enum Command {
         #[serde(default)] room_tags: Vec<RoomTagId>,
         #[serde(default)] columns: Vec<ColumnId>,
         #[serde(default)] annotations: Vec<AnnotationId>,
+        #[serde(default)] stairs: Vec<StairId>,
     },
+    AddStair { level: LevelId, position: DVec2, direction: f64, run: f64, width: Option<f64> },
+    UpdateStair { id: StairId, patch: StairPatch },
+    /// Move (or copy) elements to another floor, keeping their plan position.
+    /// Doors and windows travel with their walls.
+    TransferToLevel { elements: ElementSet, target: LevelId, copy: bool },
     AddColumn { level: LevelId, position: DVec2, size: Option<DVec2>, shape: ColumnShape },
     UpdateColumn { id: ColumnId, patch: ColumnPatch },
     AddAnnotation { level: LevelId, kind: AnnotationKind },
@@ -132,6 +161,10 @@ impl Command {
             Command::MoveNode { .. } => "Move corner",
             Command::MoveWalls { .. } => "Move walls",
             Command::DeleteElements { .. } => "Delete",
+            Command::AddStair { .. } => "Add stair",
+            Command::UpdateStair { .. } => "Edit stair",
+            Command::TransferToLevel { copy: true, .. } => "Copy to floor",
+            Command::TransferToLevel { .. } => "Move to floor",
             Command::AddColumn { .. } => "Add column",
             Command::UpdateColumn { .. } => "Edit column",
             Command::AddAnnotation { kind: AnnotationKind::Text { .. }, .. } => "Add text",
@@ -291,7 +324,8 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
             // level moved together.
             Ok(())
         }
-        Command::DeleteElements { walls, openings, room_tags, columns, annotations } => {
+        Command::DeleteElements { walls, openings, room_tags, columns, annotations, stairs } => {
+            for id in stairs { ed.remove_stair(id); }
             for id in columns { ed.remove_column(id); }
             for id in annotations { ed.remove_annotation(id); }
             for id in walls {
@@ -301,6 +335,72 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
             }
             for id in openings { ed.remove_opening(id); }
             for id in room_tags { ed.remove_tag(id); }
+            Ok(())
+        }
+        Command::AddStair { level, position, direction, run, width } => {
+            ed.doc.level(level).ok_or(CoreError::NotFound { kind: "floor" })?;
+            let s = Stair {
+                id: StairId::new(), level, position: finite(position)?, direction,
+                width: width.unwrap_or(1.0), shape: StairShape::Straight, run, second_run: 1.5,
+                turn: TurnSide::Left, material: crate::materials::DEFAULT_FLOOR_MATERIAL.into(),
+            };
+            validate_stair(&s)?;
+            ed.put_stair(s);
+            Ok(())
+        }
+        Command::UpdateStair { id, patch } => {
+            let mut s = ed.doc.stairs.get(&id).cloned().ok_or(CoreError::NotFound { kind: "stair" })?;
+            if let Some(v) = patch.position { s.position = finite(v)?; }
+            if let Some(v) = patch.direction { s.direction = v; }
+            if let Some(v) = patch.width { s.width = v; }
+            if let Some(v) = patch.shape { s.shape = v; }
+            if let Some(v) = patch.run { s.run = v; }
+            if let Some(v) = patch.second_run { s.second_run = v; }
+            if let Some(v) = patch.turn { s.turn = v; }
+            if let Some(m) = patch.material {
+                if !ed.doc.materials.contains_key(&m) { return Err(CoreError::NotFound { kind: "material" }); }
+                s.material = m;
+            }
+            validate_stair(&s)?;
+            ed.put_stair(s);
+            Ok(())
+        }
+        Command::TransferToLevel { elements, target, copy } => {
+            ed.doc.level(target).ok_or(CoreError::NotFound { kind: "floor" })?;
+            for id in elements.walls {
+                let w = ed.doc.walls.get(&id).cloned().ok_or(CoreError::NotFound { kind: "wall" })?;
+                let ops: Vec<Opening> = ed.doc.openings_on_wall(id).cloned().collect();
+                if copy {
+                    let nw = Wall { id: WallId::new(), level: target, ..w };
+                    let nid = nw.id;
+                    ed.put_wall(nw);
+                    for o in ops {
+                        ed.put_opening(Opening { id: OpeningId::new(), wall: nid, ..o });
+                    }
+                } else {
+                    ed.put_wall(Wall { level: target, ..w });
+                }
+                // Openings must still fit under the target floor height.
+                let wid = if copy { None } else { Some(id) };
+                if let Some(wid) = wid { fit_openings(ed, wid)?; }
+            }
+            for id in elements.columns {
+                let c = ed.doc.columns.get(&id).cloned().ok_or(CoreError::NotFound { kind: "column" })?;
+                ed.put_column(Column { id: if copy { ColumnId::new() } else { id }, level: target, ..c });
+            }
+            for id in elements.stairs {
+                let s = ed.doc.stairs.get(&id).cloned().ok_or(CoreError::NotFound { kind: "stair" })?;
+                ed.put_stair(Stair { id: if copy { StairId::new() } else { id }, level: target, ..s });
+            }
+            for id in elements.annotations {
+                let a = ed.doc.annotations.get(&id).cloned().ok_or(CoreError::NotFound { kind: "annotation" })?;
+                ed.put_annotation(Annotation { id: if copy { AnnotationId::new() } else { id }, level: target, ..a });
+            }
+            // Validate every opening on walls now on the target floor.
+            let targets: Vec<Opening> = ed.doc.openings.values().filter(|o| ed.doc.walls.get(&o.wall).is_some_and(|w| w.level == target)).cloned().collect();
+            for o in targets {
+                validate_opening(ed.doc, &o)?;
+            }
             Ok(())
         }
         Command::AddColumn { level, position, size, shape } => {
@@ -455,6 +555,8 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
             for c in cols { ed.remove_column(c); }
             let anns: Vec<AnnotationId> = ed.doc.annotations.values().filter(|a| a.level == id).map(|a| a.id).collect();
             for a in anns { ed.remove_annotation(a); }
+            let stairs: Vec<StairId> = ed.doc.stairs.values().filter(|s| s.level == id).map(|s| s.id).collect();
+            for s in stairs { ed.remove_stair(s); }
             ed.levels_mut().retain(|l| l.id != id);
             Ok(())
         }
@@ -621,6 +723,18 @@ fn clamp_opening(doc: &Document, mut o: Opening) -> CoreResult<Opening> {
     }
     o.offset = o.offset.clamp(o.width * 0.5, len - o.width * 0.5);
     Ok(o)
+}
+
+fn validate_stair(s: &Stair) -> CoreResult<()> {
+    positive("Stair width", s.width, 0.5, 5.0)?;
+    positive("Stair length", s.run, 0.5, 20.0)?;
+    if s.shape == StairShape::LShape {
+        positive("Second flight length", s.second_run, 0.3, 20.0)?;
+    }
+    if !s.direction.is_finite() {
+        return Err(CoreError::InvalidValue("Invalid direction.".into()));
+    }
+    Ok(())
 }
 
 fn validate_column(c: &Column) -> CoreResult<()> {
@@ -804,7 +918,7 @@ mod tests {
         execute(&mut d, Command::DeleteLevel { id: up }).unwrap();
         assert_eq!(d.columns.len(), 1);
         let aid = *d.annotations.keys().next().unwrap();
-        execute(&mut d, Command::DeleteElements { walls: vec![], openings: vec![], room_tags: vec![], columns: vec![cid], annotations: vec![aid] }).unwrap();
+        execute(&mut d, Command::DeleteElements { walls: vec![], openings: vec![], room_tags: vec![], columns: vec![cid], annotations: vec![aid], stairs: vec![] }).unwrap();
         assert!(d.columns.is_empty() && d.annotations.is_empty());
     }
 
@@ -837,6 +951,37 @@ mod tests {
         assert!(execute(&mut d, Command::UpdateWall { id: wid, patch: WallPatch { exterior_material: Some("nope".into()), ..Default::default() } }).is_err());
         execute(&mut d, Command::UpdateWall { id: wid, patch: WallPatch { exterior_material: Some(String::new()), ..Default::default() } }).unwrap();
         assert!(d.walls[&wid].exterior_material.is_none());
+    }
+
+    #[test]
+    fn transfer_walls_between_levels() {
+        let (mut d, l) = doc();
+        rect(&mut d, l, 0.0, 0.0, 4.0, 4.0);
+        let wid = *d.walls.keys().next().unwrap();
+        execute(&mut d, Command::AddOpening { wall: wid, kind: OpeningKind::Window, offset: 2.0, width: None, height: None, sill: None }).unwrap();
+        execute(&mut d, Command::AddLevel { name: None, copy_from: None }).unwrap();
+        let up = d.levels[1].id;
+        let all: Vec<WallId> = d.walls.keys().copied().collect();
+        execute(&mut d, Command::TransferToLevel { elements: ElementSet { walls: all.clone(), ..Default::default() }, target: up, copy: true }).unwrap();
+        assert_eq!(d.walls.len(), 8);
+        assert_eq!(d.openings.len(), 2);
+        execute(&mut d, Command::TransferToLevel { elements: ElementSet { walls: vec![wid], ..Default::default() }, target: up, copy: false }).unwrap();
+        assert_eq!(d.walls[&wid].level, up);
+        assert_eq!(d.walls_on(l).count(), 3);
+    }
+
+    #[test]
+    fn transfer_rejects_openings_taller_than_target_floor() {
+        let (mut d, l) = doc();
+        execute(&mut d, Command::AddWalls { level: l, points: vec![v(0.0, 0.0), v(3.0, 0.0)], closed: false, kind: WallKind::Exterior, thickness: None }).unwrap();
+        let wid = *d.walls.keys().next().unwrap();
+        execute(&mut d, Command::AddOpening { wall: wid, kind: OpeningKind::Door, offset: 1.0, width: None, height: Some(2.8), sill: None }).unwrap();
+        execute(&mut d, Command::AddLevel { name: None, copy_from: None }).unwrap();
+        let up = d.levels[1].id;
+        execute(&mut d, Command::UpdateLevel { id: up, patch: LevelPatch { height: Some(2.5), ..Default::default() } }).unwrap();
+        let before = d.clone();
+        assert!(execute(&mut d, Command::TransferToLevel { elements: ElementSet { walls: vec![wid], ..Default::default() }, target: up, copy: false }).is_err());
+        assert_eq!(d, before);
     }
 
     #[test]

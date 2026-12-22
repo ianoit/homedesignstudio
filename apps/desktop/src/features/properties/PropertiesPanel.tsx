@@ -4,9 +4,9 @@ import { useProject } from '../../stores/project';
 import { useCurrentLevel } from '../../stores/selectors';
 import { useEffect, useState } from 'react';
 import { PATTERNS, PATTERN_LABELS, parsePattern, swatch } from '../../lib/textures';
-import { LengthField, NumberField, ReadOnly, Section, SelectField, TextField, Toggle } from '../../components/fields';
+import { LengthField, NumberField, ReadOnly, Row, Section, SelectField, TextField, Toggle } from '../../components/fields';
 import { formatArea, formatLength } from '../../lib/units';
-import { ROOM_KINDS, type Document, type LengthUnit, type Annotation, type AnnotationKind, type Column, type ColumnPatch, type Material, type Opening, type OpeningPatch, type Room, type Wall } from '../../types/model';
+import { ROOM_KINDS, type Document, type LengthUnit, type Annotation, type AnnotationKind, type Column, type ColumnPatch, type ElementSet, type Material, type Stair, type StairInfo, type StairPatch, type Opening, type OpeningPatch, type Room, type Wall } from '../../types/model';
 
 export function PropertiesPanel() {
   const snapshot = useProject((s) => s.snapshot);
@@ -21,8 +21,11 @@ export function PropertiesPanel() {
     const room = snapshot.rooms.find((r) => r.key === selection.key);
     if (room) body = <RoomProps room={room} doc={doc} unit={unit} />;
   } else if (selection?.type === 'column' && doc.columns[selection.id]) body = <ColumnProps c={doc.columns[selection.id]} doc={doc} unit={unit} />;
-  else if (selection?.type === 'material' && doc.materials[selection.id]) body = <MaterialProps m={doc.materials[selection.id]} doc={doc} unit={unit} />;
-  else if (selection?.type === 'annotation' && doc.annotations[selection.id]) body = <AnnotationProps a={doc.annotations[selection.id]} unit={unit} />;
+  else if (selection?.type === 'stair' && doc.stairs[selection.id]) {
+    const info = snapshot.stairs.find((s) => s.id === selection.id);
+    if (info) body = <StairProps s={doc.stairs[selection.id]} info={info} doc={doc} unit={unit} />;
+  } else if (selection?.type === 'material' && doc.materials[selection.id]) body = <MaterialProps m={doc.materials[selection.id]} doc={doc} unit={unit} />;
+  else if (selection?.type === 'annotation' && doc.annotations[selection.id]) body = <AnnotationProps a={doc.annotations[selection.id]} doc={doc} unit={unit} />;
   return <div className="flex h-full flex-col overflow-y-auto" data-testid="properties">{body}</div>;
 }
 
@@ -83,6 +86,7 @@ function WallProps({ wall, doc, unit }: { wall: Wall; doc: Document; unit: Lengt
         <ReadOnly label="Doors & windows" value={String(openings.length)} />
       </Section>
       <MoveBy unit={unit} onMove={(d) => run({ type: 'moveWalls', ids: [wall.id], delta: d })} />
+      <TransferSection doc={doc} from={wall.level} elements={{ walls: [wall.id] }} note="Doors and windows go with the wall." />
       <DeleteButton label="Delete wall" onClick={() => { void run({ type: 'deleteElements', walls: [wall.id] }); select(null); }} />
     </>
   );
@@ -172,6 +176,9 @@ function LevelAndProject({ doc, unit }: { doc: Document; unit: LengthUnit }) {
         <ReadOnly label="Total floor area" value={formatArea(stats.area)} />
         <ReadOnly label="Walls" value={String(stats.walls)} />
       </Section>
+      <TransferSection doc={doc} from={level.id} title="Copy whole floor plan" copyOnly
+        elements={{ walls: Object.values(doc.walls).filter((w) => w.level === level.id).map((w) => w.id), columns: Object.values(doc.columns).filter((c) => c.level === level.id).map((c) => c.id) }}
+        note="Copies all walls, doors, windows and columns onto another floor." />
       <Section title="Project">
         <TextField label="Name" value={doc.meta.name} onCommit={(v) => run({ type: 'updateMeta', name: v, description: null })} />
         <SelectField label="Units" value={s.displayUnit}
@@ -236,12 +243,13 @@ function ColumnProps({ c, doc, unit }: { c: Column; doc: Document; unit: LengthU
         <LengthField label="X" value={c.position[0]} unit={unit} onCommit={(v) => patch({ position: [v, c.position[1]] })} />
         <LengthField label="Y" value={c.position[1]} unit={unit} onCommit={(v) => patch({ position: [c.position[0], v] })} />
       </Section>
+      <TransferSection doc={doc} from={c.level} elements={{ columns: [c.id] }} />
       <DeleteButton label="Delete column" onClick={() => { void run({ type: 'deleteElements', columns: [c.id] }); select(null); }} />
     </>
   );
 }
 
-function AnnotationProps({ a, unit }: { a: Annotation; unit: LengthUnit }) {
+function AnnotationProps({ a, doc, unit }: { a: Annotation; doc: Document; unit: LengthUnit }) {
   const run = useProject((s) => s.run);
   const select = useEditor((s) => s.select);
   const update = (next: Annotation) => {
@@ -262,6 +270,7 @@ function AnnotationProps({ a, unit }: { a: Annotation; unit: LengthUnit }) {
             onCommit={(v) => update({ ...a, offset: v })} />
         </Section>
       )}
+      <TransferSection doc={doc} from={a.level} elements={{ annotations: [a.id] }} />
       <DeleteButton label="Delete" onClick={() => { void run({ type: 'deleteElements', annotations: [a.id] }); select(null); }} />
     </>
   );
@@ -329,6 +338,84 @@ function MaterialProps({ m, doc, unit }: { m: Material; doc: Document; unit: Len
         <ReadOnly label="Used by" value={usage} />
       </Section>
       <div className="px-4 pb-4"><button className="btn w-full" onClick={duplicate}>Duplicate as new material</button></div>
+    </>
+  );
+}
+
+/** Move or copy elements to another floor, keeping plan positions. */
+function TransferSection({ doc, from, elements, note, title = 'Other floor', copyOnly }: {
+  doc: Document; from: string; elements: ElementSet; note?: string; title?: string; copyOnly?: boolean;
+}) {
+  const run = useProject((s) => s.run);
+  const { select, setLevel } = useEditor();
+  const targets = doc.levels.filter((l) => l.id !== from);
+  const [target, setTarget] = useState(targets[0]?.id ?? '');
+  useEffect(() => {
+    if (!targets.some((t) => t.id === target)) setTarget(targets[0]?.id ?? '');
+  }, [targets, target]);
+  if (targets.length === 0) return null;
+  const empty = !Object.values(elements).some((v) => v && v.length);
+  const go = async (copy: boolean) => {
+    if (await run({ type: 'transferToLevel', elements, target, copy })) {
+      if (!copy) select(null);
+      setLevel(target);
+    }
+  };
+  return (
+    <Section title={title}>
+      <Row label="Floor">
+        <select className="select" value={target} onChange={(e) => setTarget(e.target.value)}>
+          {targets.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+        </select>
+      </Row>
+      <div className="flex gap-2 py-1">
+        {!copyOnly && <button className="btn flex-1" disabled={empty} onClick={() => go(false)}>Move</button>}
+        <button className="btn flex-1" disabled={empty} onClick={() => go(true)}>Copy</button>
+      </div>
+      {note && <p className="pb-1 text-[11px] text-[var(--muted)]">{note}</p>}
+    </Section>
+  );
+}
+
+function StairProps({ s, info, doc, unit }: { s: Stair; info: StairInfo; doc: Document; unit: LengthUnit }) {
+  const run = useProject((st) => st.run);
+  const select = useEditor((st) => st.select);
+  const patch = (p: StairPatch) => run({ type: 'updateStair', id: s.id, patch: p });
+  const levelName = (id: string | null) => doc.levels.find((l) => l.id === id)?.name ?? '—';
+  return (
+    <>
+      <Section title="Stair">
+        <SelectField label="Shape" value={s.shape} options={[{ value: 'straight', label: 'Straight' }, { value: 'lShape', label: 'L-shape (landing)' }]}
+          onChange={(v) => patch({ shape: v })} />
+        <LengthField label="Width" value={s.width} unit={unit} onCommit={(v) => patch({ width: v })} />
+        <LengthField label={s.shape === 'lShape' ? 'First flight' : 'Length'} value={s.run} unit={unit} onCommit={(v) => patch({ run: v })} />
+        {s.shape === 'lShape' && (
+          <>
+            <LengthField label="Second flight" value={s.secondRun} unit={unit} onCommit={(v) => patch({ secondRun: v })} />
+            <SelectField label="Turn" value={s.turn} options={[{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }]} onChange={(v) => patch({ turn: v })} />
+          </>
+        )}
+        <NumberField label="Direction" value={s.direction} suffix="°" onCommit={(v) => patch({ direction: v })} />
+        <div className="flex gap-2 pb-2">
+          <button className="btn flex-1" onClick={() => patch({ direction: s.direction - 90 })}>⟲ 90°</button>
+          <button className="btn flex-1" onClick={() => patch({ direction: s.direction + 90 })}>⟳ 90°</button>
+        </div>
+        <SelectField label="Material" value={s.material} options={materialOptions(doc, ['wood', 'concrete', 'stone', 'marble', 'granite', 'ceramic', 'metal'])}
+          onChange={(v) => patch({ material: v })} />
+      </Section>
+      <Section title="Calculated">
+        <ReadOnly label="Connects" value={`${levelName(s.level)} → ${levelName(info.topLevel)}`} />
+        <ReadOnly label="Total rise" value={formatLength(info.rise, unit)} />
+        <ReadOnly label="Risers" value={`${info.risers} × ${formatLength(info.riserHeight, unit)}`} />
+        <ReadOnly label="Tread depth" value={formatLength(info.treadDepth, unit) + (info.secondTreadDepth ? ` / ${formatLength(info.secondTreadDepth, unit)}` : '')} />
+        {info.warnings.map((w, i) => <p key={i} className="my-1 rounded-md bg-[#fbf1df] p-2 text-[12px] text-[#7a5212]">{w}</p>)}
+      </Section>
+      <Section title="Position">
+        <LengthField label="X" value={s.position[0]} unit={unit} onCommit={(v) => patch({ position: [v, s.position[1]] })} />
+        <LengthField label="Y" value={s.position[1]} unit={unit} onCommit={(v) => patch({ position: [s.position[0], v] })} />
+      </Section>
+      <TransferSection doc={doc} from={s.level} elements={{ stairs: [s.id] }} />
+      <DeleteButton label="Delete stair" onClick={() => { void run({ type: 'deleteElements', stairs: [s.id] }); select(null); }} />
     </>
   );
 }

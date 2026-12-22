@@ -2,7 +2,7 @@
 import { create } from 'zustand';
 import type { Id, Vec2, WallKind } from '../types/model';
 
-export type Tool = 'select' | 'wall' | 'room' | 'door' | 'window' | 'opening' | 'column' | 'text' | 'dimension' | 'pan';
+export type Tool = 'select' | 'wall' | 'room' | 'door' | 'window' | 'opening' | 'column' | 'stair' | 'text' | 'dimension' | 'pan';
 export type ViewMode = '2d' | '3d' | 'split';
 export type CameraPreset = 'perspective' | 'top' | 'front' | 'back' | 'left' | 'right';
 
@@ -13,6 +13,7 @@ export type Selection =
   | { type: 'column'; id: Id }
   | { type: 'annotation'; id: Id }
   | { type: 'material'; id: string }
+  | { type: 'stair'; id: Id }
   | null;
 
 interface EditorState {
@@ -24,6 +25,8 @@ interface EditorState {
   snapGrid: boolean;
   snapEndpoints: boolean;
   snapAngle: boolean;
+  /** Snap to walls of the floor below (alignment guide). */
+  snapBelow: boolean;
   cursor: Vec2 | null;
   /** Live measurement shown in the status bar while drawing. */
   measure: string | null;
@@ -49,6 +52,7 @@ export const useEditor = create<EditorState>((set) => ({
   snapGrid: true,
   snapEndpoints: true,
   snapAngle: true,
+  snapBelow: true,
   cursor: null,
   measure: null,
   sidebarTab: 'draw',

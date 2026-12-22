@@ -9,6 +9,7 @@
 pub mod engine;
 pub mod rooms;
 pub mod scene;
+pub mod stairs;
 
 pub use engine::{Engine, Snapshot, Update};
 pub use rooms::Room;

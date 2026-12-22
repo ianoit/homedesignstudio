@@ -4,7 +4,7 @@ import { useCurrentLevel } from '../stores/selectors';
 import { formatLength } from '../lib/units';
 
 export function StatusBar() {
-  const { tool, cursor, measure, snapGrid, snapEndpoints, snapAngle, set } = useEditor();
+  const { tool, cursor, measure, snapGrid, snapEndpoints, snapAngle, snapBelow, set } = useEditor();
   const settings = useProject((s) => s.snapshot?.document.settings);
   const level = useCurrentLevel();
   const unit = settings?.displayUnit ?? 'meters';
@@ -18,6 +18,7 @@ export function StatusBar() {
       <span className="text-[var(--muted)]">Snap:</span>
       <button className={`chip ${snapGrid ? 'chip-on' : ''}`} onClick={() => set({ snapGrid: !snapGrid })}>Grid {settings ? formatLength(settings.gridSize, unit) : ''}</button>
       <button className={`chip ${snapEndpoints ? 'chip-on' : ''}`} onClick={() => set({ snapEndpoints: !snapEndpoints })}>Points & walls</button>
+      <button className={`chip ${snapBelow ? 'chip-on' : ''}`} onClick={() => set({ snapBelow: !snapBelow })} title="Snap to walls of the floor below to align floors">Floor below</button>
       <button className={`chip ${snapAngle ? 'chip-on' : ''}`} onClick={() => set({ snapAngle: !snapAngle })}>Angle 15°</button>
     </footer>
   );

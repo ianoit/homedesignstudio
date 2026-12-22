@@ -110,6 +110,49 @@ impl Mesh {
         }
     }
 
+    /// Extrude a polygon with holes (e.g. a slab with a stairwell).
+    pub fn add_prism_with_holes(&mut self, outer: &[DVec2], holes: &[Vec<DVec2>], bottom: f64, top: f64) {
+        if holes.is_empty() {
+            return self.add_prism(outer, bottom, top);
+        }
+        if outer.len() < 3 || top - bottom < 1e-9 {
+            return;
+        }
+        let merged = crate::triangulate::bridge_holes(outer, holes);
+        self.add_horizontal_polygon(&merged, top, true);
+        self.add_horizontal_polygon(&merged, bottom, false);
+        self.add_side_walls(outer, bottom, top, false);
+        for h in holes {
+            self.add_side_walls(h, bottom, top, true);
+        }
+    }
+
+    /// Vertical faces along a closed loop, facing outward (or inward for holes).
+    fn add_side_walls(&mut self, poly: &[DVec2], bottom: f64, top: f64, inward: bool) {
+        let ccw = crate::polygon::signed_area(poly) > 0.0;
+        let n = poly.len();
+        let mut u = 0.0;
+        for i in 0..n {
+            let a = poly[i];
+            let b = poly[(i + 1) % n];
+            let d = b - a;
+            let len = d.length();
+            if len < 1e-9 {
+                continue;
+            }
+            let mut out = if ccw { DVec2::new(d.y, -d.x) } else { DVec2::new(-d.y, d.x) } / len;
+            if inward {
+                out = -out;
+            }
+            self.add_quad(
+                [to3(a, bottom), to3(b, bottom), to3(b, top), to3(a, top)],
+                DVec3::new(out.x, 0.0, out.y),
+                [DVec2::new(u, bottom), DVec2::new(u + len, bottom), DVec2::new(u + len, top), DVec2::new(u, top)],
+            );
+            u += len;
+        }
+    }
+
     /// Axis-aligned-in-wall-space box: centred at plan point `c`, extending
     /// `half_len` along `dir`, `half_depth` across it, from `bottom` to `top`.
     pub fn add_oriented_box(&mut self, c: DVec2, dir: DVec2, half_len: f64, half_depth: f64, bottom: f64, top: f64) {
@@ -152,6 +195,15 @@ mod tests {
             DVec3::new(m.positions[i] as f64, m.positions[i + 1] as f64, m.positions[i + 2] as f64)
         };
         m.indices.chunks(3).map(|t| p(t[0]).dot(p(t[1]).cross(p(t[2]))) / 6.0).sum()
+    }
+
+    #[test]
+    fn prism_with_hole_volume() {
+        let sq = [DVec2::new(0.0, 0.0), DVec2::new(4.0, 0.0), DVec2::new(4.0, 4.0), DVec2::new(0.0, 4.0)];
+        let hole = vec![DVec2::new(1.0, 1.0), DVec2::new(2.0, 1.0), DVec2::new(2.0, 3.0), DVec2::new(1.0, 3.0)];
+        let mut m = Mesh::default();
+        m.add_prism_with_holes(&sq, &[hole], 0.0, 0.5);
+        assert!((signed_volume(&m) - (16.0 - 2.0) * 0.5).abs() < 1e-6, "{}", signed_volume(&m));
     }
 
     #[test]

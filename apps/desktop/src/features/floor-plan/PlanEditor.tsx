@@ -20,7 +20,8 @@ type Drag =
   | { kind: 'node'; from: Vec2; to: Vec2 }
   | { kind: 'moveWalls'; ids: string[]; origin: Vec2; delta: Vec2 }
   | { kind: 'room'; a: Vec2; b: Vec2 }
-  | { kind: 'moveItem'; item: { type: 'column' | 'annotation'; id: string }; origin: Vec2; delta: Vec2 };
+  | { kind: 'moveItem'; item: { type: 'column' | 'annotation' | 'stair'; id: string }; origin: Vec2; delta: Vec2 }
+  | { kind: 'stair'; a: Vec2; b: Vec2 };
 
 const ROOM_FILL: Record<string, string> = {
   generic: '#efe9df', livingRoom: '#f3e6cf', bedroom: '#e3e9f3', bathroom: '#dcefee', kitchen: '#f4e1d6',
@@ -41,6 +42,10 @@ export function PlanEditor() {
   const columns = useMemo(() => (doc && level ? Object.values(doc.columns).filter((c) => c.level === level.id) : []), [doc, level]);
   const annotations = useMemo(() => (doc && level ? Object.values(doc.annotations).filter((a) => a.level === level.id) : []), [doc, level]);
   const [dimStart, setDimStart] = useState<Vec2 | null>(null);
+  const stairInfos = useProject((s) => s.snapshot?.stairs);
+  const stairsHere = useMemo(() => (stairInfos ?? []).filter((s) => s.level === level?.id), [stairInfos, level]);
+  const stairsArriving = useMemo(() => (stairInfos ?? []).filter((s) => s.topLevel === level?.id), [stairInfos, level]);
+  const snapBelow = useEditor((s) => s.snapBelow);
 
   const below = useMemo(() => {
     if (!doc || !level) return [] as Wall[];
@@ -124,6 +129,8 @@ export function PlanEditor() {
     set({ measure: null });
   }, [tool, level?.id, set]);
 
+  // Walls used for snapping: this floor, plus the floor below as an alignment guide.
+  const snapWalls = useMemo(() => (snapBelow ? [...walls, ...below] : walls), [walls, below, snapBelow]);
   const snapOpts = { grid: snapGrid, endpoints: snapEndpoints, angle: snapAngle, gridSize, pxPerM: view.s };
 
   const finishChain = useCallback(() => {
@@ -180,6 +187,9 @@ export function PlanEditor() {
           if (distToSegment(p, s, e) < tol * 1.5) return { type: 'annotation' as const, id: a.id };
         }
       }
+      for (const s of stairsHere) {
+        if (pointInPolygon(p, s.outline)) return { type: 'stair' as const, id: s.id };
+      }
       for (const c of columns) {
         if (pointInPolygon(p, columnOutline(c)) || dist(p, c.position) < tol) return { type: 'column' as const, id: c.id };
       }
@@ -202,7 +212,7 @@ export function PlanEditor() {
       if (room) return { type: 'room' as const, key: room.key };
       return null;
     },
-    [walls, rooms, openingsByWall, view.s, columns, annotations],
+    [walls, rooms, openingsByWall, view.s, columns, annotations, stairsHere],
   );
 
   const selectedWall = selection?.type === 'wall' ? walls.find((w) => w.id === selection.id) : undefined;
@@ -236,13 +246,13 @@ export function PlanEditor() {
         select(hit);
         if (hit?.type === 'wall') {
           setDrag({ kind: 'moveWalls', ids: [hit.id], origin: raw, delta: [0, 0] });
-        } else if (hit?.type === 'column' || hit?.type === 'annotation') {
+        } else if (hit?.type === 'column' || hit?.type === 'annotation' || hit?.type === 'stair') {
           setDrag({ kind: 'moveItem', item: hit, origin: raw, delta: [0, 0] });
         }
         return;
       }
       case 'wall': {
-        const s = snapPoint(raw, walls, snapOpts, chain[chain.length - 1]);
+        const s = snapPoint(raw, snapWalls, snapOpts, chain[chain.length - 1]);
         const p = s.point;
         if (chain.length === 0) {
           setChain([p]);
@@ -262,12 +272,17 @@ export function PlanEditor() {
         return;
       }
       case 'column': {
-        const p = snapPoint(raw, walls, { ...snapOpts, angle: false }).point;
+        const p = snapPoint(raw, snapWalls, { ...snapOpts, angle: false }).point;
         const before = new Set(columns.map((c) => c.id));
         void run({ type: 'addColumn', level: level.id, position: p, size: null, shape: 'rectangular' }).then((ok) => {
           const added = ok && Object.values(useProject.getState().snapshot!.document.columns).find((c) => !before.has(c.id));
           if (added) select({ type: 'column', id: added.id });
         });
+        return;
+      }
+      case 'stair': {
+        const p = snapPoint(raw, snapWalls, { ...snapOpts, angle: false }).point;
+        setDrag({ kind: 'stair', a: p, b: p });
         return;
       }
       case 'text': {
@@ -284,7 +299,7 @@ export function PlanEditor() {
         return;
       }
       case 'dimension': {
-        const p = snapPoint(raw, walls, snapOpts, dimStart ?? undefined).point;
+        const p = snapPoint(raw, snapWalls, snapOpts, dimStart ?? undefined).point;
         if (!dimStart) {
           setDimStart(p);
         } else if (dist(dimStart, p) >= 0.01) {
@@ -295,7 +310,7 @@ export function PlanEditor() {
         return;
       }
       case 'room': {
-        const p = snapPoint(raw, walls, { ...snapOpts, angle: false }).point;
+        const p = snapPoint(raw, snapWalls, { ...snapOpts, angle: false }).point;
         setDrag({ kind: 'room', a: p, b: p });
         return;
       }
@@ -338,13 +353,19 @@ export function PlanEditor() {
       setDrag({ ...drag, delta });
       return;
     }
+    if (drag?.kind === 'stair') {
+      const b = snapPoint(raw, [], { ...snapOpts, endpoints: false }, drag.a).point;
+      setDrag({ ...drag, b });
+      set({ measure: `Stair length ${formatLength(dist(drag.a, b), unit)}` });
+      return;
+    }
     if (drag?.kind === 'room') {
-      const b = snapPoint(raw, walls, { ...snapOpts, angle: false }).point;
+      const b = snapPoint(raw, snapWalls, { ...snapOpts, angle: false }).point;
       setDrag({ ...drag, b });
       set({ measure: `${formatLength(Math.abs(b[0] - drag.a[0]), unit)} × ${formatLength(Math.abs(b[1] - drag.a[1]), unit)}` });
       return;
     }
-    const s = snapPoint(raw, walls, snapOpts, tool === 'wall' ? chain[chain.length - 1] : tool === 'dimension' ? dimStart ?? undefined : undefined);
+    const s = snapPoint(raw, snapWalls, snapOpts, tool === 'wall' ? chain[chain.length - 1] : tool === 'dimension' ? dimStart ?? undefined : undefined);
     setHover(s);
     if (tool === 'dimension' && dimStart) set({ measure: `Distance ${formatLength(dist(dimStart, s.point), unit)}` });
     if (tool === 'wall' && chain.length) {
@@ -365,12 +386,25 @@ export function PlanEditor() {
     } else if (d.kind === 'moveWalls' && Math.hypot(d.delta[0], d.delta[1]) > 1e-6) {
       void run({ type: 'moveWalls', ids: d.ids, delta: d.delta });
     } else if (d.kind === 'moveItem' && Math.hypot(d.delta[0], d.delta[1]) > 1e-6) {
-      if (d.item.type === 'column') {
+      if (d.item.type === 'stair') {
+        const st = doc?.stairs[d.item.id];
+        if (st) void run({ type: 'updateStair', id: st.id, patch: { position: add(st.position, d.delta) } });
+      } else if (d.item.type === 'column') {
         const c = doc?.columns[d.item.id];
         if (c) void run({ type: 'updateColumn', id: c.id, patch: { position: add(c.position, d.delta) } });
       } else {
         const a = doc?.annotations[d.item.id];
         if (a) void run({ type: 'updateAnnotation', id: a.id, kind: moveAnnotation(a, d.delta) });
+      }
+    } else if (d.kind === 'stair') {
+      const L = dist(d.a, d.b);
+      if (L >= 0.5) {
+        const dir = (Math.atan2(d.b[1] - d.a[1], d.b[0] - d.a[0]) * 180) / Math.PI;
+        const before = new Set(Object.keys(doc?.stairs ?? {}));
+        void run({ type: 'addStair', level: level.id, position: d.a, direction: dir, run: L, width: null }).then((ok) => {
+          const added = ok && Object.keys(useProject.getState().snapshot!.document.stairs).find((id) => !before.has(id));
+          if (added) select({ type: 'stair', id: added });
+        });
       }
     } else if (d.kind === 'room') {
       const [a, b] = [d.a, d.b];
@@ -485,6 +519,38 @@ export function PlanEditor() {
           />
         )}
 
+        {stairsArriving.map((s) => (
+          <g key={`arr${s.id}`}>
+            <polygon points={s.outline.map((q) => q.join(',')).join(' ')} fill="var(--canvas)" stroke="var(--dim)" strokeWidth={1.5 * px} strokeDasharray={`${6 * px} ${4 * px}`} />
+            <line x1={s.outline[0][0]} y1={s.outline[0][1]} x2={s.outline[2][0]} y2={s.outline[2][1]} stroke="var(--dim)" strokeWidth={px} />
+          </g>
+        ))}
+        {stairsHere.map((s) => {
+          const off = drag?.kind === 'moveItem' && drag.item.id === s.id ? drag.delta : ([0, 0] as Vec2);
+          const mv = (q: Vec2) => add(q, off).join(',');
+          const sel = selection?.type === 'stair' && selection.id === s.id;
+          const color = sel ? 'var(--accent)' : 'var(--symbol)';
+          const end = s.path[s.path.length - 1];
+          const prev = s.path[s.path.length - 2];
+          const dd = normalize(sub(end, prev));
+          const nn: Vec2 = [-dd[1], dd[0]];
+          const head = [add(sub(end, scale(dd, 0.25)), scale(nn, 0.12)), end, sub(sub(end, scale(dd, 0.25)), scale(nn, 0.12))];
+          return (
+            <g key={s.id}>
+              <polygon points={s.outline.map(mv).join(' ')} fill="white" stroke={color} strokeWidth={2 * px} />
+              {s.steps.map((st, i) => <polygon key={i} points={st.poly.map(mv).join(' ')} fill="none" stroke={color} strokeWidth={px} />)}
+              <polyline points={s.path.map(mv).join(' ')} fill="none" stroke={color} strokeWidth={1.5 * px} />
+              <polyline points={head.map(mv).join(' ')} fill="none" stroke={color} strokeWidth={1.5 * px} />
+              <circle cx={s.path[0][0] + off[0]} cy={s.path[0][1] + off[1]} r={4 * px} fill={color} />
+            </g>
+          );
+        })}
+        {drag?.kind === 'stair' && dist(drag.a, drag.b) > 0.01 && (() => {
+          const dd = normalize(sub(drag.b, drag.a));
+          const nn: Vec2 = [-dd[1], dd[0]];
+          const corners = [add(drag.a, scale(nn, 0.5)), add(drag.b, scale(nn, 0.5)), sub(drag.b, scale(nn, 0.5)), sub(drag.a, scale(nn, 0.5))];
+          return <polygon points={corners.map((q) => q.join(',')).join(' ')} fill="var(--accent)" fillOpacity={0.1} stroke="var(--accent)" strokeWidth={2 * px} strokeDasharray={`${6 * px} ${4 * px}`} />;
+        })()}
         {columns.map((c) => {
           const moved = drag?.kind === 'moveItem' && drag.item.id === c.id ? { ...c, position: add(c.position, drag.delta) } : c;
           const sel = selection?.type === 'column' && selection.id === c.id;
@@ -531,6 +597,14 @@ export function PlanEditor() {
               <text y={12} fill="var(--muted)">{formatArea(r.netArea)}</text>
             </g>
           );
+        })}
+        {stairsHere.map((s) => {
+          const [x, y] = toScreen(s.path[0]);
+          return <text key={s.id} x={x} y={y + 16} textAnchor="middle" fontWeight={700} fontSize={10} fill="var(--symbol)">UP</text>;
+        })}
+        {stairsArriving.map((s) => {
+          const [x, y] = toScreen(s.path[s.path.length - 1]);
+          return <text key={s.id} x={x} y={y} textAnchor="middle" fontWeight={700} fontSize={10} fill="var(--dim)">DN</text>;
         })}
         {view.s > 25 && displayWalls.map((w) => <WallDimension key={w.id} w={w} toScreen={toScreen} unit={unit} s={view.s} />)}
         {preview && (() => {

@@ -50,6 +50,23 @@ export type AnnotationKind =
   | { type: 'dimension'; start: Vec2; end: Vec2; offset: number };
 export type Annotation = { id: Id; level: Id } & AnnotationKind;
 
+export type StairShape = 'straight' | 'lShape';
+export type TurnSide = 'left' | 'right';
+export interface Stair {
+  id: Id; level: Id; position: Vec2; direction: number; width: number; shape: StairShape;
+  run: number; secondRun: number; turn: TurnSide; material: string;
+}
+export interface StairInfo {
+  id: Id; level: Id; topLevel: Id | null; rise: number; risers: number; riserHeight: number;
+  treadDepth: number; secondTreadDepth: number | null; steps: { poly: Vec2[]; top: number }[];
+  outline: Vec2[]; path: Vec2[]; warnings: string[];
+}
+export interface StairPatch {
+  position?: Vec2; direction?: number; width?: number; shape?: StairShape; run?: number;
+  secondRun?: number; turn?: TurnSide; material?: string;
+}
+export interface ElementSet { walls?: Id[]; columns?: Id[]; stairs?: Id[]; annotations?: Id[] }
+
 export interface Material {
   id: string; name: string; category: string; color: string; roughness: number; metalness: number;
   opacity: number; texture: string | null; textureScale: number; textureRotation: number;
@@ -65,6 +82,7 @@ export interface Document {
   roomTags: Record<Id, RoomTag>;
   columns: Record<Id, Column>;
   annotations: Record<Id, Annotation>;
+  stairs: Record<Id, Stair>;
   materials: Record<string, Material>;
 }
 
@@ -75,11 +93,11 @@ export interface Room {
 }
 
 export interface Snapshot {
-  revision: number; document: Document; rooms: Room[]; canUndo: boolean; canRedo: boolean;
+  revision: number; document: Document; rooms: Room[]; stairs: StairInfo[]; canUndo: boolean; canRedo: boolean;
   undoLabel: string | null; redoLabel: string | null; dirty: boolean; filePath: string | null;
 }
 
-export type ElementKind = 'wall' | 'floor' | 'slab' | 'ceiling' | 'frame' | 'glass' | 'doorLeaf' | 'column';
+export type ElementKind = 'wall' | 'floor' | 'slab' | 'ceiling' | 'frame' | 'glass' | 'doorLeaf' | 'column' | 'stair';
 
 export interface MeshData { positions: number[]; normals: number[]; uvs: number[]; indices: number[] }
 
@@ -114,7 +132,10 @@ export type Command =
   | { type: 'setWallLength'; id: Id; length: number; anchor: 'start' | 'end' | 'center' }
   | { type: 'moveNode'; level: Id; from: Vec2; to: Vec2 }
   | { type: 'moveWalls'; ids: Id[]; delta: Vec2 }
-  | { type: 'deleteElements'; walls?: Id[]; openings?: Id[]; roomTags?: Id[]; columns?: Id[]; annotations?: Id[] }
+  | { type: 'deleteElements'; walls?: Id[]; openings?: Id[]; roomTags?: Id[]; columns?: Id[]; annotations?: Id[]; stairs?: Id[] }
+  | { type: 'addStair'; level: Id; position: Vec2; direction: number; run: number; width: number | null }
+  | { type: 'updateStair'; id: Id; patch: StairPatch }
+  | { type: 'transferToLevel'; elements: ElementSet; target: Id; copy: boolean }
   | { type: 'addColumn'; level: Id; position: Vec2; size: Vec2 | null; shape: ColumnShape }
   | { type: 'updateColumn'; id: Id; patch: ColumnPatch }
   | { type: 'addAnnotation'; level: Id; kind: AnnotationKind }

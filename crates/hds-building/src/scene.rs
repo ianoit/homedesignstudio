@@ -37,6 +37,7 @@ pub enum ElementKind {
     Glass,
     DoorLeaf,
     Column,
+    Stair,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -68,8 +69,9 @@ pub struct ScenePatch {
 pub enum Spec {
     /// One part of a wall: `Core` (top/bottom/caps/reveals), `Left` or `Right` face.
     Wall { part: WallPart, seg: WallSeg, fp: Footprint, base: f64, height: f64, cuts: Vec<OpeningCut> },
-    Slab { poly: Vec<DVec2>, bottom: f64, top: f64 },
-    Ceiling { poly: Vec<DVec2>, h: f64 },
+    Slab { poly: Vec<DVec2>, holes: Vec<Vec<DVec2>>, bottom: f64, top: f64 },
+    Ceiling { poly: Vec<DVec2>, holes: Vec<Vec<DVec2>>, h: f64 },
+    Steps { steps: Vec<(Vec<DVec2>, f64)>, base: f64 },
     OpeningPart { part: Part, center: DVec2, dir: DVec2, width: f64, depth: f64, bottom: f64, top: f64, flip: bool },
 }
 
@@ -105,8 +107,16 @@ impl ElementSpec {
                 extrude_wall_split(seg, fp, *base, *height, cuts, &mut l, &mut r, &mut core);
                 mesh = match part { WallPart::Core => core, WallPart::Left => l, WallPart::Right => r };
             }
-            Spec::Slab { poly, bottom, top } => mesh.add_prism(poly, *bottom, *top),
-            Spec::Ceiling { poly, h } => mesh.add_horizontal_polygon(poly, *h, false),
+            Spec::Slab { poly, holes, bottom, top } => mesh.add_prism_with_holes(poly, holes, *bottom, *top),
+            Spec::Ceiling { poly, holes, h } => {
+                let merged = hds_geometry::triangulate::bridge_holes(poly, holes);
+                mesh.add_horizontal_polygon(&merged, *h, false)
+            }
+            Spec::Steps { steps, base } => {
+                for (poly, top) in steps {
+                    mesh.add_prism(poly, *base, base + top);
+                }
+            }
             Spec::OpeningPart { part, center, dir, width, depth, bottom, top, flip: _ } => {
                 build_opening_part(&mut mesh, *part, *center, *dir, *width, *depth, *bottom, *top)
             }
@@ -243,9 +253,38 @@ pub fn level_specs(doc: &Document, level: &Level, rooms: &[Room]) -> Vec<Element
             level: level.id,
             material: c.material.clone(),
             color: None,
-            spec: Spec::Slab { poly: column_outline(c), bottom: base, top: base + c.height.unwrap_or(level.height) },
+            spec: Spec::Slab { poly: column_outline(c), holes: vec![], bottom: base, top: base + c.height.unwrap_or(level.height) },
         });
     }
+    // Stairs starting on this level.
+    for s in doc.stairs.values().filter(|s| s.level == level.id) {
+        let info = crate::stairs::layout(doc, s);
+        out.push(ElementSpec {
+            key: format!("stair:{}", s.id),
+            kind: ElementKind::Stair,
+            entity: s.id.to_string(),
+            level: level.id,
+            material: s.material.clone(),
+            color: None,
+            spec: Spec::Steps { steps: info.steps.into_iter().map(|st| (st.poly, st.top)).collect(), base },
+        });
+    }
+    // Stairwell openings: stairs arriving at this level cut the slab/floor,
+    // stairs leaving this level cut its ceiling.
+    let arriving: Vec<Vec<DVec2>> = doc.stairs.values()
+        .map(|s| crate::stairs::layout(doc, s))
+        .filter(|i| i.top_level == Some(level.id))
+        .map(|i| i.outline)
+        .collect();
+    let leaving: Vec<Vec<DVec2>> = doc.stairs.values()
+        .filter(|s| s.level == level.id)
+        .map(|s| crate::stairs::layout(doc, s))
+        .filter(|i| i.top_level.is_some())
+        .map(|i| i.outline)
+        .collect();
+    let holes_in = |poly: &[DVec2], cands: &[Vec<DVec2>]| -> Vec<Vec<DVec2>> {
+        cands.iter().filter(|h| h.iter().all(|p| polygon::contains_point(poly, *p))).cloned().collect()
+    };
     for r in rooms {
         let g = &r.geometry;
         out.push(ElementSpec {
@@ -255,7 +294,7 @@ pub fn level_specs(doc: &Document, level: &Level, rooms: &[Room]) -> Vec<Element
             level: level.id,
             material: mats::DEFAULT_SLAB_MATERIAL.into(),
             color: None,
-            spec: Spec::Slab { poly: g.boundary.clone(), bottom: base - level.slab_thickness.max(FINISH_THICKNESS * 2.0), top: base - FINISH_THICKNESS },
+            spec: Spec::Slab { poly: g.boundary.clone(), holes: holes_in(&g.boundary, &arriving), bottom: base - level.slab_thickness.max(FINISH_THICKNESS * 2.0), top: base - FINISH_THICKNESS },
         });
         out.push(ElementSpec {
             key: format!("floor:{}", r.key),
@@ -264,7 +303,7 @@ pub fn level_specs(doc: &Document, level: &Level, rooms: &[Room]) -> Vec<Element
             level: level.id,
             material: r.floor_material.clone(),
             color: None,
-            spec: Spec::Slab { poly: g.inner.clone(), bottom: base - FINISH_THICKNESS, top: base },
+            spec: Spec::Slab { poly: g.inner.clone(), holes: holes_in(&g.inner, &arriving), bottom: base - FINISH_THICKNESS, top: base },
         });
         out.push(ElementSpec {
             key: format!("ceiling:{}", r.key),
@@ -273,7 +312,7 @@ pub fn level_specs(doc: &Document, level: &Level, rooms: &[Room]) -> Vec<Element
             level: level.id,
             material: mats::DEFAULT_CEILING_MATERIAL.into(),
             color: None,
-            spec: Spec::Ceiling { poly: g.inner.clone(), h: base + level.height },
+            spec: Spec::Ceiling { poly: g.inner.clone(), holes: holes_in(&g.inner, &leaving), h: base + level.height },
         });
     }
     out
