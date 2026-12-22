@@ -1,0 +1,247 @@
+//! Editing session: document + history + derived data + incremental scene.
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::PathBuf;
+
+use hds_core::{execute, ChangeSet, Command, CoreResult, Document, History, LevelId};
+use serde::{Deserialize, Serialize};
+
+use crate::rooms::{rooms_for_level, Room};
+use crate::scene::{build_all, level_specs, ScenePatch};
+
+/// Everything the UI needs to render the current state.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Snapshot {
+    pub revision: u64,
+    pub document: Document,
+    pub rooms: Vec<Room>,
+    pub can_undo: bool,
+    pub can_redo: bool,
+    pub undo_label: Option<String>,
+    pub redo_label: Option<String>,
+    pub dirty: bool,
+    pub file_path: Option<String>,
+}
+
+/// Result of a state change.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Update {
+    pub snapshot: Snapshot,
+    pub scene: ScenePatch,
+}
+
+pub struct Engine {
+    doc: Document,
+    history: History,
+    revision: u64,
+    dirty: bool,
+    pub path: Option<PathBuf>,
+    rooms: BTreeMap<LevelId, Vec<Room>>,
+    /// Last emitted element hashes: key -> (level, hash).
+    emitted: HashMap<String, (LevelId, u64)>,
+}
+
+impl Engine {
+    pub fn new(doc: Document, path: Option<PathBuf>) -> Self {
+        let mut e = Self {
+            doc,
+            history: History::new(500),
+            revision: 0,
+            dirty: false,
+            path,
+            rooms: BTreeMap::new(),
+            emitted: HashMap::new(),
+        };
+        e.recompute_rooms(None);
+        e
+    }
+
+    pub fn document(&self) -> &Document {
+        &self.doc
+    }
+    pub fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+    pub fn mark_saved(&mut self, path: PathBuf) {
+        self.dirty = false;
+        self.path = Some(path);
+    }
+    pub fn touch_modified(&mut self) {
+        self.doc.meta.modified_unix = hds_core::now_unix();
+    }
+    pub fn rooms(&self) -> impl Iterator<Item = &Room> {
+        self.rooms.values().flatten()
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            revision: self.revision,
+            document: self.doc.clone(),
+            rooms: self.rooms().cloned().collect(),
+            can_undo: self.history.can_undo(),
+            can_redo: self.history.can_redo(),
+            undo_label: self.history.undo_label().map(Into::into),
+            redo_label: self.history.redo_label().map(Into::into),
+            dirty: self.dirty,
+            file_path: self.path.as_ref().map(|p| p.display().to_string()),
+        }
+    }
+
+    /// Execute a command and return the incremental update.
+    pub fn execute(&mut self, cmd: Command) -> CoreResult<Update> {
+        let before = self.doc.clone();
+        let cs = execute(&mut self.doc, cmd)?;
+        let affected = cs.affected_levels(&before, &self.doc);
+        self.history.push(cs);
+        Ok(self.after_change(affected))
+    }
+
+    pub fn undo(&mut self) -> Option<Update> {
+        let before = self.doc.clone();
+        let cs = self.history.undo(&mut self.doc)?;
+        Some(self.after_history(&cs, &before))
+    }
+
+    pub fn redo(&mut self) -> Option<Update> {
+        let before = self.doc.clone();
+        let cs = self.history.redo(&mut self.doc)?;
+        Some(self.after_history(&cs, &before))
+    }
+
+    fn after_history(&mut self, cs: &ChangeSet, before: &Document) -> Update {
+        let affected = cs.affected_levels(before, &self.doc);
+        self.after_change(affected)
+    }
+
+    fn after_change(&mut self, affected: Option<BTreeSet<LevelId>>) -> Update {
+        self.revision += 1;
+        self.dirty = true;
+        self.recompute_rooms(affected.as_ref());
+        let scene = self.scene_patch(affected.as_ref());
+        Update { snapshot: self.snapshot(), scene }
+    }
+
+    fn recompute_rooms(&mut self, levels: Option<&BTreeSet<LevelId>>) {
+        let ids: Vec<LevelId> = self.doc.levels.iter().map(|l| l.id).collect();
+        self.rooms.retain(|k, _| ids.contains(k));
+        for id in ids {
+            if levels.map_or(true, |s| s.contains(&id)) {
+                self.rooms.insert(id, rooms_for_level(&self.doc, id));
+            }
+        }
+    }
+
+    /// Full scene (client must reset). Resets the emitted cache.
+    pub fn full_scene(&mut self) -> ScenePatch {
+        self.emitted.clear();
+        let mut p = self.scene_patch(None);
+        p.full = true;
+        p
+    }
+
+    fn scene_patch(&mut self, levels: Option<&BTreeSet<LevelId>>) -> ScenePatch {
+        let in_scope = |l: &LevelId| levels.map_or(true, |s| s.contains(l));
+        let mut specs = Vec::new();
+        for level in self.doc.levels.iter().filter(|l| in_scope(&l.id)) {
+            let rooms = self.rooms.get(&level.id).map(Vec::as_slice).unwrap_or(&[]);
+            specs.extend(level_specs(&self.doc, level, rooms));
+        }
+        let mut present = std::collections::HashSet::new();
+        let mut changed = Vec::new();
+        let mut hashes = Vec::new();
+        for s in &specs {
+            let h = s.content_hash();
+            present.insert(s.key.clone());
+            if self.emitted.get(&s.key).map(|e| e.1) != Some(h) {
+                changed.push(s);
+                hashes.push((s.key.clone(), s.level, h));
+            }
+        }
+        let level_ids: Vec<LevelId> = self.doc.levels.iter().map(|l| l.id).collect();
+        let removed: Vec<String> = self
+            .emitted
+            .iter()
+            .filter(|(k, (l, _))| (!level_ids.contains(l) || in_scope(l)) && !present.contains(*k))
+            .map(|(k, _)| k.clone())
+            .collect();
+        for k in &removed {
+            self.emitted.remove(k);
+        }
+        let upserts = build_all(&changed);
+        for (k, l, h) in hashes {
+            self.emitted.insert(k, (l, h));
+        }
+        ScenePatch { full: false, upserts, removed }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hds_core::{DVec2, OpeningKind, WallKind};
+
+    fn v(x: f64, y: f64) -> DVec2 { DVec2::new(x, y) }
+
+    fn house() -> (Engine, LevelId) {
+        let doc = Document::new("Test");
+        let l = doc.levels[0].id;
+        let mut e = Engine::new(doc, None);
+        e.full_scene();
+        e.execute(Command::AddWalls {
+            level: l, points: vec![v(0.0, 0.0), v(8.0, 0.0), v(8.0, 6.0), v(0.0, 6.0)], closed: true,
+            kind: WallKind::Exterior, thickness: None,
+        }).unwrap();
+        e.execute(Command::AddWalls {
+            level: l, points: vec![v(4.0, 0.0), v(4.0, 6.0)], closed: false, kind: WallKind::Interior, thickness: None,
+        }).unwrap();
+        (e, l)
+    }
+
+    #[test]
+    fn plan_to_3d_generates_walls_floors_and_rooms() {
+        let (mut e, _) = house();
+        let snap = e.snapshot();
+        assert_eq!(snap.rooms.len(), 2);
+        let scene = e.full_scene();
+        let walls = scene.upserts.iter().filter(|x| x.key.starts_with("wall:")).count();
+        let floors = scene.upserts.iter().filter(|x| x.key.starts_with("floor:")).count();
+        assert_eq!(walls, 5);
+        assert_eq!(floors, 2);
+        // Walls are 3 m tall by default.
+        let (_, max) = scene.upserts.iter().find(|x| x.key.starts_with("wall:")).unwrap().mesh.bounds().unwrap();
+        assert!((max.y - 3.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn adding_a_window_only_updates_its_wall() {
+        let (mut e, _) = house();
+        let wall = e.document().walls.values().find(|w| w.kind == WallKind::Exterior && w.start.y == 0.0 && w.end.y == 0.0).unwrap().id;
+        let up = e.execute(Command::AddOpening { wall, kind: OpeningKind::Window, offset: 1.0, width: None, height: None, sill: None }).unwrap();
+        let keys: Vec<&str> = up.scene.upserts.iter().map(|x| x.key.as_str()).collect();
+        assert!(keys.contains(&format!("wall:{wall}").as_str()));
+        assert_eq!(keys.iter().filter(|k| k.starts_with("wall:")).count(), 1, "{keys:?}");
+        assert!(keys.iter().any(|k| k.ends_with(":glass")));
+        assert!(up.scene.removed.is_empty());
+    }
+
+    #[test]
+    fn undo_removes_generated_elements() {
+        let (mut e, _) = house();
+        let up = e.undo().unwrap(); // remove interior wall
+        assert_eq!(up.snapshot.rooms.len(), 1);
+        assert!(up.scene.removed.iter().any(|k| k.starts_with("wall:")));
+        assert!(up.scene.removed.iter().filter(|k| k.starts_with("floor:")).count() >= 1);
+    }
+
+    #[test]
+    fn multi_level_elevation() {
+        let (mut e, l) = house();
+        e.execute(Command::AddLevel { name: None, copy_from: Some(l) }).unwrap();
+        let s = e.full_scene();
+        let upper = e.document().levels[1].id;
+        let (min, _) = s.upserts.iter().find(|x| x.level == upper && x.key.starts_with("wall:")).unwrap().mesh.bounds().unwrap();
+        assert!((min.y - 3.12).abs() < 1e-4, "{}", min.y);
+        assert_eq!(e.snapshot().rooms.len(), 4);
+    }
+}

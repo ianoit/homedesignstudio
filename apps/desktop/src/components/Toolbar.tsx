@@ -1,0 +1,74 @@
+import { useEditor, type ViewMode } from '../stores/editor';
+import { useProject } from '../stores/project';
+import { useCurrentLevel } from '../stores/selectors';
+import { newProject, openProject, saveProject, saveProjectAs } from '../features/project/actions';
+import { ask } from '@tauri-apps/plugin-dialog';
+import { Icon } from './Icon';
+
+export function Toolbar() {
+  const snapshot = useProject((s) => s.snapshot);
+  const { undo, redo, run } = useProject();
+  const { viewMode, setViewMode, setLevel } = useEditor();
+  const level = useCurrentLevel();
+  const levels = snapshot?.document.levels ?? [];
+  const mod = navigator.platform.includes('Mac') ? '⌘' : 'Ctrl+';
+
+  const addLevel = async (copy: boolean) => {
+    const before = new Set(levels.map((l) => l.id));
+    const ok = await run({ type: 'addLevel', name: null, copyFrom: copy && level ? level.id : null });
+    if (ok) {
+      const added = useProject.getState().snapshot?.document.levels.find((l) => !before.has(l.id));
+      if (added) setLevel(added.id);
+    }
+  };
+  const deleteLevel = async () => {
+    if (!level) return;
+    const yes = await ask(`Delete "${level.name}" and everything on it?`, { title: 'Delete floor', kind: 'warning', okLabel: 'Delete', cancelLabel: 'Cancel' });
+    if (yes && (await run({ type: 'deleteLevel', id: level.id }))) setLevel(null);
+  };
+
+  const modes: { m: ViewMode; label: string }[] = [
+    { m: '2d', label: '2D' },
+    { m: 'split', label: 'Split' },
+    { m: '3d', label: '3D' },
+  ];
+
+  return (
+    <header className="toolbar">
+      <div className="flex items-center gap-2 pr-3">
+        <div className="logo">H</div>
+        <div className="leading-tight">
+          <div className="text-[13px] font-semibold">{snapshot?.document.meta.name ?? 'Home Design Studio'}{snapshot?.dirty ? ' •' : ''}</div>
+          <div className="text-[11px] text-[var(--muted)]">{snapshot?.filePath ?? 'Not saved yet'}</div>
+        </div>
+      </div>
+      <div className="tb-group">
+        <button className="tb-btn" onClick={newProject} title={`New project (${mod}N)`}><Icon name="file" />New</button>
+        <button className="tb-btn" onClick={openProject} title={`Open project (${mod}O)`}><Icon name="folder" />Open</button>
+        <button className="tb-btn" onClick={saveProject} title={`Save (${mod}S)`}><Icon name="save" />Save</button>
+        <button className="tb-btn" onClick={saveProjectAs} title={`Save as (${mod}⇧S)`}>Save as</button>
+      </div>
+      <div className="tb-group">
+        <button className="tb-btn" onClick={undo} disabled={!snapshot?.canUndo} title={snapshot?.undoLabel ? `Undo ${snapshot.undoLabel} (${mod}Z)` : 'Nothing to undo'}><Icon name="undo" /></button>
+        <button className="tb-btn" onClick={redo} disabled={!snapshot?.canRedo} title={snapshot?.redoLabel ? `Redo ${snapshot.redoLabel} (${mod}⇧Z)` : 'Nothing to redo'}><Icon name="redo" /></button>
+      </div>
+      <div className="tb-group">
+        <span className="text-xs text-[var(--muted)]">Floor</span>
+        <select className="select w-40" value={level?.id ?? ''} onChange={(e) => setLevel(e.target.value)} data-testid="level-select">
+          {[...levels].reverse().map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+        </select>
+        <button className="tb-btn" onClick={() => addLevel(false)} title="Add an empty floor on top"><Icon name="plus" />Floor</button>
+        <button className="tb-btn" onClick={() => addLevel(true)} title="Add a floor on top with a copy of the current floor plan">Duplicate</button>
+        <button className="tb-btn" onClick={deleteLevel} disabled={levels.length <= 1} title="Delete current floor"><Icon name="trash" /></button>
+      </div>
+      <div className="flex-1" />
+      <div className="segmented" role="tablist">
+        {modes.map((x) => (
+          <button key={x.m} role="tab" aria-selected={viewMode === x.m} className={viewMode === x.m ? 'on' : ''} onClick={() => setViewMode(x.m)}>
+            {x.label}
+          </button>
+        ))}
+      </div>
+    </header>
+  );
+}

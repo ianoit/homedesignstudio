@@ -1,0 +1,15 @@
+//! Building engine.
+//!
+//! - [`rooms`]: derives rooms from walls and attaches persistent room tags.
+//! - [`scene`]: turns the parametric model into renderable meshes, as a set
+//!   of independent elements with content hashes.
+//! - [`engine`]: owns the document + history and produces incremental
+//!   [`scene::ScenePatch`]es after every command.
+
+pub mod engine;
+pub mod rooms;
+pub mod scene;
+
+pub use engine::{Engine, Snapshot, Update};
+pub use rooms::Room;
+pub use scene::{ElementKind, SceneElement, ScenePatch};

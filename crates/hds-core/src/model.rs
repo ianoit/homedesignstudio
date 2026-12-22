@@ -1,0 +1,306 @@
+//! The parametric building document. Units are metres everywhere.
+use std::collections::BTreeMap;
+
+use glam::DVec2;
+use serde::{Deserialize, Serialize};
+
+use crate::ids::*;
+use crate::materials;
+
+/// Current document schema version. Bump on breaking changes and add a
+/// migration in `hds-project`.
+pub const FORMAT_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Document {
+    pub format_version: u32,
+    pub meta: ProjectMeta,
+    pub settings: Settings,
+    /// Ordered bottom to top.
+    pub levels: Vec<Level>,
+    pub walls: BTreeMap<WallId, Wall>,
+    pub openings: BTreeMap<OpeningId, Opening>,
+    pub room_tags: BTreeMap<RoomTagId, RoomTag>,
+    pub materials: BTreeMap<String, Material>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectMeta {
+    pub name: String,
+    pub description: String,
+    pub created_unix: u64,
+    pub modified_unix: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LengthUnit {
+    Millimeters,
+    Centimeters,
+    Meters,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Settings {
+    pub display_unit: LengthUnit,
+    pub default_level_height: f64,
+    pub exterior_wall_thickness: f64,
+    pub interior_wall_thickness: f64,
+    pub slab_thickness: f64,
+    pub grid_size: f64,
+    pub default_wall_material: String,
+    pub default_floor_material: String,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            display_unit: LengthUnit::Meters,
+            default_level_height: 3.0,
+            exterior_wall_thickness: 0.15,
+            interior_wall_thickness: 0.10,
+            slab_thickness: 0.12,
+            grid_size: 0.1,
+            default_wall_material: materials::DEFAULT_WALL_MATERIAL.into(),
+            default_floor_material: materials::DEFAULT_FLOOR_MATERIAL.into(),
+        }
+    }
+}
+
+/// A storey. `elevation` is the finished floor level of this storey.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Level {
+    pub id: LevelId,
+    pub name: String,
+    pub elevation: f64,
+    /// Floor-to-ceiling height; default wall height on this level.
+    pub height: f64,
+    /// Slab thickness below this level's floor.
+    pub slab_thickness: f64,
+    pub visible: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WallKind {
+    Exterior,
+    Interior,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Wall {
+    pub id: WallId,
+    pub level: LevelId,
+    pub start: DVec2,
+    pub end: DVec2,
+    pub thickness: f64,
+    /// `None` follows the level height.
+    pub height: Option<f64>,
+    pub kind: WallKind,
+    pub structural: bool,
+    pub material: String,
+    /// Optional colour override (`#rrggbb`) on top of the material.
+    pub color: Option<String>,
+}
+
+impl Wall {
+    pub fn length(&self) -> f64 {
+        self.start.distance(self.end)
+    }
+    pub fn dir(&self) -> DVec2 {
+        (self.end - self.start).normalize_or_zero()
+    }
+    pub fn effective_height(&self, level: &Level) -> f64 {
+        self.height.unwrap_or(level.height)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OpeningKind {
+    Door,
+    Window,
+    /// A plain hole without a door leaf or glazing.
+    Opening,
+}
+
+impl OpeningKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            OpeningKind::Door => "door",
+            OpeningKind::Window => "window",
+            OpeningKind::Opening => "opening",
+        }
+    }
+    /// Realistic defaults: (width, height, sill).
+    pub fn defaults(self) -> (f64, f64, f64) {
+        match self {
+            OpeningKind::Door => (0.9, 2.1, 0.0),
+            OpeningKind::Window => (1.2, 1.2, 0.9),
+            OpeningKind::Opening => (1.0, 2.1, 0.0),
+        }
+    }
+}
+
+/// A door, window or opening hosted by a wall.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Opening {
+    pub id: OpeningId,
+    pub wall: WallId,
+    pub kind: OpeningKind,
+    /// Distance of the opening centre from the wall start, along the wall.
+    pub offset: f64,
+    pub width: f64,
+    pub height: f64,
+    /// Height of the bottom edge above the floor.
+    pub sill: f64,
+    /// Door swing side (mirrors across the wall).
+    pub flip: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RoomKind {
+    Generic,
+    LivingRoom,
+    Bedroom,
+    Bathroom,
+    Kitchen,
+    DiningRoom,
+    Garage,
+    Laundry,
+    Office,
+    Storage,
+    Balcony,
+}
+
+impl RoomKind {
+    pub fn default_name(self) -> &'static str {
+        match self {
+            RoomKind::Generic => "Room",
+            RoomKind::LivingRoom => "Living room",
+            RoomKind::Bedroom => "Bedroom",
+            RoomKind::Bathroom => "Bathroom",
+            RoomKind::Kitchen => "Kitchen",
+            RoomKind::DiningRoom => "Dining room",
+            RoomKind::Garage => "Garage",
+            RoomKind::Laundry => "Laundry room",
+            RoomKind::Office => "Office",
+            RoomKind::Storage => "Storage room",
+            RoomKind::Balcony => "Balcony",
+        }
+    }
+    pub fn default_floor_material(self) -> &'static str {
+        match self {
+            RoomKind::Bathroom | RoomKind::Laundry | RoomKind::Kitchen => materials::DEFAULT_WET_FLOOR_MATERIAL,
+            RoomKind::Garage | RoomKind::Storage => "concrete",
+            RoomKind::Balcony => "ceramic-light",
+            _ => materials::DEFAULT_FLOOR_MATERIAL,
+        }
+    }
+}
+
+/// Persistent user data for a detected room. Rooms themselves are derived
+/// from walls; a tag attaches to whichever detected room contains `anchor`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomTag {
+    pub id: RoomTagId,
+    pub level: LevelId,
+    pub anchor: DVec2,
+    pub name: String,
+    pub kind: RoomKind,
+    pub floor_material: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MaterialCategory {
+    Concrete,
+    Brick,
+    Stone,
+    Ceramic,
+    Wood,
+    Glass,
+    Metal,
+    Paint,
+    Marble,
+    Granite,
+    RoofTile,
+    Fabric,
+    Grass,
+    Soil,
+    Water,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Material {
+    pub id: String,
+    pub name: String,
+    pub category: MaterialCategory,
+    /// Base colour `#rrggbb`.
+    pub color: String,
+    pub roughness: f64,
+    pub metalness: f64,
+    pub opacity: f64,
+    /// Path of a texture inside the project package, if any.
+    pub texture: Option<String>,
+    /// Texture repeat size in metres.
+    pub texture_scale: f64,
+}
+
+pub fn now_unix() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+impl Document {
+    /// A new empty project with one ground floor and the built-in materials.
+    pub fn new(name: impl Into<String>) -> Self {
+        let settings = Settings::default();
+        let ground = Level {
+            id: LevelId::new(),
+            name: "Ground floor".into(),
+            elevation: 0.0,
+            height: settings.default_level_height,
+            slab_thickness: settings.slab_thickness,
+            visible: true,
+        };
+        let now = now_unix();
+        Self {
+            format_version: FORMAT_VERSION,
+            meta: ProjectMeta { name: name.into(), description: String::new(), created_unix: now, modified_unix: now },
+            settings,
+            levels: vec![ground],
+            walls: BTreeMap::new(),
+            openings: BTreeMap::new(),
+            room_tags: BTreeMap::new(),
+            materials: materials::builtin_materials().into_iter().map(|m| (m.id.clone(), m)).collect(),
+        }
+    }
+
+    pub fn level(&self, id: LevelId) -> Option<&Level> {
+        self.levels.iter().find(|l| l.id == id)
+    }
+
+    pub fn walls_on(&self, level: LevelId) -> impl Iterator<Item = &Wall> {
+        self.walls.values().filter(move |w| w.level == level)
+    }
+
+    pub fn openings_on_wall(&self, wall: WallId) -> impl Iterator<Item = &Opening> {
+        self.openings.values().filter(move |o| o.wall == wall)
+    }
+
+    pub fn level_of_opening(&self, o: &Opening) -> Option<LevelId> {
+        self.walls.get(&o.wall).map(|w| w.level)
+    }
+}

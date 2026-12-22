@@ -1,0 +1,545 @@
+/**
+ * 2D floor plan editor. Renders the current level of the shared model and
+ * turns pointer input into backend commands. Holds only transient interaction
+ * state (previews); all committed geometry comes from the Rust engine.
+ */
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { Opening, OpeningKind, Room, Vec2, Wall } from '../../types/model';
+import { useEditor } from '../../stores/editor';
+import { useProject } from '../../stores/project';
+import { useCurrentLevel, useLevelRooms, useLevelWalls } from '../../stores/selectors';
+import { add, dist, distToSegment, eq, lerp, normalize, pointInPolygon, scale, sub } from '../../lib/vec';
+import { nearestWall, snapPoint, snapToGrid, type SnapResult } from '../../lib/snap';
+import { formatArea, formatLength } from '../../lib/units';
+
+interface View { x: number; y: number; s: number }
+
+type Drag =
+  | { kind: 'pan'; sx: number; sy: number; view: View }
+  | { kind: 'node'; from: Vec2; to: Vec2 }
+  | { kind: 'moveWalls'; ids: string[]; origin: Vec2; delta: Vec2 }
+  | { kind: 'room'; a: Vec2; b: Vec2 };
+
+const ROOM_FILL: Record<string, string> = {
+  generic: '#efe9df', livingRoom: '#f3e6cf', bedroom: '#e3e9f3', bathroom: '#dcefee', kitchen: '#f4e1d6',
+  diningRoom: '#f1e8d3', garage: '#e6e6e6', laundry: '#e0ecf0', office: '#e9e4f1', storage: '#ebe7e1', balcony: '#e4efdc',
+};
+
+export function PlanEditor() {
+  const doc = useProject((s) => s.snapshot?.document);
+  const run = useProject((s) => s.run);
+  const level = useCurrentLevel();
+  const walls = useLevelWalls(level?.id);
+  const rooms = useLevelRooms(level?.id);
+  const { tool, selection, select, wallKind, snapGrid, snapEndpoints, snapAngle, set } = useEditor();
+  const unit = doc?.settings.displayUnit ?? 'meters';
+  const gridSize = doc?.settings.gridSize ?? 0.1;
+
+  const below = useMemo(() => {
+    if (!doc || !level) return [] as Wall[];
+    const idx = doc.levels.findIndex((l) => l.id === level.id);
+    if (idx <= 0) return [];
+    const lid = doc.levels[idx - 1].id;
+    return Object.values(doc.walls).filter((w) => w.level === lid);
+  }, [doc, level]);
+
+  const openingsByWall = useMemo(() => {
+    const m = new Map<string, Opening[]>();
+    if (!doc) return m;
+    for (const o of Object.values(doc.openings)) {
+      const arr = m.get(o.wall) ?? [];
+      arr.push(o);
+      m.set(o.wall, arr);
+    }
+    return m;
+  }, [doc]);
+
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [size, setSize] = useState({ w: 800, h: 600 });
+  const [view, setView] = useState<View>({ x: 5, y: 4, s: 60 });
+  const [chain, setChain] = useState<Vec2[]>([]);
+  const [hover, setHover] = useState<SnapResult | null>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [space, setSpace] = useState(false);
+  const fitted = useRef(false);
+
+  useLayoutEffect(() => {
+    const el = svgRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setSize({ w: e.contentRect.width, h: e.contentRect.height }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const toWorld = useCallback(
+    (cx: number, cy: number): Vec2 => {
+      const r = svgRef.current!.getBoundingClientRect();
+      return [(cx - r.left - size.w / 2) / view.s + view.x, (cy - r.top - size.h / 2) / view.s + view.y];
+    },
+    [size, view],
+  );
+  const toScreen = useCallback((p: Vec2): Vec2 => [(p[0] - view.x) * view.s + size.w / 2, (p[1] - view.y) * view.s + size.h / 2], [size, view]);
+
+  const fit = useCallback(() => {
+    const pts = walls.flatMap((w) => [w.start, w.end]);
+    if (pts.length === 0) {
+      setView({ x: 5, y: 4, s: Math.min(size.w / 14, size.h / 11) || 60 });
+      return;
+    }
+    const xs = pts.map((p) => p[0]);
+    const ys = pts.map((p) => p[1]);
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const s = Math.min(size.w / Math.max(x1 - x0 + 3, 4), size.h / Math.max(y1 - y0 + 3, 4));
+    setView({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, s: Math.max(8, Math.min(400, s)) });
+  }, [walls, size]);
+
+  // Fit once after the first real layout, and when the level changes.
+  useEffect(() => {
+    if (size.w > 100 && !fitted.current) {
+      fitted.current = true;
+      fit();
+    }
+  }, [size, fit]);
+  useEffect(() => {
+    fitted.current = false;
+  }, [level?.id]);
+  useEffect(() => {
+    const onFit = () => fit();
+    window.addEventListener('hds:fit-plan', onFit);
+    return () => window.removeEventListener('hds:fit-plan', onFit);
+  }, [fit]);
+
+  // Reset transient state when the tool changes.
+  useEffect(() => {
+    setChain([]);
+    setDrag(null);
+    set({ measure: null });
+  }, [tool, level?.id, set]);
+
+  const snapOpts = { grid: snapGrid, endpoints: snapEndpoints, angle: snapAngle, gridSize, pxPerM: view.s };
+
+  const finishChain = useCallback(() => {
+    setChain([]);
+    set({ measure: null });
+  }, [set]);
+
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.closest('input,textarea,select')) return;
+      if (e.code === 'Space') setSpace(true);
+      if (e.key === 'Escape' || e.key === 'Enter') {
+        if (chain.length) finishChain();
+        else if (drag) setDrag(null);
+        else if (e.key === 'Escape') select(null);
+      }
+    };
+    const up = (e: KeyboardEvent) => e.code === 'Space' && setSpace(false);
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+    };
+  }, [chain.length, drag, finishChain, select]);
+
+  const openingTool: OpeningKind | null = tool === 'door' ? 'door' : tool === 'window' ? 'window' : tool === 'opening' ? 'opening' : null;
+
+  const openingPreview = useMemo(() => {
+    if (!openingTool || !hover || !doc) return null;
+    const hit = nearestWall(hover.point, walls, 18 / view.s);
+    if (!hit) return null;
+    const w = hit.wall;
+    const L = dist(w.start, w.end);
+    const width = openingTool === 'door' ? 0.9 : openingTool === 'window' ? 1.2 : 1.0;
+    if (width > L) return null;
+    let offset = hit.t * L;
+    if (snapGrid) offset = Math.round(offset / gridSize) * gridSize;
+    offset = Math.min(Math.max(offset, width / 2), L - width / 2);
+    return { wall: w, offset, width };
+  }, [openingTool, hover, walls, view.s, doc, snapGrid, gridSize]);
+
+  // ---- Hit testing (select tool) ----
+  const hitTest = useCallback(
+    (p: Vec2) => {
+      const tol = 6 / view.s;
+      for (const w of walls) {
+        for (const o of openingsByWall.get(w.id) ?? []) {
+          const d = normalize(sub(w.end, w.start));
+          const c = add(w.start, scale(d, o.offset));
+          const a = sub(c, scale(d, o.width / 2));
+          const b = add(c, scale(d, o.width / 2));
+          if (distToSegment(p, a, b) < w.thickness / 2 + tol) return { type: 'opening' as const, id: o.id };
+        }
+      }
+      let best: { w: Wall; d: number } | null = null;
+      for (const w of walls) {
+        const d = distToSegment(p, w.start, w.end);
+        if (d < w.thickness / 2 + tol && (!best || d < best.d)) best = { w, d };
+      }
+      if (best) return { type: 'wall' as const, id: best.w.id };
+      const room = rooms.find((r) => pointInPolygon(p, r.inner));
+      if (room) return { type: 'room' as const, key: room.key };
+      return null;
+    },
+    [walls, rooms, openingsByWall, view.s],
+  );
+
+  const selectedWall = selection?.type === 'wall' ? walls.find((w) => w.id === selection.id) : undefined;
+
+  // ---- Pointer handlers ----
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (!level) return;
+    (e.target as Element).setPointerCapture?.(e.pointerId);
+    const raw = toWorld(e.clientX, e.clientY);
+    if (e.button === 1 || (e.button === 0 && (space || tool === 'pan')) || (e.button === 2 && tool === 'select')) {
+      setDrag({ kind: 'pan', sx: e.clientX, sy: e.clientY, view });
+      return;
+    }
+    if (e.button === 2) {
+      if (tool === 'wall') finishChain();
+      return;
+    }
+    if (e.button !== 0) return;
+    switch (tool) {
+      case 'select': {
+        if (selectedWall) {
+          const handleTol = 9 / view.s;
+          for (const p of [selectedWall.start, selectedWall.end]) {
+            if (dist(raw, p) < handleTol) {
+              setDrag({ kind: 'node', from: p, to: p });
+              return;
+            }
+          }
+        }
+        const hit = hitTest(raw);
+        select(hit);
+        if (hit?.type === 'wall') {
+          setDrag({ kind: 'moveWalls', ids: [hit.id], origin: raw, delta: [0, 0] });
+        }
+        return;
+      }
+      case 'wall': {
+        const s = snapPoint(raw, walls, snapOpts, chain[chain.length - 1]);
+        const p = s.point;
+        if (chain.length === 0) {
+          setChain([p]);
+          return;
+        }
+        const last = chain[chain.length - 1];
+        if (dist(last, p) < 0.05) {
+          finishChain(); // double click / click on the same point ends the chain
+          return;
+        }
+        const closes = chain.length >= 2 && eq(p, chain[0], 1e-6);
+        void run({ type: 'addWalls', level: level.id, points: [last, p], closed: false, kind: wallKind, thickness: null }).then((ok) => {
+          if (!ok) return;
+          if (closes) finishChain();
+          else setChain((c) => [...c, p]);
+        });
+        return;
+      }
+      case 'room': {
+        const p = snapPoint(raw, walls, { ...snapOpts, angle: false }).point;
+        setDrag({ kind: 'room', a: p, b: p });
+        return;
+      }
+      case 'door':
+      case 'window':
+      case 'opening': {
+        if (openingPreview && openingTool) {
+          void run({ type: 'addOpening', wall: openingPreview.wall.id, kind: openingTool, offset: openingPreview.offset, width: null, height: null, sill: null });
+        }
+        return;
+      }
+    }
+  };
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    if (!svgRef.current) return;
+    const raw = toWorld(e.clientX, e.clientY);
+    set({ cursor: raw });
+    if (drag?.kind === 'pan') {
+      setView({ ...drag.view, x: drag.view.x - (e.clientX - drag.sx) / view.s, y: drag.view.y - (e.clientY - drag.sy) / view.s });
+      return;
+    }
+    if (drag?.kind === 'node') {
+      const others = walls.filter((w) => !eq(w.start, drag.from, 0.005) && !eq(w.end, drag.from, 0.005));
+      const to = snapPoint(raw, others, { ...snapOpts, angle: false }).point;
+      setDrag({ ...drag, to });
+      set({ measure: `Corner → ${formatLength(to[0], unit)}, ${formatLength(to[1], unit)}` });
+      return;
+    }
+    if (drag?.kind === 'moveWalls') {
+      let delta = sub(raw, drag.origin);
+      if (snapGrid) delta = snapToGrid(delta, gridSize);
+      setDrag({ ...drag, delta });
+      set({ measure: `Move ${formatLength(Math.hypot(delta[0], delta[1]), unit)}` });
+      return;
+    }
+    if (drag?.kind === 'room') {
+      const b = snapPoint(raw, walls, { ...snapOpts, angle: false }).point;
+      setDrag({ ...drag, b });
+      set({ measure: `${formatLength(Math.abs(b[0] - drag.a[0]), unit)} × ${formatLength(Math.abs(b[1] - drag.a[1]), unit)}` });
+      return;
+    }
+    const s = snapPoint(raw, walls, snapOpts, tool === 'wall' ? chain[chain.length - 1] : undefined);
+    setHover(s);
+    if (tool === 'wall' && chain.length) {
+      const last = chain[chain.length - 1];
+      const d = sub(s.point, last);
+      const ang = ((Math.atan2(-d[1], d[0]) * 180) / Math.PI + 360) % 360;
+      set({ measure: `Length ${formatLength(Math.hypot(d[0], d[1]), unit)} · ${ang.toFixed(0)}°` });
+    }
+  };
+
+  const onPointerUp = () => {
+    const d = drag;
+    if (!d || !level) return;
+    setDrag(null);
+    set({ measure: null });
+    if (d.kind === 'node' && !eq(d.from, d.to, 1e-6)) {
+      void run({ type: 'moveNode', level: level.id, from: d.from, to: d.to });
+    } else if (d.kind === 'moveWalls' && Math.hypot(d.delta[0], d.delta[1]) > 1e-6) {
+      void run({ type: 'moveWalls', ids: d.ids, delta: d.delta });
+    } else if (d.kind === 'room') {
+      const [a, b] = [d.a, d.b];
+      if (Math.abs(b[0] - a[0]) >= 0.3 && Math.abs(b[1] - a[1]) >= 0.3) {
+        void run({
+          type: 'addWalls', level: level.id, closed: true, kind: wallKind, thickness: null,
+          points: [a, [b[0], a[1]], b, [a[0], b[1]]],
+        });
+      }
+    }
+  };
+
+  const onWheel = (e: React.WheelEvent) => {
+    const r = svgRef.current!.getBoundingClientRect();
+    const before = toWorld(e.clientX, e.clientY);
+    const factor = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015));
+    const s = Math.max(5, Math.min(800, view.s * factor));
+    const mx = e.clientX - r.left - size.w / 2;
+    const my = e.clientY - r.top - size.h / 2;
+    setView({ s, x: before[0] - mx / s, y: before[1] - my / s });
+  };
+
+  // ---- Derived drawing data ----
+  const displayWalls = useMemo(() => {
+    if (drag?.kind === 'node') {
+      return walls.map((w) => ({
+        ...w,
+        start: eq(w.start, drag.from, 0.005) ? drag.to : w.start,
+        end: eq(w.end, drag.from, 0.005) ? drag.to : w.end,
+      }));
+    }
+    if (drag?.kind === 'moveWalls' && (drag.delta[0] || drag.delta[1])) {
+      const nodes = walls.filter((w) => drag.ids.includes(w.id)).flatMap((w) => [w.start, w.end]);
+      const moved = (p: Vec2) => (nodes.some((n) => eq(n, p, 0.005)) ? add(p, drag.delta) : p);
+      return walls.map((w) => ({ ...w, start: moved(w.start), end: moved(w.end) }));
+    }
+    return walls;
+  }, [walls, drag]);
+
+  const grid = useMemo(() => {
+    const minorPx = 14;
+    const steps = [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 25, 50, 100];
+    const step = steps.find((st) => st >= gridSize - 1e-9 && st * view.s >= minorPx) ?? 100;
+    const major = step < 1 ? 1 : step * 5;
+    const x0 = view.x - size.w / 2 / view.s, x1 = view.x + size.w / 2 / view.s;
+    const y0 = view.y - size.h / 2 / view.s, y1 = view.y + size.h / 2 / view.s;
+    const lines: { x?: number; y?: number; major: boolean }[] = [];
+    for (let x = Math.floor(x0 / step) * step; x <= x1; x += step) lines.push({ x, major: Math.abs(x / major - Math.round(x / major)) < 1e-6 });
+    for (let y = Math.floor(y0 / step) * step; y <= y1; y += step) lines.push({ y, major: Math.abs(y / major - Math.round(y / major)) < 1e-6 });
+    return { lines, x0, x1, y0, y1 };
+  }, [view, size, gridSize]);
+
+  const cursorStyle = drag?.kind === 'pan' || space || tool === 'pan' ? 'grab' : tool === 'select' ? 'default' : 'crosshair';
+  const px = 1 / view.s;
+  const preview = tool === 'wall' && chain.length && hover ? hover.point : null;
+
+  if (!level || !doc) return null;
+
+  return (
+    <svg
+      ref={svgRef}
+      data-testid="plan-editor"
+      className="h-full w-full select-none bg-[var(--canvas)] touch-none"
+      style={{ cursor: cursorStyle }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerLeave={() => setHover(null)}
+      onWheel={onWheel}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <g transform={`translate(${size.w / 2} ${size.h / 2}) scale(${view.s}) translate(${-view.x} ${-view.y})`}>
+        {grid.lines.map((l, i) =>
+          l.x !== undefined ? (
+            <line key={i} x1={l.x} x2={l.x} y1={grid.y0} y2={grid.y1} stroke={l.major ? 'var(--grid-major)' : 'var(--grid-minor)'} strokeWidth={px} />
+          ) : (
+            <line key={i} y1={l.y} y2={l.y} x1={grid.x0} x2={grid.x1} stroke={l.major ? 'var(--grid-major)' : 'var(--grid-minor)'} strokeWidth={px} />
+          ),
+        )}
+        <line x1={-0.5} x2={0.5} y1={0} y2={0} stroke="#c0392b" strokeWidth={1.5 * px} />
+        <line y1={-0.5} y2={0.5} x1={0} x2={0} stroke="#27ae60" strokeWidth={1.5 * px} />
+
+        {below.map((w) => (
+          <line key={w.id} x1={w.start[0]} y1={w.start[1]} x2={w.end[0]} y2={w.end[1]} stroke="var(--ghost)" strokeWidth={w.thickness} strokeLinecap="square" opacity={0.5} />
+        ))}
+
+        {rooms.map((r) => (
+          <RoomShape key={r.key} room={r} selected={selection?.type === 'room' && selection.key === r.key} px={px} />
+        ))}
+
+        {displayWalls.map((w) => (
+          <line key={`o${w.id}`} x1={w.start[0]} y1={w.start[1]} x2={w.end[0]} y2={w.end[1]} stroke="var(--wall-outline)" strokeWidth={w.thickness + 2 * px} strokeLinecap="square" />
+        ))}
+        {displayWalls.map((w) => {
+          const sel = selection?.type === 'wall' && selection.id === w.id;
+          return (
+            <line key={w.id} x1={w.start[0]} y1={w.start[1]} x2={w.end[0]} y2={w.end[1]}
+              stroke={sel ? 'var(--accent)' : w.kind === 'exterior' ? 'var(--wall-ext)' : 'var(--wall-int)'}
+              strokeWidth={w.thickness} strokeLinecap="square" />
+          );
+        })}
+        {displayWalls.map((w) =>
+          (openingsByWall.get(w.id) ?? []).map((o) => (
+            <OpeningSymbol key={o.id} wall={w} o={o} px={px} selected={selection?.type === 'opening' && selection.id === o.id} />
+          )),
+        )}
+        {openingPreview && (
+          <OpeningSymbol
+            wall={openingPreview.wall}
+            o={{ id: 'preview', wall: openingPreview.wall.id, kind: openingTool!, offset: openingPreview.offset, width: openingPreview.width, height: 2, sill: 0, flip: false }}
+            px={px} selected preview
+          />
+        )}
+
+        {selectedWall && drag?.kind !== 'moveWalls' &&
+          [selectedWall.start, selectedWall.end].map((p, i) => (
+            <circle key={i} cx={p[0]} cy={p[1]} r={5 * px} fill="white" stroke="var(--accent)" strokeWidth={2 * px} style={{ cursor: 'move' }} />
+          ))}
+
+        {chain.length > 0 && (
+          <polyline points={chain.map((p) => p.join(',')).join(' ')} fill="none" stroke="var(--accent)" strokeWidth={2 * px} />
+        )}
+        {preview && (
+          <line x1={chain[chain.length - 1][0]} y1={chain[chain.length - 1][1]} x2={preview[0]} y2={preview[1]}
+            stroke="var(--accent)" strokeOpacity={0.6}
+            strokeWidth={wallKind === 'exterior' ? doc.settings.exteriorWallThickness : doc.settings.interiorWallThickness} />
+        )}
+        {drag?.kind === 'room' && (
+          <rect x={Math.min(drag.a[0], drag.b[0])} y={Math.min(drag.a[1], drag.b[1])} width={Math.abs(drag.b[0] - drag.a[0])} height={Math.abs(drag.b[1] - drag.a[1])}
+            fill="var(--accent)" fillOpacity={0.08} stroke="var(--accent)" strokeWidth={2 * px} strokeDasharray={`${6 * px} ${4 * px}`} />
+        )}
+        {hover && tool !== 'select' && tool !== 'pan' && !drag && <SnapMarker s={hover} px={px} />}
+      </g>
+
+      {/* Screen-space labels keep a constant size. */}
+      <g className="pointer-events-none" fontFamily="var(--font)" fontSize={11}>
+        {rooms.map((r) => {
+          const [x, y] = toScreen(r.interiorPoint);
+          return (
+            <g key={r.key} transform={`translate(${x} ${y})`} textAnchor="middle">
+              <text y={-2} fontWeight={600} fill="var(--text)">{r.name}</text>
+              <text y={12} fill="var(--muted)">{formatArea(r.netArea)}</text>
+            </g>
+          );
+        })}
+        {view.s > 25 && displayWalls.map((w) => <WallDimension key={w.id} w={w} toScreen={toScreen} unit={unit} s={view.s} />)}
+        {preview && (() => {
+          const a = chain[chain.length - 1];
+          const [x, y] = toScreen(lerp(a, preview, 0.5));
+          return (
+            <text x={x} y={y - 10} textAnchor="middle" fontWeight={600} fill="var(--accent)" stroke="var(--canvas)" strokeWidth={3} paintOrder="stroke">
+              {formatLength(dist(a, preview), unit)}
+            </text>
+          );
+        })()}
+      </g>
+    </svg>
+  );
+}
+
+function RoomShape({ room, selected, px }: { room: Room; selected: boolean; px: number }) {
+  return (
+    <polygon
+      points={room.inner.map((p) => p.join(',')).join(' ')}
+      fill={ROOM_FILL[room.kind] ?? ROOM_FILL.generic}
+      stroke={selected ? 'var(--accent)' : 'none'}
+      strokeWidth={2 * px}
+      fillOpacity={selected ? 1 : 0.85}
+    />
+  );
+}
+
+function OpeningSymbol({ wall, o, px, selected, preview }: { wall: Wall; o: Opening; px: number; selected: boolean; preview?: boolean }) {
+  const d = normalize(sub(wall.end, wall.start));
+  const n: Vec2 = [-d[1], d[0]];
+  const t = wall.thickness;
+  const c = add(wall.start, scale(d, o.offset));
+  const a = sub(c, scale(d, o.width / 2));
+  const b = add(c, scale(d, o.width / 2));
+  const color = selected ? 'var(--accent)' : 'var(--symbol)';
+  const corners = [add(a, scale(n, t / 2)), add(b, scale(n, t / 2)), sub(b, scale(n, t / 2)), sub(a, scale(n, t / 2))];
+  const sw = 1.5 * px;
+  let symbol: React.ReactNode = null;
+  if (o.kind === 'door') {
+    const side = o.flip ? -1 : 1;
+    const hinge = add(a, scale(n, (side * t) / 2));
+    const leafEnd = add(hinge, scale(n, side * o.width));
+    const closeEnd = add(b, scale(n, (side * t) / 2));
+    const sweep = side > 0 ? 0 : 1;
+    symbol = (
+      <>
+        <line x1={hinge[0]} y1={hinge[1]} x2={leafEnd[0]} y2={leafEnd[1]} stroke={color} strokeWidth={2 * sw} />
+        <path d={`M ${leafEnd[0]} ${leafEnd[1]} A ${o.width} ${o.width} 0 0 ${sweep} ${closeEnd[0]} ${closeEnd[1]}`} fill="none" stroke={color} strokeWidth={sw} strokeDasharray={`${4 * px} ${3 * px}`} />
+      </>
+    );
+  } else if (o.kind === 'window') {
+    const l1a = add(a, scale(n, t / 6)), l1b = add(b, scale(n, t / 6));
+    const l2a = sub(a, scale(n, t / 6)), l2b = sub(b, scale(n, t / 6));
+    symbol = (
+      <>
+        <line x1={l1a[0]} y1={l1a[1]} x2={l1b[0]} y2={l1b[1]} stroke={color} strokeWidth={sw} />
+        <line x1={l2a[0]} y1={l2a[1]} x2={l2b[0]} y2={l2b[1]} stroke={color} strokeWidth={sw} />
+      </>
+    );
+  }
+  return (
+    <g opacity={preview ? 0.7 : 1}>
+      <polygon points={corners.map((p) => p.join(',')).join(' ')} fill="var(--canvas)" stroke={color} strokeWidth={sw} />
+      {symbol}
+    </g>
+  );
+}
+
+function WallDimension({ w, toScreen, unit, s }: { w: Wall; toScreen: (p: Vec2) => Vec2; unit: Parameters<typeof formatLength>[1]; s: number }) {
+  const L = dist(w.start, w.end);
+  if (L * s < 50) return null;
+  const d = normalize(sub(w.end, w.start));
+  const n: Vec2 = [-d[1], d[0]];
+  const mid = lerp(w.start, w.end, 0.5);
+  const p = toScreen(add(mid, scale(n, w.thickness / 2 + 12 / s)));
+  let ang = (Math.atan2(d[1], d[0]) * 180) / Math.PI;
+  if (ang > 90) ang -= 180;
+  if (ang <= -90) ang += 180;
+  return (
+    <text transform={`translate(${p[0]} ${p[1]}) rotate(${ang})`} textAnchor="middle" dominantBaseline="middle" fill="var(--dim)" fontSize={10}>
+      {formatLength(L, unit)}
+    </text>
+  );
+}
+
+function SnapMarker({ s, px }: { s: SnapResult; px: number }) {
+  const [x, y] = s.point;
+  const r = 5 * px;
+  const color = s.kind === 'endpoint' || s.kind === 'midpoint' ? '#e67e22' : s.kind === 'wall' ? '#8e44ad' : 'var(--accent)';
+  if (s.kind === 'endpoint') return <rect x={x - r} y={y - r} width={2 * r} height={2 * r} fill="none" stroke={color} strokeWidth={2 * px} />;
+  if (s.kind === 'midpoint') return <polygon points={`${x},${y - r} ${x + r},${y + r} ${x - r},${y + r}`} fill="none" stroke={color} strokeWidth={2 * px} />;
+  return (
+    <g stroke={color} strokeWidth={1.5 * px}>
+      <line x1={x - r} x2={x + r} y1={y} y2={y} />
+      <line y1={y - r} y2={y + r} x1={x} x2={x} />
+    </g>
+  );
+}

@@ -1,0 +1,123 @@
+/**
+ * TypeScript mirror of the Rust protocol (crates/hds-core, crates/hds-building).
+ * Keep in sync with the serde definitions; field names are camelCase.
+ * See docs/PROTOCOL.md.
+ */
+export type Vec2 = [number, number];
+export type Id = string;
+
+export type LengthUnit = 'millimeters' | 'centimeters' | 'meters';
+export type WallKind = 'exterior' | 'interior';
+export type OpeningKind = 'door' | 'window' | 'opening';
+export type RoomKind =
+  | 'generic' | 'livingRoom' | 'bedroom' | 'bathroom' | 'kitchen' | 'diningRoom'
+  | 'garage' | 'laundry' | 'office' | 'storage' | 'balcony';
+
+export interface ProjectMeta { name: string; description: string; createdUnix: number; modifiedUnix: number }
+
+export interface Settings {
+  displayUnit: LengthUnit;
+  defaultLevelHeight: number;
+  exteriorWallThickness: number;
+  interiorWallThickness: number;
+  slabThickness: number;
+  gridSize: number;
+  defaultWallMaterial: string;
+  defaultFloorMaterial: string;
+}
+
+export interface Level { id: Id; name: string; elevation: number; height: number; slabThickness: number; visible: boolean }
+
+export interface Wall {
+  id: Id; level: Id; start: Vec2; end: Vec2; thickness: number; height: number | null;
+  kind: WallKind; structural: boolean; material: string; color: string | null;
+}
+
+export interface Opening {
+  id: Id; wall: Id; kind: OpeningKind; offset: number; width: number; height: number; sill: number; flip: boolean;
+}
+
+export interface RoomTag { id: Id; level: Id; anchor: Vec2; name: string; kind: RoomKind; floorMaterial: string | null }
+
+export interface Material {
+  id: string; name: string; category: string; color: string; roughness: number; metalness: number;
+  opacity: number; texture: string | null; textureScale: number;
+}
+
+export interface Document {
+  formatVersion: number;
+  meta: ProjectMeta;
+  settings: Settings;
+  levels: Level[];
+  walls: Record<Id, Wall>;
+  openings: Record<Id, Opening>;
+  roomTags: Record<Id, RoomTag>;
+  materials: Record<string, Material>;
+}
+
+export interface Room {
+  key: string; level: Id; tag: Id | null; name: string; kind: RoomKind; floorMaterial: string; walls: Id[];
+  boundary: Vec2[]; inner: Vec2[]; grossArea: number; netArea: number; perimeter: number; size: Vec2; interiorPoint: Vec2;
+  sources: number[];
+}
+
+export interface Snapshot {
+  revision: number; document: Document; rooms: Room[]; canUndo: boolean; canRedo: boolean;
+  undoLabel: string | null; redoLabel: string | null; dirty: boolean; filePath: string | null;
+}
+
+export type ElementKind = 'wall' | 'floor' | 'slab' | 'ceiling' | 'frame' | 'glass' | 'doorLeaf';
+
+export interface MeshData { positions: number[]; normals: number[]; uvs: number[]; indices: number[] }
+
+export interface SceneElement { key: string; kind: ElementKind; entity: string; level: Id; material: string; color: string | null; mesh: MeshData }
+
+export interface ScenePatch { full: boolean; upserts: SceneElement[]; removed: string[] }
+
+export interface Update { snapshot: Snapshot; scene: ScenePatch }
+
+export interface RecoveryInfo { originalPath: string | null; projectName: string; savedUnix: number }
+export interface RecentEntry { path: string; name: string; openedUnix: number }
+export interface Bootstrap { update: Update; recovery: RecoveryInfo | null; recent: RecentEntry[]; appVersion: string }
+
+export interface WallPatch {
+  start?: Vec2; end?: Vec2; thickness?: number; height?: number; followLevelHeight?: boolean;
+  kind?: WallKind; structural?: boolean; material?: string; color?: string;
+}
+export interface OpeningPatch { kind?: OpeningKind; offset?: number; width?: number; height?: number; sill?: number; flip?: boolean }
+export interface LevelPatch { name?: string; elevation?: number; height?: number; slabThickness?: number; visible?: boolean }
+export interface SettingsPatch {
+  displayUnit?: LengthUnit; defaultLevelHeight?: number; exteriorWallThickness?: number;
+  interiorWallThickness?: number; slabThickness?: number; gridSize?: number;
+}
+
+export type Command =
+  | { type: 'addWalls'; level: Id; points: Vec2[]; closed: boolean; kind: WallKind; thickness: number | null }
+  | { type: 'updateWall'; id: Id; patch: WallPatch }
+  | { type: 'setWallLength'; id: Id; length: number; anchor: 'start' | 'end' | 'center' }
+  | { type: 'moveNode'; level: Id; from: Vec2; to: Vec2 }
+  | { type: 'moveWalls'; ids: Id[]; delta: Vec2 }
+  | { type: 'deleteElements'; walls?: Id[]; openings?: Id[]; roomTags?: Id[] }
+  | { type: 'addOpening'; wall: Id; kind: OpeningKind; offset: number; width: number | null; height: number | null; sill: number | null }
+  | { type: 'updateOpening'; id: Id; patch: OpeningPatch }
+  | { type: 'addLevel'; name: string | null; copyFrom: Id | null }
+  | { type: 'updateLevel'; id: Id; patch: LevelPatch }
+  | { type: 'deleteLevel'; id: Id }
+  | { type: 'setRoomTag'; id: Id | null; level: Id; anchor: Vec2; name: string; kind: RoomKind; floorMaterial: string | null }
+  | { type: 'updateMeta'; name: string | null; description: string | null }
+  | { type: 'updateSettings'; patch: SettingsPatch }
+  | { type: 'upsertMaterial'; material: Material };
+
+export const ROOM_KINDS: { kind: RoomKind; label: string }[] = [
+  { kind: 'generic', label: 'Room' },
+  { kind: 'livingRoom', label: 'Living room' },
+  { kind: 'bedroom', label: 'Bedroom' },
+  { kind: 'bathroom', label: 'Bathroom' },
+  { kind: 'kitchen', label: 'Kitchen' },
+  { kind: 'diningRoom', label: 'Dining room' },
+  { kind: 'garage', label: 'Garage' },
+  { kind: 'laundry', label: 'Laundry room' },
+  { kind: 'office', label: 'Office' },
+  { kind: 'storage', label: 'Storage room' },
+  { kind: 'balcony', label: 'Balcony' },
+];

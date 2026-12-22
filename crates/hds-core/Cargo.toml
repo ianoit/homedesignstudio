@@ -1,0 +1,13 @@
+[package]
+name = "hds-core"
+description = "Parametric building model, typed commands, transactions and undo/redo."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+glam.workspace = true
+thiserror.workspace = true

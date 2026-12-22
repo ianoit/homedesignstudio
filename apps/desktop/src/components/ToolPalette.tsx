@@ -1,0 +1,46 @@
+import { useEditor, type Tool } from '../stores/editor';
+import { Icon } from './Icon';
+
+const TOOLS: { tool: Tool; label: string; key: string; help: string }[] = [
+  { tool: 'select', label: 'Select', key: 'V', help: 'Click to select. Drag a wall to move it, drag its end points to reshape.' },
+  { tool: 'wall', label: 'Wall', key: 'W', help: 'Click to place points. Click the first point to close, double-click or Esc to finish.' },
+  { tool: 'room', label: 'Room', key: 'R', help: 'Drag to draw a rectangular room. Shared walls are merged automatically.' },
+  { tool: 'door', label: 'Door', key: 'D', help: 'Click on a wall to place a door.' },
+  { tool: 'window', label: 'Window', key: 'N', help: 'Click on a wall to place a window.' },
+  { tool: 'opening', label: 'Opening', key: 'O', help: 'Click on a wall to cut a doorless opening.' },
+  { tool: 'pan', label: 'Pan', key: 'H', help: 'Drag to move the view. You can also hold Space or use the middle mouse button.' },
+];
+
+export const TOOL_KEYS: Record<string, Tool> = Object.fromEntries(TOOLS.map((t) => [t.key.toLowerCase(), t.tool]));
+
+export function ToolPalette() {
+  const { tool, setTool, wallKind, set } = useEditor();
+  const current = TOOLS.find((t) => t.tool === tool);
+  return (
+    <aside className="sidebar-left">
+      <div className="panel-title">Draw</div>
+      <div className="tool-grid">
+        {TOOLS.map((t) => (
+          <button key={t.tool} className={`tool ${tool === t.tool ? 'tool-on' : ''}`} onClick={() => setTool(t.tool)} title={`${t.label} (${t.key})`} data-testid={`tool-${t.tool}`}>
+            <Icon name={t.tool} size={20} />
+            <span>{t.label}</span>
+          </button>
+        ))}
+      </div>
+      {(tool === 'wall' || tool === 'room') && (
+        <div className="px-3 pt-3">
+          <div className="panel-title !px-0">Wall type</div>
+          <div className="segmented w-full">
+            <button className={wallKind === 'exterior' ? 'on' : ''} onClick={() => set({ wallKind: 'exterior' })}>Exterior</button>
+            <button className={wallKind === 'interior' ? 'on' : ''} onClick={() => set({ wallKind: 'interior' })}>Interior</button>
+          </div>
+        </div>
+      )}
+      {current && <p className="help">{current.help}</p>}
+      <div className="flex-1" />
+      <button className="tb-btn m-3 justify-center" onClick={() => window.dispatchEvent(new Event('hds:fit-plan'))} title="Zoom the plan to fit everything">
+        <Icon name="fit" />Fit plan
+      </button>
+    </aside>
+  );
+}

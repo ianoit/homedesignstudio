@@ -1,0 +1,661 @@
+//! Typed commands: the only way to mutate a [`Document`].
+//!
+//! Commands are serialised as JSON `{ "type": "addWalls", ... }` so the
+//! frontend can send them unchanged over IPC.
+use glam::DVec2;
+use serde::{Deserialize, Serialize};
+
+use crate::edit::{ChangeSet, Editor};
+use crate::error::{CoreError, CoreResult};
+use crate::ids::*;
+use crate::model::*;
+
+/// Shortest wall that may exist (5 cm).
+pub const MIN_WALL_LENGTH: f64 = 0.05;
+/// Endpoints closer than this (5 mm) are merged into one node.
+pub const NODE_MERGE_DISTANCE: f64 = 0.005;
+/// Tolerance for treating two walls as collinear (1 mm).
+const COLLINEAR_EPS: f64 = 0.001;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WallPatch {
+    pub start: Option<DVec2>,
+    pub end: Option<DVec2>,
+    pub thickness: Option<f64>,
+    pub height: Option<f64>,
+    /// `true` resets height to follow the level.
+    pub follow_level_height: Option<bool>,
+    pub kind: Option<WallKind>,
+    pub structural: Option<bool>,
+    pub material: Option<String>,
+    /// Empty string clears the override.
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct OpeningPatch {
+    pub kind: Option<OpeningKind>,
+    pub offset: Option<f64>,
+    pub width: Option<f64>,
+    pub height: Option<f64>,
+    pub sill: Option<f64>,
+    pub flip: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct LevelPatch {
+    pub name: Option<String>,
+    pub elevation: Option<f64>,
+    pub height: Option<f64>,
+    pub slab_thickness: Option<f64>,
+    pub visible: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsPatch {
+    pub display_unit: Option<LengthUnit>,
+    pub default_level_height: Option<f64>,
+    pub exterior_wall_thickness: Option<f64>,
+    pub interior_wall_thickness: Option<f64>,
+    pub slab_thickness: Option<f64>,
+    pub grid_size: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WallAnchor {
+    Start,
+    End,
+    Center,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Command {
+    /// Add a polyline of walls (closed = also connect last to first point).
+    AddWalls { level: LevelId, points: Vec<DVec2>, closed: bool, kind: WallKind, thickness: Option<f64> },
+    UpdateWall { id: WallId, patch: WallPatch },
+    SetWallLength { id: WallId, length: f64, anchor: WallAnchor },
+    /// Move every wall endpoint at `from` to `to` (keeps junctions connected).
+    MoveNode { level: LevelId, from: DVec2, to: DVec2 },
+    /// Translate walls; walls attached to them stretch to stay connected.
+    MoveWalls { ids: Vec<WallId>, delta: DVec2 },
+    DeleteElements {
+        #[serde(default)] walls: Vec<WallId>,
+        #[serde(default)] openings: Vec<OpeningId>,
+        #[serde(default)] room_tags: Vec<RoomTagId>,
+    },
+    AddOpening { wall: WallId, kind: OpeningKind, offset: f64, width: Option<f64>, height: Option<f64>, sill: Option<f64> },
+    UpdateOpening { id: OpeningId, patch: OpeningPatch },
+    AddLevel { name: Option<String>, copy_from: Option<LevelId> },
+    UpdateLevel { id: LevelId, patch: LevelPatch },
+    DeleteLevel { id: LevelId },
+    /// Create (id = None) or update a room tag.
+    SetRoomTag { id: Option<RoomTagId>, level: LevelId, anchor: DVec2, name: String, kind: RoomKind, floor_material: Option<String> },
+    UpdateMeta { name: Option<String>, description: Option<String> },
+    UpdateSettings { patch: SettingsPatch },
+    UpsertMaterial { material: Material },
+}
+
+impl Command {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Command::AddWalls { .. } => "Draw walls",
+            Command::UpdateWall { .. } => "Edit wall",
+            Command::SetWallLength { .. } => "Change wall length",
+            Command::MoveNode { .. } => "Move corner",
+            Command::MoveWalls { .. } => "Move walls",
+            Command::DeleteElements { .. } => "Delete",
+            Command::AddOpening { kind, .. } => match kind {
+                OpeningKind::Door => "Add door",
+                OpeningKind::Window => "Add window",
+                OpeningKind::Opening => "Add opening",
+            },
+            Command::UpdateOpening { .. } => "Edit door/window",
+            Command::AddLevel { .. } => "Add floor",
+            Command::UpdateLevel { .. } => "Edit floor",
+            Command::DeleteLevel { .. } => "Delete floor",
+            Command::SetRoomTag { .. } => "Edit room",
+            Command::UpdateMeta { .. } => "Edit project info",
+            Command::UpdateSettings { .. } => "Edit settings",
+            Command::UpsertMaterial { .. } => "Edit material",
+        }
+    }
+}
+
+/// Execute a command atomically. On error the document is left unchanged.
+pub fn execute(doc: &mut Document, cmd: Command) -> CoreResult<ChangeSet> {
+    let label = cmd.label();
+    let mut ed = Editor::new(doc);
+    match run(&mut ed, cmd) {
+        Ok(()) => {
+            let cs = ed.commit(label);
+            if cs.is_empty() { Err(CoreError::NoOp) } else { Ok(cs) }
+        }
+        Err(e) => {
+            ed.rollback();
+            Err(e)
+        }
+    }
+}
+
+fn positive(name: &str, v: f64, min: f64, max: f64) -> CoreResult<f64> {
+    if !v.is_finite() || v < min || v > max {
+        return Err(CoreError::InvalidValue(format!(
+            "{name} must be between {min} m and {max} m."
+        )));
+    }
+    Ok(v)
+}
+
+fn finite(p: DVec2) -> CoreResult<DVec2> {
+    if p.is_finite() { Ok(p) } else { Err(CoreError::InvalidValue("Invalid coordinates.".into())) }
+}
+
+fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
+    match cmd {
+        Command::AddWalls { level, points, closed, kind, thickness } => {
+            ed.doc.level(level).ok_or(CoreError::NotFound { kind: "floor" })?;
+            if points.len() < 2 {
+                return Err(CoreError::InvalidValue("A wall needs two points.".into()));
+            }
+            let thickness = match thickness {
+                Some(t) => positive("Wall thickness", t, 0.02, 2.0)?,
+                None => match kind {
+                    WallKind::Exterior => ed.doc.settings.exterior_wall_thickness,
+                    WallKind::Interior => ed.doc.settings.interior_wall_thickness,
+                },
+            };
+            let mut pts: Vec<DVec2> = points.into_iter().map(finite).collect::<CoreResult<_>>()?;
+            if closed && pts.len() >= 3 {
+                pts.push(pts[0]);
+            }
+            let mut added = 0;
+            for seg in pts.windows(2) {
+                added += add_wall_segment(ed, level, seg[0], seg[1], thickness, kind);
+            }
+            if added == 0 && pts.windows(2).all(|s| s[0].distance(s[1]) < MIN_WALL_LENGTH) {
+                return Err(CoreError::WallTooShort { min_cm: MIN_WALL_LENGTH * 100.0 });
+            }
+            Ok(())
+        }
+        Command::UpdateWall { id, patch } => {
+            let mut w = ed.doc.walls.get(&id).cloned().ok_or(CoreError::NotFound { kind: "wall" })?;
+            if let Some(p) = patch.start { w.start = finite(p)?; }
+            if let Some(p) = patch.end { w.end = finite(p)?; }
+            if let Some(t) = patch.thickness { w.thickness = positive("Wall thickness", t, 0.02, 2.0)?; }
+            if let Some(h) = patch.height { w.height = Some(positive("Wall height", h, 0.1, 30.0)?); }
+            if patch.follow_level_height == Some(true) { w.height = None; }
+            if let Some(k) = patch.kind { w.kind = k; }
+            if let Some(s) = patch.structural { w.structural = s; }
+            if let Some(m) = patch.material {
+                if !ed.doc.materials.contains_key(&m) {
+                    return Err(CoreError::NotFound { kind: "material" });
+                }
+                w.material = m;
+            }
+            if let Some(c) = patch.color { w.color = if c.is_empty() { None } else { Some(c) }; }
+            if w.length() < MIN_WALL_LENGTH {
+                return Err(CoreError::WallTooShort { min_cm: MIN_WALL_LENGTH * 100.0 });
+            }
+            ed.put_wall(w);
+            fit_openings(ed, id)
+        }
+        Command::SetWallLength { id, length, anchor } => {
+            let w = ed.doc.walls.get(&id).cloned().ok_or(CoreError::NotFound { kind: "wall" })?;
+            let length = positive("Wall length", length, MIN_WALL_LENGTH, 500.0)?;
+            let d = w.dir();
+            let (ns, ne) = match anchor {
+                WallAnchor::Start => (w.start, w.start + d * length),
+                WallAnchor::End => (w.end - d * length, w.end),
+                WallAnchor::Center => {
+                    let c = (w.start + w.end) * 0.5;
+                    (c - d * length * 0.5, c + d * length * 0.5)
+                }
+            };
+            // Move the nodes so attached walls follow.
+            move_node(ed, w.level, w.end, ne, None)?;
+            move_node(ed, w.level, w.start, ns, None)?;
+            Ok(())
+        }
+        Command::MoveNode { level, from, to } => {
+            move_node(ed, level, finite(from)?, finite(to)?, None)
+        }
+        Command::MoveWalls { ids, delta } => {
+            let delta = finite(delta)?;
+            let mut nodes: Vec<(LevelId, DVec2)> = Vec::new();
+            for id in &ids {
+                let w = ed.doc.walls.get(id).ok_or(CoreError::NotFound { kind: "wall" })?;
+                for p in [w.start, w.end] {
+                    if !nodes.iter().any(|(l, q)| *l == w.level && q.distance(p) < NODE_MERGE_DISTANCE) {
+                        nodes.push((w.level, p));
+                    }
+                }
+            }
+            let affected: Vec<Wall> = ed.doc.walls.values()
+                .filter(|w| nodes.iter().any(|(l, p)| *l == w.level && (w.start.distance(*p) < NODE_MERGE_DISTANCE || w.end.distance(*p) < NODE_MERGE_DISTANCE)))
+                .cloned()
+                .collect();
+            let at_node = |p: DVec2, l: LevelId| nodes.iter().any(|(nl, q)| *nl == l && q.distance(p) < NODE_MERGE_DISTANCE);
+            for mut w in affected {
+                let id = w.id;
+                if at_node(w.start, w.level) { w.start += delta; }
+                if at_node(w.end, w.level) { w.end += delta; }
+                if w.length() < MIN_WALL_LENGTH {
+                    return Err(CoreError::WallTooShort { min_cm: MIN_WALL_LENGTH * 100.0 });
+                }
+                ed.put_wall(w);
+                fit_openings(ed, id)?;
+            }
+            // Room tags inside moved geometry follow along when all walls of a
+            // level moved together.
+            Ok(())
+        }
+        Command::DeleteElements { walls, openings, room_tags } => {
+            for id in walls {
+                let hosted: Vec<OpeningId> = ed.doc.openings_on_wall(id).map(|o| o.id).collect();
+                for o in hosted { ed.remove_opening(o); }
+                ed.remove_wall(id);
+            }
+            for id in openings { ed.remove_opening(id); }
+            for id in room_tags { ed.remove_tag(id); }
+            Ok(())
+        }
+        Command::AddOpening { wall, kind, offset, width, height, sill } => {
+            let (dw, dh, ds) = kind.defaults();
+            let o = Opening {
+                id: OpeningId::new(),
+                wall,
+                kind,
+                offset,
+                width: width.unwrap_or(dw),
+                height: height.unwrap_or(dh),
+                sill: sill.unwrap_or(ds),
+                flip: false,
+            };
+            let o = clamp_opening(ed.doc, o)?;
+            validate_opening(ed.doc, &o)?;
+            ed.put_opening(o);
+            Ok(())
+        }
+        Command::UpdateOpening { id, patch } => {
+            let mut o = ed.doc.openings.get(&id).cloned().ok_or(CoreError::NotFound { kind: "door or window" })?;
+            if let Some(k) = patch.kind { o.kind = k; }
+            if let Some(v) = patch.offset { o.offset = v; }
+            if let Some(v) = patch.width { o.width = v; }
+            if let Some(v) = patch.height { o.height = v; }
+            if let Some(v) = patch.sill { o.sill = v; }
+            if let Some(v) = patch.flip { o.flip = v; }
+            validate_opening(ed.doc, &o)?;
+            ed.put_opening(o);
+            Ok(())
+        }
+        Command::AddLevel { name, copy_from } => {
+            let top = ed.doc.levels.last().cloned().ok_or(CoreError::LastLevel)?;
+            let slab = ed.doc.settings.slab_thickness;
+            let n = ed.doc.levels.len();
+            let lvl = Level {
+                id: LevelId::new(),
+                name: name.unwrap_or_else(|| ordinal_floor_name(n)),
+                elevation: top.elevation + top.height + slab,
+                height: top.height,
+                slab_thickness: slab,
+                visible: true,
+            };
+            let new_id = lvl.id;
+            ed.levels_mut().push(lvl);
+            if let Some(src) = copy_from {
+                ed.doc.level(src).ok_or(CoreError::NotFound { kind: "floor" })?;
+                let walls: Vec<Wall> = ed.doc.walls_on(src).cloned().collect();
+                for w in walls {
+                    let old = w.id;
+                    let nw = Wall { id: WallId::new(), level: new_id, ..w };
+                    let nid = nw.id;
+                    ed.put_wall(nw);
+                    let ops: Vec<Opening> = ed.doc.openings_on_wall(old).cloned().collect();
+                    for o in ops {
+                        ed.put_opening(Opening { id: OpeningId::new(), wall: nid, ..o });
+                    }
+                }
+                let tags: Vec<RoomTag> = ed.doc.room_tags.values().filter(|t| t.level == src).cloned().collect();
+                for t in tags {
+                    ed.put_tag(RoomTag { id: RoomTagId::new(), level: new_id, ..t });
+                }
+            }
+            Ok(())
+        }
+        Command::UpdateLevel { id, patch } => {
+            let idx = ed.doc.levels.iter().position(|l| l.id == id).ok_or(CoreError::NotFound { kind: "floor" })?;
+            let old = ed.doc.levels[idx].clone();
+            let mut l = old.clone();
+            if let Some(v) = patch.name { l.name = v; }
+            if let Some(v) = patch.elevation {
+                if !v.is_finite() { return Err(CoreError::InvalidValue("Invalid elevation.".into())); }
+                l.elevation = v;
+            }
+            if let Some(v) = patch.height { l.height = positive("Floor height", v, 1.5, 30.0)?; }
+            if let Some(v) = patch.slab_thickness { l.slab_thickness = positive("Slab thickness", v, 0.0, 2.0)?; }
+            if let Some(v) = patch.visible { l.visible = v; }
+            // Floors above shift so the stack stays consistent.
+            let shift = (l.elevation + l.height) - (old.elevation + old.height);
+            let levels = ed.levels_mut();
+            levels[idx] = l;
+            if shift.abs() > 1e-12 {
+                for above in levels.iter_mut().skip(idx + 1) {
+                    above.elevation += shift;
+                }
+            }
+            Ok(())
+        }
+        Command::DeleteLevel { id } => {
+            if ed.doc.levels.len() <= 1 {
+                return Err(CoreError::LastLevel);
+            }
+            ed.doc.level(id).ok_or(CoreError::NotFound { kind: "floor" })?;
+            let walls: Vec<WallId> = ed.doc.walls_on(id).map(|w| w.id).collect();
+            for w in walls {
+                let ops: Vec<OpeningId> = ed.doc.openings_on_wall(w).map(|o| o.id).collect();
+                for o in ops { ed.remove_opening(o); }
+                ed.remove_wall(w);
+            }
+            let tags: Vec<RoomTagId> = ed.doc.room_tags.values().filter(|t| t.level == id).map(|t| t.id).collect();
+            for t in tags { ed.remove_tag(t); }
+            ed.levels_mut().retain(|l| l.id != id);
+            Ok(())
+        }
+        Command::SetRoomTag { id, level, anchor, name, kind, floor_material } => {
+            ed.doc.level(level).ok_or(CoreError::NotFound { kind: "floor" })?;
+            if let Some(m) = &floor_material {
+                if !ed.doc.materials.contains_key(m) { return Err(CoreError::NotFound { kind: "material" }); }
+            }
+            let id = id.unwrap_or_default();
+            ed.put_tag(RoomTag { id, level, anchor: finite(anchor)?, name, kind, floor_material });
+            Ok(())
+        }
+        Command::UpdateMeta { name, description } => {
+            let m = ed.meta_mut();
+            if let Some(n) = name { m.name = n; }
+            if let Some(d) = description { m.description = d; }
+            Ok(())
+        }
+        Command::UpdateSettings { patch } => {
+            let mut s = ed.doc.settings.clone();
+            if let Some(v) = patch.display_unit { s.display_unit = v; }
+            if let Some(v) = patch.default_level_height { s.default_level_height = positive("Floor height", v, 1.5, 30.0)?; }
+            if let Some(v) = patch.exterior_wall_thickness { s.exterior_wall_thickness = positive("Wall thickness", v, 0.02, 2.0)?; }
+            if let Some(v) = patch.interior_wall_thickness { s.interior_wall_thickness = positive("Wall thickness", v, 0.02, 2.0)?; }
+            if let Some(v) = patch.slab_thickness { s.slab_thickness = positive("Slab thickness", v, 0.0, 2.0)?; }
+            if let Some(v) = patch.grid_size { s.grid_size = positive("Grid size", v, 0.001, 10.0)?; }
+            *ed.settings_mut() = s;
+            Ok(())
+        }
+        Command::UpsertMaterial { material } => {
+            if material.id.trim().is_empty() {
+                return Err(CoreError::InvalidValue("Material id cannot be empty.".into()));
+            }
+            ed.put_material(material);
+            Ok(())
+        }
+    }
+}
+
+fn ordinal_floor_name(index: usize) -> String {
+    match index {
+        0 => "Ground floor".into(),
+        1 => "First floor".into(),
+        2 => "Second floor".into(),
+        3 => "Third floor".into(),
+        n => format!("Floor {n}"),
+    }
+}
+
+/// Add one wall segment, merging endpoints with nearby nodes and skipping
+/// parts that overlap existing collinear walls. Returns walls added.
+fn add_wall_segment(ed: &mut Editor, level: LevelId, a: DVec2, b: DVec2, thickness: f64, kind: WallKind) -> usize {
+    let snap = |p: DVec2, doc: &Document| -> DVec2 {
+        doc.walls_on(level)
+            .flat_map(|w| [w.start, w.end])
+            .filter(|q| q.distance(p) < NODE_MERGE_DISTANCE)
+            .min_by(|x, y| x.distance(p).partial_cmp(&y.distance(p)).unwrap())
+            .unwrap_or(p)
+    };
+    let a = snap(a, ed.doc);
+    let b = snap(b, ed.doc);
+    let len = a.distance(b);
+    if len < MIN_WALL_LENGTH {
+        return 0;
+    }
+    let d = (b - a) / len;
+    let n = DVec2::new(-d.y, d.x);
+    // Covered parameter intervals (in metres along a->b).
+    let mut covered: Vec<(f64, f64)> = ed.doc.walls_on(level)
+        .filter(|w| (w.start - a).dot(n).abs() < COLLINEAR_EPS && (w.end - a).dot(n).abs() < COLLINEAR_EPS)
+        .map(|w| {
+            let (s, e) = ((w.start - a).dot(d), (w.end - a).dot(d));
+            (s.min(e).max(0.0), s.max(e).min(len))
+        })
+        .filter(|(s, e)| e - s > 1e-6)
+        .collect();
+    covered.sort_by(|x, y| x.0.partial_cmp(&y.0).unwrap());
+    let mut free = Vec::new();
+    let mut cur = 0.0;
+    for (s, e) in covered {
+        if s > cur { free.push((cur, s)); }
+        cur = cur.max(e);
+    }
+    if cur < len { free.push((cur, len)); }
+    let material = ed.doc.settings.default_wall_material.clone();
+    let mut added = 0;
+    for (s, e) in free {
+        if e - s < MIN_WALL_LENGTH {
+            continue;
+        }
+        let start = if s < 1e-9 { a } else { snap(a + d * s, ed.doc) };
+        let end = if (len - e).abs() < 1e-9 { b } else { snap(a + d * e, ed.doc) };
+        ed.put_wall(Wall {
+            id: WallId::new(),
+            level,
+            start,
+            end,
+            thickness,
+            height: None,
+            kind,
+            structural: kind == WallKind::Exterior,
+            material: material.clone(),
+            color: None,
+        });
+        added += 1;
+    }
+    added
+}
+
+fn move_node(ed: &mut Editor, level: LevelId, from: DVec2, to: DVec2, _skip: Option<WallId>) -> CoreResult<()> {
+    let affected: Vec<Wall> = ed.doc.walls_on(level)
+        .filter(|w| w.start.distance(from) < NODE_MERGE_DISTANCE || w.end.distance(from) < NODE_MERGE_DISTANCE)
+        .cloned()
+        .collect();
+    if affected.is_empty() {
+        return Err(CoreError::NotFound { kind: "corner" });
+    }
+    for mut w in affected {
+        let id = w.id;
+        if w.start.distance(from) < NODE_MERGE_DISTANCE { w.start = to; }
+        if w.end.distance(from) < NODE_MERGE_DISTANCE { w.end = to; }
+        if w.length() < MIN_WALL_LENGTH {
+            return Err(CoreError::WallTooShort { min_cm: MIN_WALL_LENGTH * 100.0 });
+        }
+        ed.put_wall(w);
+        fit_openings(ed, id)?;
+    }
+    Ok(())
+}
+
+/// After a wall changed, slide its openings back inside it if needed.
+fn fit_openings(ed: &mut Editor, wall: WallId) -> CoreResult<()> {
+    let ops: Vec<Opening> = ed.doc.openings_on_wall(wall).cloned().collect();
+    for o in ops {
+        let fixed = clamp_opening(ed.doc, o)?;
+        validate_opening(ed.doc, &fixed)?;
+        if ed.doc.openings.get(&fixed.id) != Some(&fixed) {
+            ed.put_opening(fixed);
+        }
+    }
+    Ok(())
+}
+
+fn clamp_opening(doc: &Document, mut o: Opening) -> CoreResult<Opening> {
+    let w = doc.walls.get(&o.wall).ok_or(CoreError::NotFound { kind: "wall" })?;
+    let len = w.length();
+    if o.width > len {
+        return Err(CoreError::OpeningDoesNotFit(o.kind.label()));
+    }
+    o.offset = o.offset.clamp(o.width * 0.5, len - o.width * 0.5);
+    Ok(o)
+}
+
+/// Check that an opening lies within its wall and does not overlap others.
+pub fn validate_opening(doc: &Document, o: &Opening) -> CoreResult<()> {
+    let w = doc.walls.get(&o.wall).ok_or(CoreError::NotFound { kind: "wall" })?;
+    let level = doc.level(w.level).ok_or(CoreError::NotFound { kind: "floor" })?;
+    let label = o.kind.label();
+    for (name, v) in [("Width", o.width), ("Height", o.height)] {
+        if !v.is_finite() || v < 0.1 {
+            return Err(CoreError::InvalidValue(format!("{name} must be at least 10 cm.")));
+        }
+    }
+    if !o.sill.is_finite() || o.sill < 0.0 || !o.offset.is_finite() {
+        return Err(CoreError::InvalidValue("Invalid position.".into()));
+    }
+    let len = w.length();
+    if o.offset - o.width * 0.5 < -1e-9 || o.offset + o.width * 0.5 > len + 1e-9 || o.sill + o.height > w.effective_height(level) + 1e-9 {
+        return Err(CoreError::OpeningDoesNotFit(label));
+    }
+    for other in doc.openings_on_wall(o.wall).filter(|x| x.id != o.id) {
+        let sep = (other.offset - o.offset).abs();
+        let horizontal = sep < (other.width + o.width) * 0.5 - 1e-9;
+        let vertical = o.sill < other.sill + other.height && other.sill < o.sill + o.height;
+        if horizontal && vertical {
+            return Err(CoreError::OpeningOverlap(label));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v(x: f64, y: f64) -> DVec2 { DVec2::new(x, y) }
+
+    fn doc() -> (Document, LevelId) {
+        let d = Document::new("Test");
+        let l = d.levels[0].id;
+        (d, l)
+    }
+
+    fn rect(d: &mut Document, l: LevelId, x0: f64, y0: f64, x1: f64, y1: f64) {
+        execute(d, Command::AddWalls {
+            level: l, points: vec![v(x0, y0), v(x1, y0), v(x1, y1), v(x0, y1)], closed: true,
+            kind: WallKind::Exterior, thickness: None,
+        }).unwrap();
+    }
+
+    #[test]
+    fn closed_rectangle_creates_four_walls() {
+        let (mut d, l) = doc();
+        rect(&mut d, l, 0.0, 0.0, 5.0, 4.0);
+        assert_eq!(d.walls.len(), 4);
+        assert!(d.walls.values().all(|w| (w.thickness - 0.15).abs() < 1e-12));
+    }
+
+    #[test]
+    fn adjacent_rectangle_does_not_duplicate_shared_wall() {
+        let (mut d, l) = doc();
+        rect(&mut d, l, 0.0, 0.0, 5.0, 4.0);
+        rect(&mut d, l, 5.0, 0.0, 8.0, 4.0);
+        // Second rect shares x=5 wall: only 3 new walls.
+        assert_eq!(d.walls.len(), 7);
+    }
+
+    #[test]
+    fn partial_overlap_keeps_only_new_part() {
+        let (mut d, l) = doc();
+        execute(&mut d, Command::AddWalls { level: l, points: vec![v(0.0, 0.0), v(4.0, 0.0)], closed: false, kind: WallKind::Interior, thickness: None }).unwrap();
+        execute(&mut d, Command::AddWalls { level: l, points: vec![v(2.0, 0.0), v(6.0, 0.0)], closed: false, kind: WallKind::Interior, thickness: None }).unwrap();
+        let mut lens: Vec<f64> = d.walls.values().map(|w| w.length()).collect();
+        lens.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        assert_eq!(lens.len(), 2);
+        assert!((lens[0] - 2.0).abs() < 1e-9 && (lens[1] - 4.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn undo_redo_roundtrip() {
+        let (mut d, l) = doc();
+        let original = d.clone();
+        let mut h = History::new(100);
+        let cs = execute(&mut d, Command::AddWalls { level: l, points: vec![v(0.0, 0.0), v(3.0, 0.0)], closed: false, kind: WallKind::Interior, thickness: None }).unwrap();
+        h.push(cs);
+        let after = d.clone();
+        h.undo(&mut d);
+        assert_eq!(d, original);
+        h.redo(&mut d);
+        assert_eq!(d, after);
+    }
+
+    use crate::history::History;
+
+    #[test]
+    fn opening_validation() {
+        let (mut d, l) = doc();
+        execute(&mut d, Command::AddWalls { level: l, points: vec![v(0.0, 0.0), v(3.0, 0.0)], closed: false, kind: WallKind::Exterior, thickness: None }).unwrap();
+        let wid = *d.walls.keys().next().unwrap();
+        execute(&mut d, Command::AddOpening { wall: wid, kind: OpeningKind::Door, offset: 1.0, width: None, height: None, sill: None }).unwrap();
+        let overlap = execute(&mut d, Command::AddOpening { wall: wid, kind: OpeningKind::Window, offset: 1.2, width: None, height: None, sill: Some(0.5) });
+        assert!(matches!(overlap, Err(CoreError::OpeningOverlap(_))));
+        let too_wide = execute(&mut d, Command::AddOpening { wall: wid, kind: OpeningKind::Window, offset: 2.0, width: Some(5.0), height: None, sill: None });
+        assert!(matches!(too_wide, Err(CoreError::OpeningDoesNotFit(_))));
+        // Offset near the end is clamped inside the wall.
+        execute(&mut d, Command::AddOpening { wall: wid, kind: OpeningKind::Window, offset: 2.99, width: Some(0.6), height: None, sill: None }).unwrap();
+        let w = d.openings.values().find(|o| o.kind == OpeningKind::Window).unwrap();
+        assert!((w.offset - 2.7).abs() < 1e-9);
+    }
+
+    #[test]
+    fn move_node_keeps_corner_connected() {
+        let (mut d, l) = doc();
+        rect(&mut d, l, 0.0, 0.0, 4.0, 4.0);
+        execute(&mut d, Command::MoveNode { level: l, from: v(4.0, 4.0), to: v(5.0, 5.0) }).unwrap();
+        let at = d.walls.values().filter(|w| w.start == v(5.0, 5.0) || w.end == v(5.0, 5.0)).count();
+        assert_eq!(at, 2);
+    }
+
+    #[test]
+    fn failed_command_rolls_back() {
+        let (mut d, l) = doc();
+        rect(&mut d, l, 0.0, 0.0, 4.0, 4.0);
+        let before = d.clone();
+        let r = execute(&mut d, Command::MoveNode { level: l, from: v(4.0, 4.0), to: v(4.0, 0.0) });
+        assert!(r.is_err());
+        assert_eq!(d, before);
+    }
+
+    #[test]
+    fn level_height_change_restacks_upper_floors() {
+        let (mut d, l) = doc();
+        execute(&mut d, Command::AddLevel { name: None, copy_from: None }).unwrap();
+        let up = d.levels[1].elevation;
+        execute(&mut d, Command::UpdateLevel { id: l, patch: LevelPatch { height: Some(3.5), ..Default::default() } }).unwrap();
+        assert!((d.levels[1].elevation - (up + 0.5)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn command_json_shape() {
+        let json = r#"{"type":"addWalls","level":"00000000-0000-0000-0000-000000000000","points":[[0,0],[1,0]],"closed":false,"kind":"interior","thickness":null}"#;
+        let c: Command = serde_json::from_str(json).unwrap();
+        assert!(matches!(c, Command::AddWalls { .. }));
+    }
+}

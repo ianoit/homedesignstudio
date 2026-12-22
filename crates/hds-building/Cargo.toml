@@ -1,0 +1,14 @@
+[package]
+name = "hds-building"
+description = "Building engine: derives rooms and 3D scene from the parametric model, incrementally."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+hds-core.workspace = true
+hds-geometry.workspace = true
+hds-floorplan.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rayon.workspace = true

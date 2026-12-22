@@ -1,0 +1,33 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/hds-core",
+  "crates/hds-geometry",
+  "crates/hds-floorplan",
+  "crates/hds-building",
+  "crates/hds-project",
+  "apps/desktop/src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+glam = { version = "0.29", features = ["serde"] }
+thiserror = "2"
+anyhow = "1"
+rayon = "1"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+hds-core = { path = "crates/hds-core" }
+hds-geometry = { path = "crates/hds-geometry" }
+hds-floorplan = { path = "crates/hds-floorplan" }
+hds-building = { path = "crates/hds-building" }
+hds-project = { path = "crates/hds-project" }
+
+[profile.dev.package."*"]
+opt-level = 2

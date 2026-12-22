@@ -1,0 +1,10 @@
+[package]
+name = "hds-geometry"
+description = "Pure geometry kernel: polygons, triangulation, wall joins, extrusion."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+glam.workspace = true
+serde.workspace = true

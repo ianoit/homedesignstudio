@@ -1,0 +1,22 @@
+[package]
+name = "home-design-studio"
+description = "Home Design Studio desktop application"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "hds_app"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "~2.6"
+serde.workspace = true
+serde_json.workspace = true
+hds-core.workspace = true
+hds-building.workspace = true
+hds-project.workspace = true

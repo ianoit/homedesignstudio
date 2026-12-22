@@ -1,0 +1,10 @@
+[package]
+name = "hds-floorplan"
+description = "Floor plan analysis: planar wall graph and automatic room detection."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+hds-geometry.workspace = true
+serde.workspace = true

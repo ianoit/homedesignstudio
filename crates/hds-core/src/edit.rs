@@ -1,0 +1,212 @@
+//! Transactions: record per-entity before/after states while a command runs.
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+
+use crate::ids::*;
+use crate::model::*;
+
+/// One entity's state transition. `None` means "does not exist".
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "entity", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Change {
+    Wall { id: WallId, before: Option<Wall>, after: Option<Wall> },
+    Opening { id: OpeningId, before: Option<Opening>, after: Option<Opening> },
+    RoomTag { id: RoomTagId, before: Option<RoomTag>, after: Option<RoomTag> },
+    Material { id: String, before: Option<Material>, after: Option<Material> },
+    Levels { before: Vec<Level>, after: Vec<Level> },
+    Meta { before: ProjectMeta, after: ProjectMeta },
+    Settings { before: Settings, after: Settings },
+}
+
+/// The result of one command: an atomic, invertible set of changes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangeSet {
+    pub label: String,
+    pub changes: Vec<Change>,
+}
+
+impl ChangeSet {
+    pub fn is_empty(&self) -> bool {
+        self.changes.is_empty()
+    }
+
+    /// Apply the `after` (forward) or `before` (backward) side to the document.
+    pub fn apply(&self, doc: &mut Document, forward: bool) {
+        fn pick<T: Clone>(b: &Option<T>, a: &Option<T>, fwd: bool) -> Option<T> {
+            if fwd { a.clone() } else { b.clone() }
+        }
+        for c in &self.changes {
+            match c {
+                Change::Wall { id, before, after } => set(&mut doc.walls, *id, pick(before, after, forward)),
+                Change::Opening { id, before, after } => set(&mut doc.openings, *id, pick(before, after, forward)),
+                Change::RoomTag { id, before, after } => set(&mut doc.room_tags, *id, pick(before, after, forward)),
+                Change::Material { id, before, after } => set(&mut doc.materials, id.clone(), pick(before, after, forward)),
+                Change::Levels { before, after } => doc.levels = if forward { after.clone() } else { before.clone() },
+                Change::Meta { before, after } => doc.meta = if forward { after.clone() } else { before.clone() },
+                Change::Settings { before, after } => doc.settings = if forward { after.clone() } else { before.clone() },
+            }
+        }
+    }
+
+    /// Levels whose derived data (rooms, meshes) may be affected. `None`
+    /// means "everything" (level stack or settings changed).
+    pub fn affected_levels(&self, doc_before: &Document, doc_after: &Document) -> Option<BTreeSet<LevelId>> {
+        let mut out = BTreeSet::new();
+        for c in &self.changes {
+            match c {
+                Change::Wall { before, after, .. } => {
+                    out.extend(before.iter().chain(after.iter()).map(|w| w.level));
+                }
+                Change::Opening { before, after, .. } => {
+                    for o in before.iter().chain(after.iter()) {
+                        for d in [doc_before, doc_after] {
+                            if let Some(l) = d.level_of_opening(o) {
+                                out.insert(l);
+                            }
+                        }
+                    }
+                }
+                Change::RoomTag { before, after, .. } => out.extend(before.iter().chain(after.iter()).map(|t| t.level)),
+                Change::Meta { .. } => {}
+                Change::Levels { .. } | Change::Settings { .. } | Change::Material { .. } => return None,
+            }
+        }
+        Some(out)
+    }
+}
+
+fn set<K: Ord, V>(map: &mut BTreeMap<K, V>, k: K, v: Option<V>) {
+    match v {
+        Some(v) => {
+            map.insert(k, v);
+        }
+        None => {
+            map.remove(&k);
+        }
+    }
+}
+
+/// Mutable view of a document that records original states on first touch.
+pub struct Editor<'a> {
+    pub doc: &'a mut Document,
+    walls: BTreeMap<WallId, Option<Wall>>,
+    openings: BTreeMap<OpeningId, Option<Opening>>,
+    tags: BTreeMap<RoomTagId, Option<RoomTag>>,
+    materials: BTreeMap<String, Option<Material>>,
+    levels: Option<Vec<Level>>,
+    meta: Option<ProjectMeta>,
+    settings: Option<Settings>,
+}
+
+impl<'a> Editor<'a> {
+    pub fn new(doc: &'a mut Document) -> Self {
+        Self {
+            doc,
+            walls: BTreeMap::new(),
+            openings: BTreeMap::new(),
+            tags: BTreeMap::new(),
+            materials: BTreeMap::new(),
+            levels: None,
+            meta: None,
+            settings: None,
+        }
+    }
+
+    pub fn put_wall(&mut self, w: Wall) {
+        let prev = self.doc.walls.get(&w.id).cloned();
+        self.walls.entry(w.id).or_insert(prev);
+        self.doc.walls.insert(w.id, w);
+    }
+    pub fn remove_wall(&mut self, id: WallId) {
+        let prev = self.doc.walls.remove(&id);
+        self.walls.entry(id).or_insert(prev);
+    }
+    pub fn put_opening(&mut self, o: Opening) {
+        let prev = self.doc.openings.get(&o.id).cloned();
+        self.openings.entry(o.id).or_insert(prev);
+        self.doc.openings.insert(o.id, o);
+    }
+    pub fn remove_opening(&mut self, id: OpeningId) {
+        let prev = self.doc.openings.remove(&id);
+        self.openings.entry(id).or_insert(prev);
+    }
+    pub fn put_tag(&mut self, t: RoomTag) {
+        let prev = self.doc.room_tags.get(&t.id).cloned();
+        self.tags.entry(t.id).or_insert(prev);
+        self.doc.room_tags.insert(t.id, t);
+    }
+    pub fn remove_tag(&mut self, id: RoomTagId) {
+        let prev = self.doc.room_tags.remove(&id);
+        self.tags.entry(id).or_insert(prev);
+    }
+    pub fn put_material(&mut self, m: Material) {
+        let prev = self.doc.materials.get(&m.id).cloned();
+        self.materials.entry(m.id.clone()).or_insert(prev);
+        self.doc.materials.insert(m.id.clone(), m);
+    }
+    pub fn levels_mut(&mut self) -> &mut Vec<Level> {
+        if self.levels.is_none() {
+            self.levels = Some(self.doc.levels.clone());
+        }
+        &mut self.doc.levels
+    }
+    pub fn meta_mut(&mut self) -> &mut ProjectMeta {
+        if self.meta.is_none() {
+            self.meta = Some(self.doc.meta.clone());
+        }
+        &mut self.doc.meta
+    }
+    pub fn settings_mut(&mut self) -> &mut Settings {
+        if self.settings.is_none() {
+            self.settings = Some(self.doc.settings.clone());
+        }
+        &mut self.doc.settings
+    }
+
+    /// Finish the transaction. Entities whose final state equals their
+    /// original state are dropped.
+    pub fn commit(self, label: impl Into<String>) -> ChangeSet {
+        let doc = &*self.doc;
+        let mut changes = Vec::new();
+        for (id, before) in self.walls {
+            let after = doc.walls.get(&id).cloned();
+            if before != after { changes.push(Change::Wall { id, before, after }); }
+        }
+        for (id, before) in self.openings {
+            let after = doc.openings.get(&id).cloned();
+            if before != after { changes.push(Change::Opening { id, before, after }); }
+        }
+        for (id, before) in self.tags {
+            let after = doc.room_tags.get(&id).cloned();
+            if before != after { changes.push(Change::RoomTag { id, before, after }); }
+        }
+        for (id, before) in self.materials {
+            let after = doc.materials.get(&id).cloned();
+            if before != after { changes.push(Change::Material { id, before, after }); }
+        }
+        if let Some(before) = self.levels {
+            if before != doc.levels { changes.push(Change::Levels { before, after: doc.levels.clone() }); }
+        }
+        if let Some(before) = self.meta {
+            if before != doc.meta { changes.push(Change::Meta { before, after: doc.meta.clone() }); }
+        }
+        if let Some(before) = self.settings {
+            if before != doc.settings { changes.push(Change::Settings { before, after: doc.settings.clone() }); }
+        }
+        ChangeSet { label: label.into(), changes }
+    }
+
+    /// Restore every touched entity (used when a command fails mid-way).
+    pub fn rollback(self) {
+        let Editor { doc, walls, openings, tags, materials, levels, meta, settings } = self;
+        for (k, v) in walls { set(&mut doc.walls, k, v); }
+        for (k, v) in openings { set(&mut doc.openings, k, v); }
+        for (k, v) in tags { set(&mut doc.room_tags, k, v); }
+        for (k, v) in materials { set(&mut doc.materials, k, v); }
+        if let Some(l) = levels { doc.levels = l; }
+        if let Some(m) = meta { doc.meta = m; }
+        if let Some(s) = settings { doc.settings = s; }
+    }
+}
