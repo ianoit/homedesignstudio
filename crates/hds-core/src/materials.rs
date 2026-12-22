@@ -12,8 +12,18 @@ fn m(id: &str, name: &str, category: MaterialCategory, color: &str, roughness: f
         opacity,
         texture: None,
         texture_scale: 1.0,
+        texture_rotation: 0.0,
     }
 }
+
+fn tex(mut m: Material, pattern: &str, scale: f64) -> Material {
+    m.texture = Some(format!("procedural:{pattern}"));
+    m.texture_scale = scale;
+    m
+}
+
+/// Procedural patterns the renderer knows how to generate offline.
+pub const PROCEDURAL_PATTERNS: &[&str] = &["brick", "wood", "tiles", "marble", "stone", "concrete", "speckle", "roofTiles", "grass", "plaster"];
 
 /// Default materials shipped with every new project.
 pub fn builtin_materials() -> Vec<Material> {
@@ -22,23 +32,26 @@ pub fn builtin_materials() -> Vec<Material> {
         m("paint-white", "White paint", Paint, "#f2f0eb", 0.9, 0.0, 1.0),
         m("paint-warm-grey", "Warm grey paint", Paint, "#c9c3b8", 0.9, 0.0, 1.0),
         m("paint-sage", "Sage paint", Paint, "#a7b59e", 0.9, 0.0, 1.0),
-        m("concrete", "Exposed concrete", Concrete, "#9c9a96", 0.95, 0.0, 1.0),
-        m("brick-red", "Red brick", Brick, "#9a4a34", 0.95, 0.0, 1.0),
-        m("stone-natural", "Natural stone", Stone, "#8c8273", 0.9, 0.0, 1.0),
-        m("wood-oak", "Oak wood", Wood, "#b98a5a", 0.7, 0.0, 1.0),
-        m("wood-walnut", "Walnut wood", Wood, "#6b4a33", 0.65, 0.0, 1.0),
-        m("ceramic-light", "Light ceramic tile", Ceramic, "#e6e2da", 0.35, 0.0, 1.0),
-        m("marble-white", "White marble", Marble, "#ecebe7", 0.25, 0.0, 1.0),
-        m("granite-dark", "Dark granite", Granite, "#3f3f42", 0.4, 0.0, 1.0),
+        tex(m("plaster-exterior", "Exterior plaster", Paint, "#e4ddd0", 0.95, 0.0, 1.0), "plaster", 1.5),
+        tex(m("ceramic-dark", "Dark ceramic tile", Ceramic, "#5d5a55", 0.4, 0.0, 1.0), "tiles", 0.6),
+        tex(m("concrete", "Exposed concrete", Concrete, "#9c9a96", 0.95, 0.0, 1.0), "concrete", 2.0),
+        tex(m("brick-red", "Red brick", Brick, "#9a4a34", 0.95, 0.0, 1.0), "brick", 0.8),
+        tex(m("stone-natural", "Natural stone", Stone, "#8c8273", 0.9, 0.0, 1.0), "stone", 1.2),
+        tex(m("wood-oak", "Oak wood", Wood, "#b98a5a", 0.7, 0.0, 1.0), "wood", 1.2),
+        tex(m("wood-walnut", "Walnut wood", Wood, "#6b4a33", 0.65, 0.0, 1.0), "wood", 1.2),
+        tex(m("ceramic-light", "Light ceramic tile", Ceramic, "#e6e2da", 0.35, 0.0, 1.0), "tiles", 1.2),
+        tex(m("marble-white", "White marble", Marble, "#ecebe7", 0.25, 0.0, 1.0), "marble", 1.2),
+        tex(m("granite-dark", "Dark granite", Granite, "#3f3f42", 0.4, 0.0, 1.0), "speckle", 0.6),
         m("glass-clear", "Clear glass", Glass, "#cfe6f0", 0.05, 0.0, 0.3),
         m("metal-aluminium", "Aluminium", Metal, "#b8bcc0", 0.35, 0.9, 1.0),
         m("metal-black", "Black steel", Metal, "#2b2b2d", 0.45, 0.8, 1.0),
-        m("roof-clay", "Clay roof tile", RoofTile, "#a5532f", 0.85, 0.0, 1.0),
-        m("grass", "Grass", Grass, "#6f9a4a", 1.0, 0.0, 1.0),
+        tex(m("roof-clay", "Clay roof tile", RoofTile, "#a5532f", 0.85, 0.0, 1.0), "roofTiles", 0.9),
+        tex(m("grass", "Grass", Grass, "#6f9a4a", 1.0, 0.0, 1.0), "grass", 1.0),
     ]
 }
 
 pub const DEFAULT_WALL_MATERIAL: &str = "paint-white";
+pub const DEFAULT_EXTERIOR_MATERIAL: &str = "plaster-exterior";
 pub const DEFAULT_FLOOR_MATERIAL: &str = "wood-oak";
 pub const DEFAULT_WET_FLOOR_MATERIAL: &str = "ceramic-light";
 pub const DEFAULT_CEILING_MATERIAL: &str = "paint-white";

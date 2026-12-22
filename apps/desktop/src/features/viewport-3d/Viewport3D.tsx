@@ -12,11 +12,12 @@ import { useProject, type SceneEntry } from '../../stores/project';
 import { useEditor, type CameraPreset } from '../../stores/editor';
 import { useCurrentLevel } from '../../stores/selectors';
 import type { Material, Room } from '../../types/model';
+import { parsePattern, proceduralTexture } from '../../lib/textures';
 
 const materialCache = new Map<string, THREE.MeshStandardMaterial>();
 
 function getMaterial(m: Material | undefined, color: string | null, highlight: boolean): THREE.MeshStandardMaterial {
-  const key = `${m?.id ?? 'none'}|${m?.color}|${m?.roughness}|${m?.metalness}|${m?.opacity}|${color ?? ''}|${highlight}`;
+  const key = `${m?.id ?? 'none'}|${m?.color}|${m?.roughness}|${m?.metalness}|${m?.opacity}|${m?.texture}|${m?.textureScale}|${m?.textureRotation}|${color ?? ''}|${highlight}`;
   let mat = materialCache.get(key);
   if (!mat) {
     const opacity = m?.opacity ?? 1;
@@ -31,6 +32,17 @@ function getMaterial(m: Material | undefined, color: string | null, highlight: b
       emissive: highlight ? new THREE.Color('#2f8f76') : new THREE.Color('#000000'),
       emissiveIntensity: highlight ? 0.35 : 0,
     });
+    const pattern = parsePattern(m?.texture ?? null);
+    if (pattern && m) {
+      // Texture carries the colour; the material colour becomes white.
+      const map = proceduralTexture(pattern, color ?? m.color).clone();
+      map.needsUpdate = true;
+      const rep = 1 / Math.max(0.01, m.textureScale);
+      map.repeat.set(rep, rep);
+      map.rotation = (m.textureRotation * Math.PI) / 180;
+      mat.map = map;
+      mat.color.set('#ffffff');
+    }
     materialCache.set(key, mat);
   }
   return mat;

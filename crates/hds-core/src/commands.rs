@@ -29,6 +29,8 @@ pub struct WallPatch {
     pub kind: Option<WallKind>,
     pub structural: Option<bool>,
     pub material: Option<String>,
+    /// Empty string resets to the project default exterior finish.
+    pub exterior_material: Option<String>,
     /// Empty string clears the override.
     pub color: Option<String>,
 }
@@ -63,6 +65,7 @@ pub struct SettingsPatch {
     pub interior_wall_thickness: Option<f64>,
     pub slab_thickness: Option<f64>,
     pub grid_size: Option<f64>,
+    pub default_exterior_material: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -221,6 +224,15 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
                     return Err(CoreError::NotFound { kind: "material" });
                 }
                 w.material = m;
+            }
+            if let Some(m) = patch.exterior_material {
+                if m.is_empty() {
+                    w.exterior_material = None;
+                } else if !ed.doc.materials.contains_key(&m) {
+                    return Err(CoreError::NotFound { kind: "material" });
+                } else {
+                    w.exterior_material = Some(m);
+                }
             }
             if let Some(c) = patch.color { w.color = if c.is_empty() { None } else { Some(c) }; }
             if w.length() < MIN_WALL_LENGTH {
@@ -468,13 +480,27 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
             if let Some(v) = patch.exterior_wall_thickness { s.exterior_wall_thickness = positive("Wall thickness", v, 0.02, 2.0)?; }
             if let Some(v) = patch.interior_wall_thickness { s.interior_wall_thickness = positive("Wall thickness", v, 0.02, 2.0)?; }
             if let Some(v) = patch.slab_thickness { s.slab_thickness = positive("Slab thickness", v, 0.0, 2.0)?; }
+            if let Some(m) = patch.default_exterior_material {
+                if !ed.doc.materials.contains_key(&m) { return Err(CoreError::NotFound { kind: "material" }); }
+                s.default_exterior_material = m;
+            }
             if let Some(v) = patch.grid_size { s.grid_size = positive("Grid size", v, 0.001, 10.0)?; }
             *ed.settings_mut() = s;
             Ok(())
         }
         Command::UpsertMaterial { material } => {
-            if material.id.trim().is_empty() {
-                return Err(CoreError::InvalidValue("Material id cannot be empty.".into()));
+            if material.id.trim().is_empty() || material.name.trim().is_empty() {
+                return Err(CoreError::InvalidValue("Material name cannot be empty.".into()));
+            }
+            positive("Texture size", material.texture_scale, 0.01, 100.0)?;
+            for (n, v) in [("Roughness", material.roughness), ("Metalness", material.metalness), ("Opacity", material.opacity)] {
+                if !(0.0..=1.0).contains(&v) {
+                    return Err(CoreError::InvalidValue(format!("{n} must be between 0 and 1.")));
+                }
+            }
+            let valid_hex = material.color.len() == 7 && material.color.starts_with('#') && material.color[1..].chars().all(|c| c.is_ascii_hexdigit());
+            if !valid_hex {
+                return Err(CoreError::InvalidValue("Colour must look like #a1b2c3.".into()));
             }
             ed.put_material(material);
             Ok(())
@@ -545,6 +571,7 @@ fn add_wall_segment(ed: &mut Editor, level: LevelId, a: DVec2, b: DVec2, thickne
             kind,
             structural: kind == WallKind::Exterior,
             material: material.clone(),
+            exterior_material: None,
             color: None,
         });
         added += 1;
@@ -789,6 +816,27 @@ mod tests {
         v.as_object_mut().unwrap().remove("annotations");
         let back: Document = serde_json::from_value(v).unwrap();
         assert!(back.columns.is_empty());
+    }
+
+    #[test]
+    fn material_upsert_validates_and_wall_finishes_apply() {
+        let (mut d, l) = doc();
+        let mut m = d.materials["brick-red"].clone();
+        m.id = "custom-1".into();
+        m.texture_scale = 0.0;
+        assert!(execute(&mut d, Command::UpsertMaterial { material: m.clone() }).is_err());
+        m.texture_scale = 0.5;
+        m.color = "red".into();
+        assert!(execute(&mut d, Command::UpsertMaterial { material: m.clone() }).is_err());
+        m.color = "#aa2200".into();
+        execute(&mut d, Command::UpsertMaterial { material: m }).unwrap();
+        execute(&mut d, Command::AddWalls { level: l, points: vec![v(0.0, 0.0), v(3.0, 0.0)], closed: false, kind: WallKind::Exterior, thickness: None }).unwrap();
+        let wid = *d.walls.keys().next().unwrap();
+        execute(&mut d, Command::UpdateWall { id: wid, patch: WallPatch { exterior_material: Some("custom-1".into()), ..Default::default() } }).unwrap();
+        assert_eq!(d.walls[&wid].exterior_material.as_deref(), Some("custom-1"));
+        assert!(execute(&mut d, Command::UpdateWall { id: wid, patch: WallPatch { exterior_material: Some("nope".into()), ..Default::default() } }).is_err());
+        execute(&mut d, Command::UpdateWall { id: wid, patch: WallPatch { exterior_material: Some(String::new()), ..Default::default() } }).unwrap();
+        assert!(d.walls[&wid].exterior_material.is_none());
     }
 
     #[test]

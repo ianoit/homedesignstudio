@@ -204,7 +204,7 @@ mod tests {
         let snap = e.snapshot();
         assert_eq!(snap.rooms.len(), 2);
         let scene = e.full_scene();
-        let walls = scene.upserts.iter().filter(|x| x.key.starts_with("wall:")).count();
+        let walls = scene.upserts.iter().filter(|x| x.key.starts_with("wall:") && !x.key.contains(":left") && !x.key.contains(":right")).count();
         let floors = scene.upserts.iter().filter(|x| x.key.starts_with("floor:")).count();
         assert_eq!(walls, 5);
         assert_eq!(floors, 2);
@@ -220,7 +220,9 @@ mod tests {
         let up = e.execute(Command::AddOpening { wall, kind: OpeningKind::Window, offset: 1.0, width: None, height: None, sill: None }).unwrap();
         let keys: Vec<&str> = up.scene.upserts.iter().map(|x| x.key.as_str()).collect();
         assert!(keys.contains(&format!("wall:{wall}").as_str()));
-        assert_eq!(keys.iter().filter(|k| k.starts_with("wall:")).count(), 1, "{keys:?}");
+        // Core + two faces of that one wall, nothing else.
+        assert_eq!(keys.iter().filter(|k| k.starts_with("wall:")).count(), 3, "{keys:?}");
+        assert!(keys.iter().filter(|k| k.starts_with("wall:")).all(|k| k.contains(&wall.to_string())));
         assert!(keys.iter().any(|k| k.ends_with(":glass")));
         assert!(up.scene.removed.is_empty());
     }
@@ -242,6 +244,23 @@ mod tests {
         let (min, max) = up.scene.upserts[0].mesh.bounds().unwrap();
         assert!((max.y - 3.0).abs() < 1e-5 && min.y.abs() < 1e-5);
         assert!((max.x - min.x - 0.3).abs() < 1e-5);
+    }
+
+    #[test]
+    fn exterior_faces_get_exterior_finish_automatically() {
+        let (mut e, _) = house();
+        let s = e.full_scene();
+        let doc = e.document();
+        // South exterior wall runs (0,0)->(8,0) or reversed; one face is inside.
+        let ext = doc.walls.values().find(|w| w.kind == WallKind::Exterior && w.start.y == 0.0 && w.end.y == 0.0).unwrap();
+        let faces: Vec<&str> = s.upserts.iter()
+            .filter(|x| x.key.starts_with(&format!("wall:{}:", ext.id)))
+            .map(|x| x.material.as_str()).collect();
+        assert_eq!(faces.len(), 2);
+        assert!(faces.contains(&"plaster-exterior") && faces.contains(&"paint-white"), "{faces:?}");
+        // Interior partition: both faces see rooms.
+        let int = doc.walls.values().find(|w| w.kind == WallKind::Interior).unwrap();
+        assert!(s.upserts.iter().filter(|x| x.key.starts_with(&format!("wall:{}:", int.id))).all(|x| x.material == "paint-white"));
     }
 
     #[test]

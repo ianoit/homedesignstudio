@@ -12,6 +12,7 @@ export type Selection =
   | { type: 'room'; key: string }
   | { type: 'column'; id: Id }
   | { type: 'annotation'; id: Id }
+  | { type: 'material'; id: string }
   | null;
 
 interface EditorState {
@@ -26,6 +27,7 @@ interface EditorState {
   cursor: Vec2 | null;
   /** Live measurement shown in the status bar while drawing. */
   measure: string | null;
+  sidebarTab: 'draw' | 'materials';
   showCeilings: boolean;
   /** Hide floors above the current one in 3D (cutaway). */
   cutAbove: boolean;
@@ -49,6 +51,7 @@ export const useEditor = create<EditorState>((set) => ({
   snapAngle: true,
   cursor: null,
   measure: null,
+  sidebarTab: 'draw',
   showCeilings: false,
   cutAbove: true,
   cameraRequest: { preset: 'perspective', n: 0 },

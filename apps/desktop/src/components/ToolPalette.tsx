@@ -1,5 +1,6 @@
 import { useEditor, type Tool } from '../stores/editor';
 import { Icon } from './Icon';
+import { MaterialLibrary } from '../features/materials/MaterialLibrary';
 
 const TOOLS: { tool: Tool; label: string; key: string; help: string }[] = [
   { tool: 'select', label: 'Select', key: 'V', help: 'Click to select. Drag a wall to move it, drag its end points to reshape.' },
@@ -17,11 +18,25 @@ const TOOLS: { tool: Tool; label: string; key: string; help: string }[] = [
 export const TOOL_KEYS: Record<string, Tool> = Object.fromEntries(TOOLS.map((t) => [t.key.toLowerCase(), t.tool]));
 
 export function ToolPalette() {
-  const { tool, setTool, wallKind, set } = useEditor();
+  const { tool, setTool, wallKind, set, sidebarTab } = useEditor();
   const current = TOOLS.find((t) => t.tool === tool);
+  const tabs = (
+    <div className="segmented m-2">
+      <button className={sidebarTab === 'draw' ? 'on' : ''} onClick={() => set({ sidebarTab: 'draw' })}>Draw</button>
+      <button className={sidebarTab === 'materials' ? 'on' : ''} onClick={() => set({ sidebarTab: 'materials' })}>Materials</button>
+    </div>
+  );
+  if (sidebarTab === 'materials') {
+    return (
+      <aside className="sidebar-left">
+        {tabs}
+        <MaterialLibrary />
+      </aside>
+    );
+  }
   return (
     <aside className="sidebar-left">
-      <div className="panel-title">Draw</div>
+      {tabs}
       <div className="tool-grid">
         {TOOLS.map((t) => (
           <button key={t.tool} className={`tool ${tool === t.tool ? 'tool-on' : ''}`} onClick={() => setTool(t.tool)} title={`${t.label} (${t.key})`} data-testid={`tool-${t.tool}`}>

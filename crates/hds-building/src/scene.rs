@@ -13,7 +13,8 @@ use std::hash::{Hash, Hasher};
 use hds_core::materials as mats;
 use hds_core::{Column, ColumnShape, Document, Level, LevelId, OpeningKind};
 use hds_geometry::mesh::Mesh;
-use hds_geometry::wall::{compute_footprints, extrude_wall, Footprint, OpeningCut, WallSeg};
+use hds_geometry::polygon;
+use hds_geometry::wall::{compute_footprints, extrude_wall_split, Footprint, OpeningCut, WallSeg};
 use hds_geometry::DVec2;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -65,11 +66,15 @@ pub struct ScenePatch {
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "t")]
 pub enum Spec {
-    Wall { seg: WallSeg, fp: Footprint, base: f64, height: f64, cuts: Vec<OpeningCut> },
+    /// One part of a wall: `Core` (top/bottom/caps/reveals), `Left` or `Right` face.
+    Wall { part: WallPart, seg: WallSeg, fp: Footprint, base: f64, height: f64, cuts: Vec<OpeningCut> },
     Slab { poly: Vec<DVec2>, bottom: f64, top: f64 },
     Ceiling { poly: Vec<DVec2>, h: f64 },
     OpeningPart { part: Part, center: DVec2, dir: DVec2, width: f64, depth: f64, bottom: f64, top: f64, flip: bool },
 }
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+pub enum WallPart { Core, Left, Right }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq)]
 pub enum Part { WindowFrame, WindowGlass, DoorFrame, DoorLeaf }
@@ -95,7 +100,11 @@ impl ElementSpec {
     pub fn build(&self) -> SceneElement {
         let mut mesh = Mesh::default();
         match &self.spec {
-            Spec::Wall { seg, fp, base, height, cuts } => extrude_wall(seg, fp, *base, *height, cuts, &mut mesh),
+            Spec::Wall { part, seg, fp, base, height, cuts } => {
+                let (mut l, mut r, mut core) = (Mesh::default(), Mesh::default(), Mesh::default());
+                extrude_wall_split(seg, fp, *base, *height, cuts, &mut l, &mut r, &mut core);
+                mesh = match part { WallPart::Core => core, WallPart::Left => l, WallPart::Right => r };
+            }
             Spec::Slab { poly, bottom, top } => mesh.add_prism(poly, *bottom, *top),
             Spec::Ceiling { poly, h } => mesh.add_horizontal_polygon(poly, *h, false),
             Spec::OpeningPart { part, center, dir, width, depth, bottom, top, flip: _ } => {
@@ -157,6 +166,21 @@ pub fn column_outline(c: &Column) -> Vec<DVec2> {
     }
 }
 
+/// Whether the left / right face of a wall looks into a detected room.
+/// Samples just beyond each face at several points along the wall.
+pub fn side_faces_room(seg: &WallSeg, rooms: &[Room]) -> [bool; 2] {
+    let n = seg.normal();
+    let probe = seg.thickness * 0.5 + 0.02;
+    let mut out = [false; 2];
+    for (i, sign) in [1.0, -1.0].into_iter().enumerate() {
+        out[i] = [0.25, 0.5, 0.75].iter().any(|t| {
+            let p = seg.start + (seg.end - seg.start) * *t + n * (probe * sign);
+            rooms.iter().any(|r| polygon::contains_point(&r.geometry.boundary, p))
+        });
+    }
+    out
+}
+
 /// Build all element specs for one level.
 pub fn level_specs(doc: &Document, level: &Level, rooms: &[Room]) -> Vec<ElementSpec> {
     let mut out = Vec::new();
@@ -167,16 +191,21 @@ pub fn level_specs(doc: &Document, level: &Level, rooms: &[Room]) -> Vec<Element
     for ((w, seg), fp) in walls.iter().zip(&segs).zip(&fps) {
         let height = w.effective_height(level);
         let ops: Vec<_> = doc.openings_on_wall(w.id).collect();
-        let cuts = ops.iter().map(|o| OpeningCut { center: o.offset, width: o.width, sill: o.sill, height: o.height }).collect();
-        out.push(ElementSpec {
-            key: format!("wall:{}", w.id),
-            kind: ElementKind::Wall,
-            entity: w.id.to_string(),
-            level: level.id,
-            material: w.material.clone(),
-            color: w.color.clone(),
-            spec: Spec::Wall { seg: *seg, fp: *fp, base, height, cuts },
-        });
+        let cuts: Vec<OpeningCut> = ops.iter().map(|o| OpeningCut { center: o.offset, width: o.width, sill: o.sill, height: o.height }).collect();
+        let exterior = w.exterior_material.clone().unwrap_or_else(|| doc.settings.default_exterior_material.clone());
+        let [left_inside, right_inside] = side_faces_room(seg, rooms);
+        for (part, suffix, inside) in [(WallPart::Core, "", true), (WallPart::Left, ":left", left_inside), (WallPart::Right, ":right", right_inside)] {
+            out.push(ElementSpec {
+                key: format!("wall:{}{suffix}", w.id),
+                kind: ElementKind::Wall,
+                entity: w.id.to_string(),
+                level: level.id,
+                material: if inside { w.material.clone() } else { exterior.clone() },
+                // The colour override is an interior paint colour.
+                color: if inside { w.color.clone() } else { None },
+                spec: Spec::Wall { part, seg: *seg, fp: *fp, base, height, cuts: cuts.clone() },
+            });
+        }
         let d = w.dir();
         for o in ops {
             let center = w.start + d * o.offset;

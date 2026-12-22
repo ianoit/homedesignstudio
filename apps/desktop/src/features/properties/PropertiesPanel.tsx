@@ -2,10 +2,11 @@ import { useMemo } from 'react';
 import { useEditor } from '../../stores/editor';
 import { useProject } from '../../stores/project';
 import { useCurrentLevel } from '../../stores/selectors';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { PATTERNS, PATTERN_LABELS, parsePattern, swatch } from '../../lib/textures';
 import { LengthField, NumberField, ReadOnly, Section, SelectField, TextField, Toggle } from '../../components/fields';
 import { formatArea, formatLength } from '../../lib/units';
-import { ROOM_KINDS, type Document, type LengthUnit, type Annotation, type AnnotationKind, type Column, type ColumnPatch, type Opening, type OpeningPatch, type Room, type Wall } from '../../types/model';
+import { ROOM_KINDS, type Document, type LengthUnit, type Annotation, type AnnotationKind, type Column, type ColumnPatch, type Material, type Opening, type OpeningPatch, type Room, type Wall } from '../../types/model';
 
 export function PropertiesPanel() {
   const snapshot = useProject((s) => s.snapshot);
@@ -20,6 +21,7 @@ export function PropertiesPanel() {
     const room = snapshot.rooms.find((r) => r.key === selection.key);
     if (room) body = <RoomProps room={room} doc={doc} unit={unit} />;
   } else if (selection?.type === 'column' && doc.columns[selection.id]) body = <ColumnProps c={doc.columns[selection.id]} doc={doc} unit={unit} />;
+  else if (selection?.type === 'material' && doc.materials[selection.id]) body = <MaterialProps m={doc.materials[selection.id]} doc={doc} unit={unit} />;
   else if (selection?.type === 'annotation' && doc.annotations[selection.id]) body = <AnnotationProps a={doc.annotations[selection.id]} unit={unit} />;
   return <div className="flex h-full flex-col overflow-y-auto" data-testid="properties">{body}</div>;
 }
@@ -31,6 +33,8 @@ function DeleteButton({ label, onClick }: { label: string; onClick: () => void }
     </div>
   );
 }
+
+const WALL_CATS = ['paint', 'concrete', 'brick', 'stone', 'wood', 'ceramic', 'marble', 'granite', 'metal'];
 
 function materialOptions(doc: Document, categories?: string[]) {
   return Object.values(doc.materials)
@@ -58,8 +62,12 @@ function WallProps({ wall, doc, unit }: { wall: Wall; doc: Document; unit: Lengt
         <Toggle label="Structural" value={wall.structural} onChange={(v) => run({ type: 'updateWall', id: wall.id, patch: { structural: v } })} />
       </Section>
       <Section title="Finish">
-        <SelectField label="Material" value={wall.material} options={materialOptions(doc, ['paint', 'concrete', 'brick', 'stone', 'wood', 'ceramic', 'marble', 'granite'])}
+        <SelectField label="Inside finish" value={wall.material} options={materialOptions(doc, WALL_CATS)}
           onChange={(v) => run({ type: 'updateWall', id: wall.id, patch: { material: v } })} />
+        <SelectField label="Outside finish" value={wall.exteriorMaterial ?? ''}
+          options={[{ value: '', label: `Project default (${doc.materials[doc.settings.defaultExteriorMaterial]?.name ?? '—'})` }, ...materialOptions(doc, WALL_CATS)]}
+          onChange={(v) => run({ type: 'updateWall', id: wall.id, patch: { exteriorMaterial: v } })} />
+        <p className="pb-1 text-[11px] text-[var(--muted)]">Faces next to a room use the inside finish; faces to the outdoors use the outside finish.</p>
         <label className="prop-row">
           <span className="prop-label">Colour</span>
           <div className="flex items-center gap-2">
@@ -173,6 +181,8 @@ function LevelAndProject({ doc, unit }: { doc: Document; unit: LengthUnit }) {
           onCommit={(v) => run({ type: 'updateSettings', patch: { exteriorWallThickness: v } })} />
         <LengthField label="Interior walls" value={s.interiorWallThickness} unit={unit} hint="Default thickness for new interior walls."
           onCommit={(v) => run({ type: 'updateSettings', patch: { interiorWallThickness: v } })} />
+        <SelectField label="Outside walls" value={s.defaultExteriorMaterial} options={materialOptions(doc, WALL_CATS)}
+          onChange={(v) => run({ type: 'updateSettings', patch: { defaultExteriorMaterial: v } })} />
         <LengthField label="Grid size" value={s.gridSize} unit={unit} onCommit={(v) => run({ type: 'updateSettings', patch: { gridSize: v } })} />
       </Section>
       <p className="px-4 pb-4 text-xs text-[var(--muted)]">Select a wall, door, window or room to edit it.</p>
@@ -253,6 +263,72 @@ function AnnotationProps({ a, unit }: { a: Annotation; unit: LengthUnit }) {
         </Section>
       )}
       <DeleteButton label="Delete" onClick={() => { void run({ type: 'deleteElements', annotations: [a.id] }); select(null); }} />
+    </>
+  );
+}
+
+/** Slider that commits once when the user releases it (one undo step). */
+function Slider({ label, value, onCommit }: { label: string; value: number; onCommit: (v: number) => void }) {
+  const [v, setV] = useState(value);
+  useEffect(() => setV(value), [value]);
+  const commit = () => Math.abs(v - value) > 1e-9 && onCommit(v);
+  return (
+    <label className="prop-row">
+      <span className="prop-label">{label}</span>
+      <div className="flex items-center gap-2">
+        <input type="range" className="slider" min={0} max={1} step={0.01} value={v}
+          onChange={(e) => setV(parseFloat(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
+        <span className="w-8 text-right text-xs tabular-nums">{v.toFixed(2)}</span>
+      </div>
+    </label>
+  );
+}
+
+function MaterialProps({ m, doc, unit }: { m: Material; doc: Document; unit: LengthUnit }) {
+  const run = useProject((s) => s.run);
+  const select = useEditor((s) => s.select);
+  const upsert = (p: Partial<Material>) => run({ type: 'upsertMaterial', material: { ...m, ...p } });
+  const pattern = parsePattern(m.texture);
+  const usage = useMemo(() => {
+    const walls = Object.values(doc.walls).filter((w) => w.material === m.id || (w.exteriorMaterial ?? doc.settings.defaultExteriorMaterial) === m.id).length;
+    const cols = Object.values(doc.columns).filter((c) => c.material === m.id).length;
+    const rooms = Object.values(doc.roomTags).filter((t) => t.floorMaterial === m.id).length;
+    return `${walls} walls, ${cols} columns, ${rooms} rooms`;
+  }, [doc, m.id]);
+  const duplicate = async () => {
+    const id = `custom-${Date.now().toString(36)}`;
+    if (await run({ type: 'upsertMaterial', material: { ...m, id, name: `${m.name} copy` } })) select({ type: 'material', id });
+  };
+  return (
+    <>
+      <div className="px-4 pt-4">
+        <img src={swatch(pattern, m.color)} alt="" className="h-24 w-full rounded-lg border border-[var(--border)] object-cover" />
+      </div>
+      <Section title="Material">
+        <TextField label="Name" value={m.name} onCommit={(v) => upsert({ name: v })} />
+        <label className="prop-row">
+          <span className="prop-label">Colour</span>
+          <input type="color" className="color" value={m.color} onChange={(e) => upsert({ color: e.target.value })} />
+        </label>
+        <Slider label="Roughness" value={m.roughness} onCommit={(v) => upsert({ roughness: v })} />
+        <Slider label="Metallic" value={m.metalness} onCommit={(v) => upsert({ metalness: v })} />
+        <Slider label="Opacity" value={m.opacity} onCommit={(v) => upsert({ opacity: v })} />
+      </Section>
+      <Section title="Texture">
+        <SelectField label="Pattern" value={pattern ?? ''}
+          options={[{ value: '', label: 'None (plain colour)' }, ...PATTERNS.map((p) => ({ value: p, label: PATTERN_LABELS[p] }))]}
+          onChange={(v) => upsert({ texture: v ? `procedural:${v}` : null })} />
+        {pattern && (
+          <>
+            <LengthField label="Tile size" value={m.textureScale} unit={unit} hint="Real-world size of one texture repeat." onCommit={(v) => upsert({ textureScale: v })} />
+            <NumberField label="Rotation" value={m.textureRotation} suffix="°" onCommit={(v) => upsert({ textureRotation: v })} />
+          </>
+        )}
+      </Section>
+      <Section title="Usage">
+        <ReadOnly label="Used by" value={usage} />
+      </Section>
+      <div className="px-4 pb-4"><button className="btn w-full" onClick={duplicate}>Duplicate as new material</button></div>
     </>
   );
 }

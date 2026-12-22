@@ -120,6 +120,21 @@ impl OpeningCut {
 
 /// Extrude a wall into `mesh` from `base` to `base + height`, cutting openings.
 pub fn extrude_wall(w: &WallSeg, fp: &Footprint, base: f64, height: f64, openings: &[OpeningCut], mesh: &mut Mesh) {
+    let mut left = Mesh::default();
+    let mut right = Mesh::default();
+    extrude_wall_split(w, fp, base, height, openings, &mut left, &mut right, mesh);
+    mesh.append(&left);
+    mesh.append(&right);
+}
+
+/// Like [`extrude_wall`] but writes the left face, right face and everything
+/// else (top, bottom, caps, reveals) into separate meshes so each side of a
+/// wall can carry its own finish.
+#[allow(clippy::too_many_arguments)]
+pub fn extrude_wall_split(
+    w: &WallSeg, fp: &Footprint, base: f64, height: f64, openings: &[OpeningCut],
+    left_mesh: &mut Mesh, right_mesh: &mut Mesh, mesh: &mut Mesh,
+) {
     let len = w.length();
     if len < 1e-6 || height <= 0.0 {
         return;
@@ -151,6 +166,7 @@ pub fn extrude_wall(w: &WallSeg, fp: &Footprint, base: f64, height: f64, opening
         breaks.sort_by(|x, y| x.partial_cmp(y).unwrap());
         breaks.dedup_by(|x, y| (*x - *y).abs() < 1e-9);
         let normal = DVec3::new(n.x, 0.0, n.y) * side_sign;
+        let side_mesh: &mut Mesh = if side_sign > 0.0 { &mut *left_mesh } else { &mut *right_mesh };
         let at = |u: f64| w.start + d * u + half * side_sign;
         for win in breaks.windows(2) {
             let (u0, u1) = (win[0], win[1]);
@@ -168,7 +184,7 @@ pub fn extrude_wall(w: &WallSeg, fp: &Footprint, base: f64, height: f64, opening
             if v < height { spans.push((v, height)); }
             for (v0, v1) in spans {
                 let (p0, p1) = (at(u0), at(u1));
-                mesh.add_quad(
+                side_mesh.add_quad(
                     [up(p0, v0), up(p1, v0), up(p1, v1), up(p0, v1)],
                     normal,
                     [DVec2::new(u0, v0), DVec2::new(u1, v0), DVec2::new(u1, v1), DVec2::new(u0, v1)],

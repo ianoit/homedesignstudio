@@ -57,6 +57,12 @@ pub struct Settings {
     pub grid_size: f64,
     pub default_wall_material: String,
     pub default_floor_material: String,
+    #[serde(default = "default_exterior_material")]
+    pub default_exterior_material: String,
+}
+
+fn default_exterior_material() -> String {
+    materials::DEFAULT_EXTERIOR_MATERIAL.into()
 }
 
 impl Default for Settings {
@@ -70,6 +76,7 @@ impl Default for Settings {
             grid_size: 0.1,
             default_wall_material: materials::DEFAULT_WALL_MATERIAL.into(),
             default_floor_material: materials::DEFAULT_FLOOR_MATERIAL.into(),
+            default_exterior_material: default_exterior_material(),
         }
     }
 }
@@ -107,7 +114,12 @@ pub struct Wall {
     pub height: Option<f64>,
     pub kind: WallKind,
     pub structural: bool,
+    /// Finish on faces that look into a room (and on wall tops/reveals).
     pub material: String,
+    /// Finish on faces that look outside (no room on that side).
+    /// `None` uses `Settings::default_exterior_material`.
+    #[serde(default)]
+    pub exterior_material: Option<String>,
     /// Optional colour override (`#rrggbb`) on top of the material.
     pub color: Option<String>,
 }
@@ -297,10 +309,14 @@ pub struct Material {
     pub roughness: f64,
     pub metalness: f64,
     pub opacity: f64,
-    /// Path of a texture inside the project package, if any.
+    /// Texture reference: `procedural:<pattern>` for built-in generated
+    /// textures, or a path inside the project package (Phase 7).
     pub texture: Option<String>,
-    /// Texture repeat size in metres.
+    /// Size in metres of one texture tile.
     pub texture_scale: f64,
+    /// Texture rotation in degrees.
+    #[serde(default)]
+    pub texture_rotation: f64,
 }
 
 pub fn now_unix() -> u64 {

@@ -21,6 +21,15 @@ impl Mesh {
     pub fn triangle_count(&self) -> usize {
         self.indices.len() / 3
     }
+    /// Append another mesh's triangles.
+    pub fn append(&mut self, other: &Mesh) {
+        let base = self.vertex_count() as u32;
+        self.positions.extend_from_slice(&other.positions);
+        self.normals.extend_from_slice(&other.normals);
+        self.uvs.extend_from_slice(&other.uvs);
+        self.indices.extend(other.indices.iter().map(|i| i + base));
+    }
+
     pub fn is_empty(&self) -> bool {
         self.indices.is_empty()
     }

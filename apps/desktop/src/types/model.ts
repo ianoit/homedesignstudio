@@ -24,13 +24,14 @@ export interface Settings {
   gridSize: number;
   defaultWallMaterial: string;
   defaultFloorMaterial: string;
+  defaultExteriorMaterial: string;
 }
 
 export interface Level { id: Id; name: string; elevation: number; height: number; slabThickness: number; visible: boolean }
 
 export interface Wall {
   id: Id; level: Id; start: Vec2; end: Vec2; thickness: number; height: number | null;
-  kind: WallKind; structural: boolean; material: string; color: string | null;
+  kind: WallKind; structural: boolean; material: string; exteriorMaterial: string | null; color: string | null;
 }
 
 export interface Opening {
@@ -51,7 +52,7 @@ export type Annotation = { id: Id; level: Id } & AnnotationKind;
 
 export interface Material {
   id: string; name: string; category: string; color: string; roughness: number; metalness: number;
-  opacity: number; texture: string | null; textureScale: number;
+  opacity: number; texture: string | null; textureScale: number; textureRotation: number;
 }
 
 export interface Document {
@@ -94,7 +95,7 @@ export interface Bootstrap { update: Update; recovery: RecoveryInfo | null; rece
 
 export interface WallPatch {
   start?: Vec2; end?: Vec2; thickness?: number; height?: number; followLevelHeight?: boolean;
-  kind?: WallKind; structural?: boolean; material?: string; color?: string;
+  kind?: WallKind; structural?: boolean; material?: string; exteriorMaterial?: string; color?: string;
 }
 export interface ColumnPatch {
   position?: Vec2; size?: Vec2; rotation?: number; shape?: ColumnShape; height?: number;
@@ -104,7 +105,7 @@ export interface OpeningPatch { kind?: OpeningKind; offset?: number; width?: num
 export interface LevelPatch { name?: string; elevation?: number; height?: number; slabThickness?: number; visible?: boolean }
 export interface SettingsPatch {
   displayUnit?: LengthUnit; defaultLevelHeight?: number; exteriorWallThickness?: number;
-  interiorWallThickness?: number; slabThickness?: number; gridSize?: number;
+  interiorWallThickness?: number; slabThickness?: number; gridSize?: number; defaultExteriorMaterial?: string;
 }
 
 export type Command =

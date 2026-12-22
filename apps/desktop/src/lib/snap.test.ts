@@ -4,7 +4,7 @@ import { parseLength, formatLength } from './units';
 import type { Wall } from '../types/model';
 
 const wall = (id: string, a: [number, number], b: [number, number]): Wall => ({
-  id, level: 'L', start: a, end: b, thickness: 0.15, height: null, kind: 'exterior', structural: true, material: 'paint-white', color: null,
+  id, level: 'L', start: a, end: b, thickness: 0.15, height: null, kind: 'exterior', structural: true, material: 'paint-white', exteriorMaterial: null, color: null,
 });
 const opts = { grid: true, endpoints: true, angle: true, gridSize: 0.1, pxPerM: 100 };
 
