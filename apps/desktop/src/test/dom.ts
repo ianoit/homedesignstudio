@@ -26,6 +26,11 @@ export function installDom() {
   Element.prototype.setPointerCapture = () => {};
   Element.prototype.releasePointerCapture = () => {};
   globalThis.ResizeObserver = FixedResizeObserver as unknown as typeof ResizeObserver;
+  // jsdom has no DragEvent: React's drag handlers still need clientX/Y.
+  if (typeof globalThis.DragEvent === 'undefined') {
+    class DragEventPolyfill extends MouseEvent {}
+    globalThis.DragEvent = DragEventPolyfill as unknown as typeof DragEvent;
+  }
   if (typeof globalThis.PointerEvent === 'undefined') {
     class PointerEventPolyfill extends MouseEvent {
       pointerId: number;

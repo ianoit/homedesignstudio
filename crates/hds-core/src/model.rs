@@ -1,7 +1,7 @@
 //! The parametric building document. Units are metres everywhere.
 use std::collections::BTreeMap;
 
-use glam::DVec2;
+use glam::{DVec2, DVec3};
 use serde::{Deserialize, Serialize};
 
 use crate::ids::*;
@@ -32,6 +32,12 @@ pub struct Document {
     #[ts(type = "Record<RoofId, Roof>")] pub roofs: BTreeMap<RoofId, Roof>,
     #[serde(default)]
     #[ts(type = "Record<BalconyId, Balcony>")] pub balconies: BTreeMap<BalconyId, Balcony>,
+    #[serde(default)]
+    #[ts(type = "Record<FurnitureId, Furniture>")] pub furniture: BTreeMap<FurnitureId, Furniture>,
+    #[serde(default)]
+    #[ts(type = "Record<FenceId, Fence>")] pub fences: BTreeMap<FenceId, Fence>,
+    #[serde(default)]
+    #[ts(type = "Record<StructureId, Structure>")] pub structures: BTreeMap<StructureId, Structure>,
     #[ts(type = "Record<string, Material>")] pub materials: BTreeMap<String, Material>,
 }
 
@@ -384,6 +390,86 @@ pub struct Balcony {
     pub railing_height: f64,
 }
 
+pub use hds_geometry::exterior::{FenceStyle, StructureKind};
+pub use hds_geometry::furniture::{FurnitureCategory, FurnitureKind, Mount};
+
+/// Light of a lamp.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct FurnitureLight {
+    pub on: bool,
+    /// `#rrggbb`.
+    pub color: String,
+    /// Luminous intensity in candela.
+    pub intensity: f64,
+    /// Distance in metres where the light fades out.
+    pub range: f64,
+}
+
+/// A piece of furniture, fixture, lamp or outdoor item from the catalog.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct Furniture {
+    pub id: FurnitureId,
+    pub level: LevelId,
+    pub kind: FurnitureKind,
+    pub name: String,
+    /// Centre of the footprint.
+    #[ts(as = "[f64; 2]")] pub position: DVec2,
+    /// Degrees, clockwise on screen. 0 = front facing +y (down the screen).
+    pub rotation: f64,
+    /// Width, depth, height.
+    #[ts(as = "[f64; 3]")] pub size: DVec3,
+    /// Floor and wall items: bottom above the floor. Ceiling items: gap
+    /// between the item's top and the ceiling.
+    pub elevation: f64,
+    pub material: String,
+    pub accent_material: String,
+    /// Colour override (`#rrggbb`) of the main material.
+    pub color: Option<String>,
+    pub light: Option<FurnitureLight>,
+}
+
+/// A fence or garden wall along a polyline.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct Fence {
+    pub id: FenceId,
+    pub level: LevelId,
+    #[ts(as = "Vec<[f64; 2]>")] pub points: Vec<DVec2>,
+    pub height: f64,
+    pub style: FenceStyle,
+    /// Largest distance between posts.
+    pub post_spacing: f64,
+    pub material: String,
+}
+
+/// A canopy or pergola.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct Structure {
+    pub id: StructureId,
+    pub level: LevelId,
+    pub kind: StructureKind,
+    #[ts(as = "[f64; 2]")] pub center: DVec2,
+    /// Width (along the wall) and depth (away from it, towards local +y).
+    #[ts(as = "[f64; 2]")] pub size: DVec2,
+    pub rotation: f64,
+    /// Canopy: underside at the wall. Pergola: top of the rafters.
+    pub height: f64,
+    pub thickness: f64,
+    /// Canopy slope in degrees.
+    pub pitch: f64,
+    /// Canopy: posts under the front edge.
+    pub posts: bool,
+    /// Pergola rafter spacing.
+    pub spacing: f64,
+    /// Posts, beams and brackets.
+    pub material: String,
+    /// Canopy covering.
+    pub cover_material: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub enum FacadeStyle {
@@ -490,6 +576,9 @@ impl Document {
             stairs: BTreeMap::new(),
             roofs: BTreeMap::new(),
             balconies: BTreeMap::new(),
+            furniture: BTreeMap::new(),
+            fences: BTreeMap::new(),
+            structures: BTreeMap::new(),
             materials: materials::builtin_materials().into_iter().map(|m| (m.id.clone(), m)).collect(),
         }
     }

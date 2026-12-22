@@ -11,8 +11,12 @@ export class MaterialPool {
   /** Keys requested since the last eviction. */
   private used = new Set<string>();
 
-  get(m: Material | undefined, color: string | null, highlight: boolean): THREE.MeshStandardMaterial {
-    const key = `${m?.id ?? 'none'}|${m?.color}|${m?.roughness}|${m?.metalness}|${m?.opacity}|${m?.texture}|${m?.textureScale}|${m?.textureRotation}|${color ?? ''}|${highlight}`;
+  /**
+   * `glow`: a lamp's light-emitting part. `color` is then the light colour
+   * (null when the lamp is off) and the surface keeps the material colour.
+   */
+  get(m: Material | undefined, color: string | null, highlight: boolean, glow = false): THREE.MeshStandardMaterial {
+    const key = `${m?.id ?? 'none'}|${m?.color}|${m?.roughness}|${m?.metalness}|${m?.opacity}|${m?.texture}|${m?.textureScale}|${m?.textureRotation}|${color ?? ''}|${highlight}|${glow}`;
     this.used.add(key);
     let mat = this.cache.get(key);
     if (!mat) {
@@ -28,8 +32,15 @@ export class MaterialPool {
         emissive: highlight ? new THREE.Color('#2f8f76') : new THREE.Color('#000000'),
         emissiveIntensity: highlight ? 0.35 : 0,
       });
+      if (glow) {
+        mat.color.set(m?.color ?? '#f4efe4');
+        if (color) {
+          mat.emissive.set(color);
+          mat.emissiveIntensity = highlight ? 1.2 : 1.6;
+        }
+      }
       const pattern = parsePattern(m?.texture ?? null);
-      if (pattern && m) {
+      if (pattern && m && !glow) {
         // Texture carries the colour; the material colour becomes white.
         const map = proceduralTexture(pattern, color ?? m.color).clone();
         map.needsUpdate = true;

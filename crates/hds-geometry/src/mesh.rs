@@ -390,6 +390,16 @@ impl Mesh {
         self.add_prism(&poly, bottom, top);
     }
 
+    /// Enclosed volume (divergence theorem). Positive iff the mesh is made
+    /// of closed, outward-wound solids.
+    pub fn volume(&self) -> f64 {
+        let p = |i: u32| {
+            let i = i as usize * 3;
+            DVec3::new(self.positions[i] as f64, self.positions[i + 1] as f64, self.positions[i + 2] as f64)
+        };
+        self.indices.chunks(3).map(|t| p(t[0]).dot(p(t[1]).cross(p(t[2]))) / 6.0).sum()
+    }
+
     /// Axis-aligned bounds `(min, max)` of the vertex positions.
     pub fn bounds(&self) -> Option<(DVec3, DVec3)> {
         if self.positions.is_empty() {

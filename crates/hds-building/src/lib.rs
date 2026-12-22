@@ -7,6 +7,7 @@
 //!   [`scene::ScenePatch`]es after every command.
 
 pub mod engine;
+pub mod furnishing;
 pub mod rooms;
 pub mod scene;
 pub mod stairs;
@@ -15,3 +16,4 @@ pub use engine::{Engine, Snapshot, Update};
 pub use rooms::Room;
 pub use scene::{ElementKind, RoofInfo, SceneElement, ScenePatch};
 pub use stairs::StairInfo;
+pub use furnishing::{LightInfo, PlanItem, PlanItemKind};

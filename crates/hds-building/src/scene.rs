@@ -44,6 +44,12 @@ pub enum ElementKind {
     Railing,
     Roof,
     Balcony,
+    Furniture,
+    /// Glowing part of a lamp (emissive when `color` is set).
+    LampGlow,
+    Fence,
+    /// Canopy or pergola.
+    Structure,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
@@ -86,6 +92,13 @@ pub enum Spec {
     Roof { params: RoofParams, outline: Option<Vec<DVec2>>, angle: f64, offset: DVec3 },
     /// Outputs: [slab, railing]. Rails are absolute 3D segments.
     Balcony { poly: Vec<DVec2>, bottom: f64, top: f64, rails: Vec<(DVec3, DVec3)> },
+    /// Outputs: one mesh per furniture material slot, built locally then
+    /// rotated by `angle` and moved to `offset` (bottom centre).
+    Furniture { kind: hds_geometry::furniture::FurnitureKind, size: DVec3, angle: f64, offset: DVec3 },
+    /// Output: [fence]. Plan coordinates, from `base` up.
+    Fence { points: Vec<DVec2>, height: f64, style: hds_geometry::exterior::FenceStyle, spacing: f64, base: f64 },
+    /// Outputs: [frame, cover].
+    Structure { params: hds_geometry::exterior::StructureParams, angle: f64, offset: DVec3 },
     /// Output: [part].
     OpeningPart { part: Part, center: DVec2, dir: DVec2, width: f64, depth: f64, bottom: f64, top: f64 },
 }
@@ -163,6 +176,25 @@ impl ElementSpec {
                     r.add_bar(*a, *b, RAIL_SIZE);
                 }
                 vec![m, r]
+            }
+            Spec::Furniture { kind, size, angle, offset } => {
+                let mut kit = hds_geometry::furniture::build(*kind, *size);
+                for m in &mut kit.meshes {
+                    m.rotate_translate(*angle, *offset);
+                }
+                kit.meshes
+            }
+            Spec::Fence { points, height, style, spacing, base } => {
+                let mut kit = hds_geometry::exterior::build_fence(points, *height, *style, *spacing);
+                kit.meshes[0].rotate_translate(0.0, DVec3::new(0.0, *base, 0.0));
+                kit.meshes
+            }
+            Spec::Structure { params, angle, offset } => {
+                let mut kit = hds_geometry::exterior::build_structure(params);
+                for m in &mut kit.meshes {
+                    m.rotate_translate(*angle, *offset);
+                }
+                kit.meshes
             }
             Spec::OpeningPart { part, center, dir, width, depth, bottom, top } => {
                 let mut m = Mesh::default();
@@ -465,6 +497,15 @@ pub fn level_specs(doc: &Document, level: &Level, rooms: &[Room]) -> Vec<Element
             outputs: vec![out(key.clone(), ElementKind::Balcony, b.material.clone(), None), out(format!("{key}:railing"), ElementKind::Railing, "metal-black", None)],
             spec: Spec::Balcony { poly, bottom: base - b.thickness, top: base, rails },
         });
+    }
+    for f in doc.furniture.values().filter(|f| f.level == level.id) {
+        specs.push(crate::furnishing::furniture_spec(doc, level, f));
+    }
+    for f in doc.fences.values().filter(|f| f.level == level.id) {
+        specs.push(crate::furnishing::fence_spec(doc, level, f));
+    }
+    for s in doc.structures.values().filter(|s| s.level == level.id) {
+        specs.push(crate::furnishing::structure_spec(doc, level, s));
     }
     let infos = crate::stairs::all_stairs(doc);
     for info in infos.iter().filter(|i| i.level == level.id) {

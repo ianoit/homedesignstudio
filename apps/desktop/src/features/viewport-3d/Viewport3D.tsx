@@ -11,8 +11,13 @@ import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { useProject, type SceneEntry } from '../../stores/project';
 import { useEditor, type CameraPreset } from '../../stores/editor';
 import { useCurrentLevel } from '../../stores/selectors';
-import type { Room } from '../../types/model';
+import type { Room, Vec2 } from '../../types/model';
 import { MaterialPool, buildGeometry } from '../../lib/materials3d';
+import { FURNITURE_MIME, placementPose } from '../../lib/furniture';
+import { placeFurniture } from '../project/selection';
+
+/** Point lights are costly per pixel: render the nearest few only. */
+const MAX_LAMPS = 24;
 
 // One material pool for this view (see lib/materials3d.ts).
 const pool = new MaterialPool();
@@ -30,7 +35,7 @@ const ElementMesh = memo(function ElementMesh({ entry, material, onPick }: {
     <mesh
       geometry={geometry}
       material={material}
-      castShadow={kind !== 'glass' && kind !== 'ceiling'}
+      castShadow={kind !== 'glass' && kind !== 'ceiling' && kind !== 'lampGlow'}
       receiveShadow={kind !== 'glass'}
       onClick={(e) => onPick(e, entry)}
     />
@@ -65,7 +70,25 @@ function CameraRig({ center, radius }: { center: THREE.Vector3; radius: number }
   return null;
 }
 
-function Sun({ center, radius }: { center: THREE.Vector3; radius: number }) {
+/** Turns screen points into plan points on a horizontal plane (for drops). */
+function DropProjector({ target, height }: { target: React.MutableRefObject<((x: number, y: number) => Vec2 | null) | null>; height: number }) {
+  const { camera, gl } = useThree();
+  useEffect(() => {
+    const ray = new THREE.Raycaster();
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -height);
+    target.current = (x, y) => {
+      const r = gl.domElement.getBoundingClientRect();
+      if (!r.width || !r.height) return null;
+      ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera);
+      const hit = ray.ray.intersectPlane(plane, new THREE.Vector3());
+      return hit ? [hit.x, hit.z] : null;
+    };
+    return () => { target.current = null; };
+  }, [camera, gl, height, target]);
+  return null;
+}
+
+function Sun({ center, radius, night }: { center: THREE.Vector3; radius: number; night: boolean }) {
   const light = useRef<THREE.DirectionalLight>(null);
   const r = Math.max(radius, 8) * 1.5;
   useEffect(() => {
@@ -81,8 +104,9 @@ function Sun({ center, radius }: { center: THREE.Vector3; radius: number }) {
     <directionalLight
       ref={light}
       position={[center.x + r * 0.8, r * 1.6, center.z + r * 1.1]}
-      intensity={2.2}
-      castShadow
+      intensity={night ? 0.06 : 2.2}
+      color={night ? '#9fb3d9' : '#ffffff'}
+      castShadow={!night}
       shadow-mapSize={[2048, 2048]}
       shadow-bias={-0.0004}
       shadow-normalBias={0.02}
@@ -95,8 +119,10 @@ export function Viewport3D() {
   const sceneVersion = useProject((s) => s.sceneVersion);
   const doc = useProject((s) => s.snapshot?.document);
   const rooms = useProject((s) => s.snapshot?.rooms);
-  const { selection, select, showCeilings, cutAbove } = useEditor();
+  const { selection, select, showCeilings, cutAbove, night } = useEditor();
   const level = useCurrentLevel();
+  const lightInfos = useProject((s) => s.snapshot?.lights);
+  const project = useRef<((x: number, y: number) => Vec2 | null) | null>(null);
 
   const entries = useMemo(() => Array.from(scene.values()), [scene, sceneVersion]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -131,6 +157,30 @@ export function Viewport3D() {
     pool.evictUnused();
   });
 
+  const lamps = useMemo(() => {
+    const all = (lightInfos ?? []).filter((l) => visibleLevels.has(l.level));
+    if (all.length <= MAX_LAMPS) return all;
+    // Keep the lamps nearest the middle of the model (a stable choice).
+    const d = (l: (typeof all)[number]) => Math.hypot(l.position[0] - center.x, l.position[2] - center.z);
+    return [...all].sort((a, b) => d(a) - d(b)).slice(0, MAX_LAMPS);
+  }, [lightInfos, visibleLevels, center]);
+
+  const onDragOver = (e: React.DragEvent) => {
+    if (!e.dataTransfer.types.includes(FURNITURE_MIME)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+  const onDrop = (e: React.DragEvent) => {
+    const kind = e.dataTransfer.getData(FURNITURE_MIME);
+    if (!kind || !level || !doc) return;
+    e.preventDefault();
+    useEditor.getState().set({ dragFurniture: null });
+    const p = project.current?.(e.clientX, e.clientY);
+    if (!p) return;
+    const walls = Object.values(doc.walls).filter((w) => w.level === level.id);
+    void placeFurniture(level.id, placementPose(kind as Parameters<typeof placementPose>[0], p, walls, { free: e.altKey, gridSize: doc.settings.gridSize }));
+  };
+
   const roomByKey = useMemo(() => new Map<string, Room>((rooms ?? []).map((r) => [r.key, r])), [rooms]);
 
   const isSelected = (entry: SceneEntry) => {
@@ -144,7 +194,10 @@ export function Viewport3D() {
     e.stopPropagation();
     if (e.delta > 4) return; // it was an orbit drag, not a click
     const el = entry.element;
-    if (el.kind === 'wall') select({ type: 'wall', id: el.entity });
+    if (el.kind === 'furniture' || el.kind === 'lampGlow') select({ type: 'furniture', id: el.entity });
+    else if (el.kind === 'fence') select({ type: 'fence', id: el.entity });
+    else if (el.kind === 'structure') select({ type: 'structure', id: el.entity });
+    else if (el.kind === 'wall') select({ type: 'wall', id: el.entity });
     else if (el.kind === 'roof') select({ type: 'roof', id: el.entity });
     else if (el.kind === 'balcony' || (el.kind === 'railing' && useProject.getState().snapshot?.document.balconies[el.entity])) select({ type: 'balcony', id: el.entity });
     else if (el.kind === 'stair' || el.kind === 'railing') select({ type: 'stair', id: el.entity });
@@ -154,7 +207,7 @@ export function Viewport3D() {
   };
 
   return (
-    <div className="relative h-full w-full" data-testid="viewport-3d">
+    <div className="relative h-full w-full" data-testid="viewport-3d" onDragOver={onDragOver} onDrop={onDrop}>
       <Canvas
         shadows
         dpr={[1, 2]}
@@ -162,9 +215,13 @@ export function Viewport3D() {
         gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping }}
         onPointerMissed={(e) => e.button === 0 && select(null)}
       >
-        <color attach="background" args={['#dfe7ec']} />
-        <hemisphereLight args={['#eef4ff', '#8a7f70', 0.9]} />
-        <Sun center={center} radius={radius} />
+        <color attach="background" args={[night ? '#141b26' : '#dfe7ec']} />
+        <hemisphereLight args={night ? ['#33415c', '#1a1712', 0.12] : ['#eef4ff', '#8a7f70', 0.9]} />
+        <Sun center={center} radius={radius} night={night} />
+        <DropProjector target={project} height={level?.elevation ?? 0} />
+        {lamps.map((l) => (
+          <pointLight key={l.id} position={l.position} color={l.color} intensity={l.intensity * (night ? 1 : 0.35)} distance={l.range} decay={2} />
+        ))}
         <OrbitControls makeDefault enableDamping dampingFactor={0.12} maxPolarAngle={Math.PI * 0.495} />
         <CameraRig center={center} radius={radius} />
         <mesh rotation-x={-Math.PI / 2} position={[center.x, -0.13, center.z]} receiveShadow>
@@ -176,7 +233,7 @@ export function Viewport3D() {
           const el = entry.element;
           if (!visibleLevels.has(el.level)) return null;
           if (el.kind === 'ceiling' && !showCeilings) return null;
-          const mat = pool.get(doc?.materials[el.material], el.color, isSelected(entry));
+          const mat = pool.get(doc?.materials[el.material], el.color, isSelected(entry), el.kind === 'lampGlow');
           return <ElementMesh key={el.key} entry={entry} material={mat} onPick={onPick} />;
         })}
         <GizmoHelper alignment="bottom-right" margin={[64, 64]}>
@@ -189,7 +246,7 @@ export function Viewport3D() {
 }
 
 function ViewButtons() {
-  const { requestCamera, showCeilings, cutAbove, set } = useEditor();
+  const { requestCamera, showCeilings, cutAbove, night, set } = useEditor();
   const views: { p: CameraPreset; label: string }[] = [
     { p: 'perspective', label: '3D' },
     { p: 'top', label: 'Top' },
@@ -210,6 +267,9 @@ function ViewButtons() {
       </button>
       <button className={`chip ${cutAbove ? 'chip-on' : ''}`} onClick={() => set({ cutAbove: !cutAbove })} title="Hide floors above the current floor">
         Cut above
+      </button>
+      <button className={`chip ${night ? 'chip-on' : ''}`} onClick={() => set({ night: !night })} title="Night: sun down, lamps on" data-testid="night-toggle">
+        Night
       </button>
     </div>
   );

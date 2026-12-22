@@ -17,6 +17,10 @@ pub struct Snapshot {
     pub rooms: Vec<Room>,
     pub stairs: Vec<crate::stairs::StairInfo>,
     pub roofs: Vec<crate::scene::RoofInfo>,
+    /// Plan symbols of furniture, fences, canopies and pergolas.
+    pub items: Vec<crate::furnishing::PlanItem>,
+    /// Lamps that are switched on.
+    pub lights: Vec<crate::furnishing::LightInfo>,
     pub can_undo: bool,
     pub can_redo: bool,
     pub undo_label: Option<String>,
@@ -83,6 +87,8 @@ impl Engine {
             rooms: self.rooms().cloned().collect(),
             stairs: crate::stairs::all_stairs(&self.doc),
             roofs: self.doc.roofs.values().map(|r| crate::scene::roof_info(&self.doc, r)).collect(),
+            items: crate::furnishing::plan_items(&self.doc),
+            lights: crate::furnishing::lights(&self.doc),
             can_undo: self.history.can_undo(),
             can_redo: self.history.can_redo(),
             undo_label: self.history.undo_label().map(Into::into),

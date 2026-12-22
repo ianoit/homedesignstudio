@@ -20,11 +20,17 @@ export type RoofId = string;
 
 export type BalconyId = string;
 
+export type FurnitureId = string;
+
+export type FenceId = string;
+
+export type StructureId = string;
+
 export type Document = { formatVersion: number, meta: ProjectMeta, settings: Settings, 
 /**
  * Ordered bottom to top.
  */
-levels: Array<Level>, walls: Record<WallId, Wall>, openings: Record<OpeningId, Opening>, roomTags: Record<RoomTagId, RoomTag>, columns: Record<ColumnId, Column>, annotations: Record<AnnotationId, Annotation>, stairs: Record<StairId, Stair>, roofs: Record<RoofId, Roof>, balconies: Record<BalconyId, Balcony>, materials: Record<string, Material>, };
+levels: Array<Level>, walls: Record<WallId, Wall>, openings: Record<OpeningId, Opening>, roomTags: Record<RoomTagId, RoomTag>, columns: Record<ColumnId, Column>, annotations: Record<AnnotationId, Annotation>, stairs: Record<StairId, Stair>, roofs: Record<RoofId, Roof>, balconies: Record<BalconyId, Balcony>, furniture: Record<FurnitureId, Furniture>, fences: Record<FenceId, Fence>, structures: Record<StructureId, Structure>, materials: Record<string, Material>, };
 
 export type ProjectMeta = { name: string, description: string, createdUnix: number, modifiedUnix: number, };
 
@@ -190,7 +196,118 @@ textureScale: number,
  */
 textureRotation: number, };
 
-export type Command = { "type": "addWalls", level: LevelId, points: Array<[number, number]>, closed: boolean, kind: WallKind, thickness: number | null, } | { "type": "updateWall", id: WallId, patch: WallPatch, } | { "type": "setWallLength", id: WallId, length: number, anchor: WallAnchor, } | { "type": "moveNode", level: LevelId, from: [number, number], to: [number, number], } | { "type": "moveWalls", ids: Array<WallId>, delta: [number, number], } | { "type": "deleteElements", walls?: Array<WallId>, openings?: Array<OpeningId>, roomTags?: Array<RoomTagId>, columns?: Array<ColumnId>, annotations?: Array<AnnotationId>, stairs?: Array<StairId>, roofs?: Array<RoofId>, balconies?: Array<BalconyId>, } | { "type": "addRoof", level: LevelId, center: [number, number], size: [number, number], rotation: number, shape: RoofShape, } | { "type": "autoRoof", level: LevelId, shape: RoofShape, } | { "type": "updateRoof", id: RoofId, patch: RoofPatch, } | { "type": "addBalcony", level: LevelId, kind: BalconyKind, center: [number, number], size: [number, number], rotation: number, } | { "type": "updateBalcony", id: BalconyId, patch: BalconyPatch, } | { "type": "applyFacadeStyle", style: FacadeStyle, roofs: boolean, } | { "type": "addStair", level: LevelId, position: [number, number], direction: number, run: number, width: number | null, } | { "type": "updateStair", id: StairId, patch: StairPatch, } | { "type": "transferToLevel", elements: ElementSet, target: LevelId, copy: boolean, } | { "type": "addColumn", level: LevelId, position: [number, number], size: [number, number] | null, shape: ColumnShape, } | { "type": "updateColumn", id: ColumnId, patch: ColumnPatch, } | { "type": "addAnnotation", level: LevelId, kind: AnnotationKind, } | { "type": "updateAnnotation", id: AnnotationId, kind: AnnotationKind, } | { "type": "addOpening", wall: WallId, kind: OpeningKind, offset: number, width: number | null, height: number | null, sill: number | null, } | { "type": "updateOpening", id: OpeningId, patch: OpeningPatch, } | { "type": "addLevel", name: string | null, copyFrom: LevelId | null, } | { "type": "updateLevel", id: LevelId, patch: LevelPatch, } | { "type": "deleteLevel", id: LevelId, } | { "type": "setRoomTag", id: RoomTagId | null, level: LevelId, anchor: [number, number], name: string, kind: RoomKind, floorMaterial: string | null, } | { "type": "updateMeta", name: string | null, description: string | null, } | { "type": "updateSettings", patch: SettingsPatch, } | { "type": "upsertMaterial", material: Material, };
+export type FurnitureKind = "sofa" | "armchair" | "coffeeTable" | "tvCabinet" | "television" | "bookshelf" | "rug" | "plant" | "floorLamp" | "singleBed" | "doubleBed" | "wardrobe" | "nightstand" | "dressingTable" | "desk" | "chair" | "tableLamp" | "kitchenCabinet" | "wallCabinet" | "kitchenIsland" | "kitchenSink" | "refrigerator" | "stove" | "oven" | "diningTable" | "toilet" | "shower" | "bathtub" | "washbasin" | "mirror" | "bathroomCabinet" | "ceilingLamp" | "pendantLamp" | "wallLamp" | "ceilingFan" | "airConditioner" | "wallArt" | "vase" | "outdoorTable" | "outdoorChair" | "sunLounger" | "umbrella" | "gardenLight" | "tree";
+
+export type FurnitureCategory = "living" | "bedroom" | "kitchen" | "bathroom" | "lighting" | "decor" | "outdoor";
+
+export type Mount = "floor" | "wall" | "ceiling";
+
+export type FurnitureLight = { on: boolean, 
+/**
+ * `#rrggbb`.
+ */
+color: string, 
+/**
+ * Luminous intensity in candela.
+ */
+intensity: number, 
+/**
+ * Distance in metres where the light fades out.
+ */
+range: number, };
+
+export type Furniture = { id: FurnitureId, level: LevelId, kind: FurnitureKind, name: string, 
+/**
+ * Centre of the footprint.
+ */
+position: [number, number], 
+/**
+ * Degrees, clockwise on screen. 0 = front facing +y (down the screen).
+ */
+rotation: number, 
+/**
+ * Width, depth, height.
+ */
+size: [number, number, number], 
+/**
+ * Floor and wall items: bottom above the floor. Ceiling items: gap
+ * between the item's top and the ceiling.
+ */
+elevation: number, material: string, accentMaterial: string, 
+/**
+ * Colour override (`#rrggbb`) of the main material.
+ */
+color: string | null, light: FurnitureLight | null, };
+
+export type FenceStyle = "picket" | "slats" | "panel" | "rail" | "masonry";
+
+export type Fence = { id: FenceId, level: LevelId, points: Array<[number, number]>, height: number, style: FenceStyle, 
+/**
+ * Largest distance between posts.
+ */
+postSpacing: number, material: string, };
+
+export type StructureKind = "canopy" | "pergola";
+
+export type Structure = { id: StructureId, level: LevelId, kind: StructureKind, center: [number, number], 
+/**
+ * Width (along the wall) and depth (away from it, towards local +y).
+ */
+size: [number, number], rotation: number, 
+/**
+ * Canopy: underside at the wall. Pergola: top of the rafters.
+ */
+height: number, thickness: number, 
+/**
+ * Canopy slope in degrees.
+ */
+pitch: number, 
+/**
+ * Canopy: posts under the front edge.
+ */
+posts: boolean, 
+/**
+ * Pergola rafter spacing.
+ */
+spacing: number, 
+/**
+ * Posts, beams and brackets.
+ */
+material: string, 
+/**
+ * Canopy covering.
+ */
+coverMaterial: string, };
+
+export type LightDefaults = { 
+/**
+ * `#rrggbb`.
+ */
+color: string, 
+/**
+ * Luminous intensity in candela.
+ */
+intensity: number, 
+/**
+ * Distance in metres where the light fades out.
+ */
+range: number, 
+/**
+ * Whether the lamp starts switched on.
+ */
+on: boolean, };
+
+export type CatalogItem = { kind: FurnitureKind, name: string, category: FurnitureCategory, size: [number, number, number], mount: Mount, elevation: number, material: string, accent: string, collides: boolean, 
+/**
+ * Depth always equals width (one diameter).
+ */
+round: boolean, tags: string, light: LightDefaults | null, 
+/**
+ * Plan symbol at the default size, local frame (closed polygons).
+ */
+symbol: Array<Array<[number, number]>>, };
+
+export type Command = { "type": "addWalls", level: LevelId, points: Array<[number, number]>, closed: boolean, kind: WallKind, thickness: number | null, } | { "type": "updateWall", id: WallId, patch: WallPatch, } | { "type": "setWallLength", id: WallId, length: number, anchor: WallAnchor, } | { "type": "moveNode", level: LevelId, from: [number, number], to: [number, number], } | { "type": "moveWalls", ids: Array<WallId>, delta: [number, number], } | { "type": "deleteElements", walls?: Array<WallId>, openings?: Array<OpeningId>, roomTags?: Array<RoomTagId>, columns?: Array<ColumnId>, annotations?: Array<AnnotationId>, stairs?: Array<StairId>, roofs?: Array<RoofId>, balconies?: Array<BalconyId>, furniture?: Array<FurnitureId>, fences?: Array<FenceId>, structures?: Array<StructureId>, } | { "type": "duplicateElements", elements: ElementSet, offset: [number, number], } | { "type": "addFurniture", level: LevelId, kind: FurnitureKind, position: [number, number], rotation: number, } | { "type": "updateFurniture", id: FurnitureId, patch: FurniturePatch, } | { "type": "addFence", level: LevelId, points: Array<[number, number]>, style: FenceStyle, } | { "type": "updateFence", id: FenceId, patch: FencePatch, } | { "type": "addStructure", level: LevelId, kind: StructureKind, center: [number, number], size: [number, number], rotation: number, } | { "type": "updateStructure", id: StructureId, patch: StructurePatch, } | { "type": "addRoof", level: LevelId, center: [number, number], size: [number, number], rotation: number, shape: RoofShape, } | { "type": "autoRoof", level: LevelId, shape: RoofShape, } | { "type": "updateRoof", id: RoofId, patch: RoofPatch, } | { "type": "addBalcony", level: LevelId, kind: BalconyKind, center: [number, number], size: [number, number], rotation: number, } | { "type": "updateBalcony", id: BalconyId, patch: BalconyPatch, } | { "type": "applyFacadeStyle", style: FacadeStyle, roofs: boolean, } | { "type": "addStair", level: LevelId, position: [number, number], direction: number, run: number, width: number | null, } | { "type": "updateStair", id: StairId, patch: StairPatch, } | { "type": "transferToLevel", elements: ElementSet, target: LevelId, copy: boolean, } | { "type": "addColumn", level: LevelId, position: [number, number], size: [number, number] | null, shape: ColumnShape, } | { "type": "updateColumn", id: ColumnId, patch: ColumnPatch, } | { "type": "addAnnotation", level: LevelId, kind: AnnotationKind, } | { "type": "updateAnnotation", id: AnnotationId, kind: AnnotationKind, } | { "type": "addOpening", wall: WallId, kind: OpeningKind, offset: number, width: number | null, height: number | null, sill: number | null, } | { "type": "updateOpening", id: OpeningId, patch: OpeningPatch, } | { "type": "addLevel", name: string | null, copyFrom: LevelId | null, } | { "type": "updateLevel", id: LevelId, patch: LevelPatch, } | { "type": "deleteLevel", id: LevelId, } | { "type": "setRoomTag", id: RoomTagId | null, level: LevelId, anchor: [number, number], name: string, kind: RoomKind, floorMaterial: string | null, } | { "type": "updateMeta", name: string | null, description: string | null, } | { "type": "updateSettings", patch: SettingsPatch, } | { "type": "upsertMaterial", material: Material, };
 
 export type WallPatch = { start?: [number, number], end?: [number, number], thickness?: number, height?: number, 
 /**
@@ -225,11 +342,29 @@ turnRidge?: boolean, };
 
 export type BalconyPatch = { kind?: BalconyKind, center?: [number, number], size?: [number, number], rotation?: number, thickness?: number, material?: string, railing?: boolean, railingHeight?: number, };
 
-export type ElementSet = { walls?: Array<WallId>, columns?: Array<ColumnId>, stairs?: Array<StairId>, annotations?: Array<AnnotationId>, roofs?: Array<RoofId>, balconies?: Array<BalconyId>, };
+export type FurniturePatch = { name?: string, position?: [number, number], rotation?: number, size?: [number, number, number], elevation?: number, material?: string, accentMaterial?: string, 
+/**
+ * Empty string clears the override.
+ */
+color?: string, lightOn?: boolean, lightColor?: string, lightIntensity?: number, lightRange?: number, };
+
+export type FencePatch = { points?: Array<[number, number]>, height?: number, style?: FenceStyle, postSpacing?: number, material?: string, };
+
+export type StructurePatch = { center?: [number, number], size?: [number, number], rotation?: number, height?: number, thickness?: number, pitch?: number, posts?: boolean, spacing?: number, material?: string, coverMaterial?: string, };
+
+export type ElementSet = { walls?: Array<WallId>, columns?: Array<ColumnId>, stairs?: Array<StairId>, annotations?: Array<AnnotationId>, roofs?: Array<RoofId>, balconies?: Array<BalconyId>, furniture?: Array<FurnitureId>, fences?: Array<FenceId>, structures?: Array<StructureId>, };
 
 export type WallAnchor = "start" | "end" | "center";
 
-export type Snapshot = { revision: number, document: Document, rooms: Array<Room>, stairs: Array<StairInfo>, roofs: Array<RoofInfo>, canUndo: boolean, canRedo: boolean, undoLabel: string | null, redoLabel: string | null, dirty: boolean, filePath: string | null, };
+export type Snapshot = { revision: number, document: Document, rooms: Array<Room>, stairs: Array<StairInfo>, roofs: Array<RoofInfo>, 
+/**
+ * Plan symbols of furniture, fences, canopies and pergolas.
+ */
+items: Array<PlanItem>, 
+/**
+ * Lamps that are switched on.
+ */
+lights: Array<LightInfo>, canUndo: boolean, canRedo: boolean, undoLabel: string | null, redoLabel: string | null, dirty: boolean, filePath: string | null, };
 
 export type Update = { snapshot: Snapshot, scene: ScenePatch, };
 
@@ -356,7 +491,33 @@ arrow: [[number, number], [number, number]] | null,
  */
 ridgeHeight: number, };
 
-export type ElementKind = "wall" | "floor" | "slab" | "ceiling" | "frame" | "glass" | "doorLeaf" | "column" | "stair" | "railing" | "roof" | "balcony";
+export type PlanItemKind = "furniture" | "fence" | "canopy" | "pergola";
+
+export type PlanItem = { id: string, level: LevelId, kind: PlanItemKind, 
+/**
+ * Footprint used for selection (empty for fences: pick their line).
+ */
+outline: Array<[number, number]>, 
+/**
+ * Closed outlines of the visible parts.
+ */
+shapes: Array<Array<[number, number]>>, 
+/**
+ * Open lines (fence line, duvet fold, slope arrow, …).
+ */
+lines: Array<Array<[number, number]>>, 
+/**
+ * Hangs from the ceiling or high on a wall: drawn dashed.
+ */
+overhead: boolean, 
+/**
+ * What this item runs into: other item ids, or `"wall"` / `"column"`.
+ */
+clashes: Array<string>, };
+
+export type LightInfo = { id: string, level: LevelId, position: [number, number, number], color: string, intensity: number, range: number, };
+
+export type ElementKind = "wall" | "floor" | "slab" | "ceiling" | "frame" | "glass" | "doorLeaf" | "column" | "stair" | "railing" | "roof" | "balcony" | "furniture" | "lampGlow" | "fence" | "structure";
 
 export type SceneElement = { 
 /**

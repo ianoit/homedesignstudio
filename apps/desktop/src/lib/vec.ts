@@ -34,3 +34,13 @@ export function pointInPolygon(p: Vec2, poly: Vec2[]): boolean {
   }
   return inside;
 }
+
+/** Unsigned area of a simple polygon. */
+export function polygonArea(poly: Vec2[]): number {
+  let a = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i], q = poly[(i + 1) % poly.length];
+    a += p[0] * q[1] - q[0] * p[1];
+  }
+  return Math.abs(a) / 2;
+}

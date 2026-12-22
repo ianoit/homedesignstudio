@@ -3,7 +3,8 @@ import { Icon } from './Icon';
 import { MaterialLibrary } from '../features/materials/MaterialLibrary';
 import { useProject } from '../stores/project';
 import { useCurrentLevel } from '../stores/selectors';
-import { ROOF_SHAPES, type RoofShape } from '../types/model';
+import { FENCE_STYLES, ROOF_SHAPES, type FenceStyle, type RoofShape } from '../types/model';
+import { FurnitureLibrary } from '../features/furniture/FurnitureLibrary';
 import { useState } from 'react';
 
 const TOOLS: { tool: Tool; label: string; key: string; help: string }[] = [
@@ -18,6 +19,9 @@ const TOOLS: { tool: Tool; label: string; key: string; help: string }[] = [
   { tool: 'stair', label: 'Stair', key: 'S', help: 'Drag in the walking-up direction to draw a stair. Steps are calculated from the floor height.' },
   { tool: 'roof', label: 'Roof', key: 'F', help: 'Drag a rectangle to place a roof on top of this floor, or use Auto roof to fit it over the exterior walls.' },
   { tool: 'balcony', label: 'Balcony', key: 'B', help: 'Drag a rectangle outside the walls. Railings are added on every edge that is not against a wall.' },
+  { tool: 'fence', label: 'Fence', key: 'E', help: 'Click to place fence points. Double-click, press Enter or right-click to finish; Esc cancels.' },
+  { tool: 'canopy', label: 'Canopy', key: 'K', help: 'Drag a rectangle in front of a door or window. The canopy slopes away from the wall side (the top edge before rotating).' },
+  { tool: 'pergola', label: 'Pergola', key: 'P', help: 'Drag a rectangle to place a pergola with posts, beams and rafters.' },
   { tool: 'dimension', label: 'Dimension', key: 'M', help: 'Click two points to add a measured dimension line.' },
   { tool: 'text', label: 'Text', key: 'T', help: 'Click to place a text label, then type the text in the properties panel.' },
   { tool: 'pan', label: 'Pan', key: 'H', help: 'Drag to move the view. You can also hold Space or use the middle mouse button.' },
@@ -26,7 +30,7 @@ const TOOLS: { tool: Tool; label: string; key: string; help: string }[] = [
 export const TOOL_KEYS: Record<string, Tool> = Object.fromEntries(TOOLS.map((t) => [t.key.toLowerCase(), t.tool]));
 
 export function ToolPalette() {
-  const { tool, setTool, wallKind, set, sidebarTab, balconyKind, select } = useEditor();
+  const { tool, setTool, wallKind, set, sidebarTab, balconyKind, select, fenceStyle } = useEditor();
   const run = useProject((s) => s.run);
   const level = useCurrentLevel();
   const [autoShape, setAutoShape] = useState<RoofShape>('gable');
@@ -43,11 +47,20 @@ export function ToolPalette() {
   };
   const current = TOOLS.find((t) => t.tool === tool);
   const tabs = (
-    <div className="segmented m-2">
+    <div className="segmented segmented-fill m-2">
       <button className={sidebarTab === 'draw' ? 'on' : ''} onClick={() => set({ sidebarTab: 'draw' })}>Draw</button>
+      <button className={sidebarTab === 'furniture' ? 'on' : ''} onClick={() => set({ sidebarTab: 'furniture' })} data-testid="tab-furniture">Furniture</button>
       <button className={sidebarTab === 'materials' ? 'on' : ''} onClick={() => set({ sidebarTab: 'materials' })}>Materials</button>
     </div>
   );
+  if (sidebarTab === 'furniture') {
+    return (
+      <aside className="sidebar-left">
+        {tabs}
+        <FurnitureLibrary />
+      </aside>
+    );
+  }
   if (sidebarTab === 'materials') {
     return (
       <aside className="sidebar-left">
@@ -94,6 +107,14 @@ export function ToolPalette() {
             <button className={balconyKind === 'balcony' ? 'on' : ''} onClick={() => set({ balconyKind: 'balcony' })}>Balcony</button>
             <button className={balconyKind === 'terrace' ? 'on' : ''} onClick={() => set({ balconyKind: 'terrace' })}>Terrace</button>
           </div>
+        </div>
+      )}
+      {tool === 'fence' && (
+        <div className="px-3 pt-3">
+          <div className="panel-title !px-0">Fence style</div>
+          <select className="select w-full" value={fenceStyle} onChange={(e) => set({ fenceStyle: e.target.value as FenceStyle })} data-testid="fence-style">
+            {FENCE_STYLES.map((s) => <option key={s.style} value={s.style}>{s.label}</option>)}
+          </select>
         </div>
       )}
       {current && <p className="help">{current.help}</p>}

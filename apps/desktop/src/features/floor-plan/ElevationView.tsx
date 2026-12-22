@@ -199,17 +199,22 @@ export function ElevationView({ view }: { view: ElevView }) {
   };
   const snap = (x: number) => (snapGrid ? Math.round(x / grid) * grid : x);
 
-  /** Raycast: the front-most wall face under the cursor and the opening hit, if any. */
-  const pick = (cx: number, cy: number, p: Vec2): { face: WallFace; opening: Opening | null } | null => {
+  /** Raycast: the front-most scene element under the cursor. */
+  const rayHit = (cx: number, cy: number) => {
     const t = three.current, box = boxRef.current;
-    if (!t || !box || !doc) return null;
+    if (!t || !box) return null;
     const r = box.getBoundingClientRect();
     const ndc = new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
     const ray = new THREE.Raycaster();
     ray.setFromCamera(ndc, t.camera);
     const hit = ray.intersectObjects(t.scene.children, true).find((h) => h.object.userData.entry);
-    if (!hit) return null;
-    const el = (hit.object.userData.entry as SceneEntry).element;
+    return hit ? (hit.object.userData.entry as SceneEntry).element : null;
+  };
+
+  /** The front-most wall face under the cursor and the opening hit, if any. */
+  const pick = (cx: number, cy: number, p: Vec2): { face: WallFace; opening: Opening | null } | null => {
+    const el = rayHit(cx, cy);
+    if (!el || !doc) return null;
     if (el.kind === 'wall') {
       const face = faces.get(el.entity);
       if (!face) return null;
@@ -262,6 +267,11 @@ export function ElevationView({ view }: { view: ElevView }) {
           width: null, height: null, sill: openingTool === 'window' ? placement.sill : null,
         });
       }
+      return;
+    }
+    const front = rayHit(e.clientX, e.clientY);
+    if (front && (front.kind === 'furniture' || front.kind === 'lampGlow' || front.kind === 'fence' || front.kind === 'structure')) {
+      select({ type: front.kind === 'lampGlow' ? 'furniture' : front.kind, id: front.entity });
       return;
     }
     const hit = pick(e.clientX, e.clientY, p);
@@ -367,7 +377,7 @@ export function ElevationView({ view }: { view: ElevView }) {
         />
         {entries.map((entry) => {
           const el = entry.element;
-          const mat = pool.get(doc.materials[el.material], el.color, isSelected(el));
+          const mat = pool.get(doc.materials[el.material], el.color, isSelected(el), el.kind === 'lampGlow');
           return <ElevMesh key={el.key} entry={entry} material={mat} />;
         })}
       </Canvas>

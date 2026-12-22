@@ -10,7 +10,7 @@
 | Project file | `.hds` = ZIP(`manifest.json`, `document.json`, `assets/`) | Versioned and self-contained, with migrations in `hds-project`. |
 
 ## Crates
-- `hds-geometry`: polygons, ear-clipping, mesh builder, mitred wall joins, wall extrusion with openings.
+- `hds-geometry`: polygons, ear-clipping, mesh builder, mitred wall joins, wall extrusion with openings, roofs, `solids` (a kit of boxes/cylinders/frusta/balls/beams with material slots that also records the plan symbol), `furniture` (catalog + parametric builders) and `exterior` (fences, canopies, pergolas).
 - `hds-core`: `Document` model, typed `Command`s, transactions (`Editor` → `ChangeSet`), undo/redo.
 - `hds-floorplan`: planar graph from wall centrelines → room detection (net/gross area, perimeter) and outer building outlines. Nodes and segment pairs are found through spatial hash grids (near-linear; a 30 × 30 grid of rooms is detected in well under a second).
 - `hds-building`: rooms + tags, scene specs, per-element content hashing, `Engine` session.
@@ -41,7 +41,10 @@ Plan uses metres with +y pointing down the screen. 3D is Y-up: plan (x, y) at he
 - Roofs over a non-orthogonal (angled) outline fall back to the bounding rectangle in the longest-wall frame. Roofs are not trimmed against taller walls of a neighbouring wing, and separate roofs do not intersect each other (L/T/U shapes should use one Auto roof).
 - A polygon roof keeps its outline when walls move; run Auto roof again to refit it. Size edits scale the outline.
 - The elevation view renders with WebGL, so it cannot run in jsdom; its picking and dragging are checked manually, not by automated tests.
-- UI tests cover the plan editor and properties panel, not the 3D viewport.
+- UI tests cover the plan editor, properties panel and furniture library, not the 3D viewport (drop into 3D, picking, lamps and Night mode are checked manually).
+- Furniture has no 3D transform gizmo: items are moved and turned in the plan, by shortcuts or in the properties panel. Collision detection uses footprints (rectangles from the item size) and height ranges, not the exact meshes, so a chair tucked under a table's top is reported as a clash.
+- At most 24 lamps are lit in 3D at a time (nearest the middle of the model); point lights cast no shadows.
+- Picket fence boards are flat-topped; furniture is procedural only (imported models come with Phase 7).
 
 ## Geometry notes
 - Floors, slabs and ceilings are `room − cuts`, where cuts are islands (free-standing wall loops) and stairwells. Subtraction triangulates both polygons and clips convex pieces (`polygon::subtract_polygons`), so cuts may be concave, may touch walls and may overhang the room.
@@ -52,3 +55,13 @@ Plan uses metres with +y pointing down the screen. 3D is Y-up: plan (x, y) at he
 - Balcony railings run along every slab edge whose ¼, ½ and ¾ points are not within half a wall thickness (+6 cm) of a wall on the same floor; posts ≤ 1.2 m apart plus top and mid rails.
 - Facade styles (`hds-core::styles`) are data only: applying one sets project settings (outside finish, frames, doors) and optionally each roof's shape/pitch/overhang/covering in a single undoable command, adding any missing built-in materials to older projects.
 - Each wall is one spec group producing three meshes (core, left face, right face); groups are hashed for incremental updates.
+
+## Furniture and exterior items
+- **Catalog.** `hds_geometry::furniture::CATALOG` holds every item's name, category, default size, mount (floor / wall / ceiling), default elevation and materials, whether it blocks others (`collides`), search tags and lamp defaults. `crates/hds-building/tests/bindings.rs` writes it to `apps/desktop/src/types/catalog.generated.ts` (with each item's plan symbol), so the library needs no IPC call and cannot drift from the Rust side.
+- **Geometry.** `furniture::build(kind, size)` builds the item in a local frame (x right, y = front, z up) from the `solids` kit; every builder is parametric, so changing the size re-proportions the item instead of stretching it (a wider sofa gets more seat cushions, a double bed two pillows). Tests check for every item, at default and scaled sizes, that the mesh fits its size box, fills its footprint and height, is closed (positive volume) and that its symbol lies inside the footprint. Round items (lamps, plants, …) keep width = depth.
+- **Materials.** Meshes are grouped by slot: main and accent use the item's materials (the main slot takes the colour override); metal, glass, ceramic, dark plastic, foliage, soil, mirror and lamp-shade slots use fixed built-in materials, which `AddFurniture` adds to older projects.
+- **Plan symbols** come from the same kit: each solid records its top-view outline (hidden parts excluded), so the 2D symbol always matches the 3D model. `snapshot.items` carries the transformed outlines, open lines, an `overhead` flag (ceiling and high wall items, drawn dashed) and the item's clashes.
+- **Clashes** (`hds_building::furnishing::furniture_clashes`): items that `collide` are tested pairwise and against walls and columns of the same floor with the separating-axis test on their footprints, and only when their height ranges overlap (a wall cabinet above a base cabinet is fine). Touching within 5 mm is not a clash.
+- **Lights.** Lamps carry an on/off switch, colour, intensity (candela) and reach. `snapshot.lights` lists the switched-on ones at their emitter in 3D coordinates; the viewport turns them into point lights, and the lamp's glowing part (`lampGlow`) is drawn emissive in the light colour.
+- **Fences** are polylines with posts at every corner and at most `postSpacing` apart, built in plan coordinates; **canopies and pergolas** are rectangles (`center`, `size`, `rotation`) built in a local frame whose −y edge is the wall side.
+- **Snapping** (`apps/desktop/src/lib/furniture.ts`): a dropped item turns its back to the nearest wall face within reach and is pushed flat against it; a moved item keeps its orientation (to the nearest quarter turn relative to the wall) and snaps the edge facing the wall. Alt places freely.

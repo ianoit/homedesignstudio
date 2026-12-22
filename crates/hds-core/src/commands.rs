@@ -2,7 +2,7 @@
 //!
 //! Commands are serialised as JSON `{ "type": "addWalls", ... }` so the
 //! frontend can send them unchanged over IPC.
-use glam::DVec2;
+use glam::{DVec2, DVec3};
 use serde::{Deserialize, Serialize};
 
 use crate::edit::{ChangeSet, Editor};
@@ -136,6 +136,52 @@ pub struct BalconyPatch {
     pub railing_height: Option<f64>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, ts_rs::TS)]
+#[ts(optional_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FurniturePatch {
+    pub name: Option<String>,
+    #[ts(as = "Option<[f64; 2]>")] pub position: Option<DVec2>,
+    pub rotation: Option<f64>,
+    #[ts(as = "Option<[f64; 3]>")] pub size: Option<DVec3>,
+    pub elevation: Option<f64>,
+    pub material: Option<String>,
+    pub accent_material: Option<String>,
+    /// Empty string clears the override.
+    pub color: Option<String>,
+    pub light_on: Option<bool>,
+    pub light_color: Option<String>,
+    pub light_intensity: Option<f64>,
+    pub light_range: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, ts_rs::TS)]
+#[ts(optional_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FencePatch {
+    #[ts(as = "Option<Vec<[f64; 2]>>")] pub points: Option<Vec<DVec2>>,
+    pub height: Option<f64>,
+    pub style: Option<FenceStyle>,
+    pub post_spacing: Option<f64>,
+    pub material: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, ts_rs::TS)]
+#[ts(optional_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StructurePatch {
+    #[ts(as = "Option<[f64; 2]>")] pub center: Option<DVec2>,
+    #[ts(as = "Option<[f64; 2]>")] pub size: Option<DVec2>,
+    pub rotation: Option<f64>,
+    pub height: Option<f64>,
+    pub thickness: Option<f64>,
+    pub pitch: Option<f64>,
+    pub posts: Option<bool>,
+    pub spacing: Option<f64>,
+    pub material: Option<String>,
+    pub cover_material: Option<String>,
+}
+
 /// Elements addressed by cross-floor operations.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, ts_rs::TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -146,6 +192,9 @@ pub struct ElementSet {
     #[serde(default)] #[ts(optional, as = "Option<Vec<AnnotationId>>")] pub annotations: Vec<AnnotationId>,
     #[serde(default)] #[ts(optional, as = "Option<Vec<RoofId>>")] pub roofs: Vec<RoofId>,
     #[serde(default)] #[ts(optional, as = "Option<Vec<BalconyId>>")] pub balconies: Vec<BalconyId>,
+    #[serde(default)] #[ts(optional, as = "Option<Vec<FurnitureId>>")] pub furniture: Vec<FurnitureId>,
+    #[serde(default)] #[ts(optional, as = "Option<Vec<FenceId>>")] pub fences: Vec<FenceId>,
+    #[serde(default)] #[ts(optional, as = "Option<Vec<StructureId>>")] pub structures: Vec<StructureId>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
@@ -176,7 +225,20 @@ pub enum Command {
         #[serde(default)] #[ts(optional, as = "Option<Vec<StairId>>")] stairs: Vec<StairId>,
         #[serde(default)] #[ts(optional, as = "Option<Vec<RoofId>>")] roofs: Vec<RoofId>,
         #[serde(default)] #[ts(optional, as = "Option<Vec<BalconyId>>")] balconies: Vec<BalconyId>,
+        #[serde(default)] #[ts(optional, as = "Option<Vec<FurnitureId>>")] furniture: Vec<FurnitureId>,
+        #[serde(default)] #[ts(optional, as = "Option<Vec<FenceId>>")] fences: Vec<FenceId>,
+        #[serde(default)] #[ts(optional, as = "Option<Vec<StructureId>>")] structures: Vec<StructureId>,
     },
+    /// Copy elements on the same floor, shifted by `offset`.
+    DuplicateElements { elements: ElementSet, #[ts(as = "[f64; 2]")] offset: DVec2 },
+    /// Place a catalog item. Defaults (size, elevation, materials, light)
+    /// come from the catalog.
+    AddFurniture { level: LevelId, kind: FurnitureKind, #[ts(as = "[f64; 2]")] position: DVec2, rotation: f64 },
+    UpdateFurniture { id: FurnitureId, patch: FurniturePatch },
+    AddFence { level: LevelId, #[ts(as = "Vec<[f64; 2]>")] points: Vec<DVec2>, style: FenceStyle },
+    UpdateFence { id: FenceId, patch: FencePatch },
+    AddStructure { level: LevelId, kind: StructureKind, #[ts(as = "[f64; 2]")] center: DVec2, #[ts(as = "[f64; 2]")] size: DVec2, rotation: f64 },
+    UpdateStructure { id: StructureId, patch: StructurePatch },
     AddRoof { level: LevelId, #[ts(as = "[f64; 2]")] center: DVec2, #[ts(as = "[f64; 2]")] size: DVec2, rotation: f64, shape: RoofShape },
     /// Fit a roof over the exterior walls of a floor.
     AutoRoof { level: LevelId, shape: RoofShape },
@@ -215,6 +277,14 @@ impl Command {
             Command::MoveNode { .. } => "Move corner",
             Command::MoveWalls { .. } => "Move walls",
             Command::DeleteElements { .. } => "Delete",
+            Command::DuplicateElements { .. } => "Duplicate",
+            Command::AddFurniture { .. } => "Add furniture",
+            Command::UpdateFurniture { .. } => "Edit furniture",
+            Command::AddFence { .. } => "Add fence",
+            Command::UpdateFence { .. } => "Edit fence",
+            Command::AddStructure { kind: StructureKind::Canopy, .. } => "Add canopy",
+            Command::AddStructure { .. } => "Add pergola",
+            Command::UpdateStructure { .. } => "Edit canopy/pergola",
             Command::AddRoof { .. } | Command::AutoRoof { .. } => "Add roof",
             Command::UpdateRoof { .. } => "Edit roof",
             Command::AddBalcony { kind: BalconyKind::Terrace, .. } => "Add terrace",
@@ -271,6 +341,90 @@ fn positive(name: &str, v: f64, min: f64, max: f64) -> CoreResult<f64> {
         )));
     }
     Ok(v)
+}
+
+fn angle(v: f64) -> CoreResult<f64> {
+    if v.is_finite() { Ok(v.rem_euclid(360.0)) } else { Err(CoreError::InvalidValue("Invalid rotation.".into())) }
+}
+
+fn hex_color(c: &str) -> CoreResult<()> {
+    let ok = c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit());
+    if ok { Ok(()) } else { Err(CoreError::InvalidValue(format!("{c} is not a colour (use #rrggbb)."))) }
+}
+
+fn material_exists(doc: &Document, id: &str) -> CoreResult<()> {
+    if doc.materials.contains_key(id) { Ok(()) } else { Err(CoreError::NotFound { kind: "material" }) }
+}
+
+/// Add a built-in material that an older project does not have yet.
+fn ensure_builtin(ed: &mut Editor, id: &str) -> CoreResult<()> {
+    if !ed.doc.materials.contains_key(id) {
+        let m = crate::materials::builtin_materials().into_iter().find(|m| m.id == id).ok_or(CoreError::NotFound { kind: "material" })?;
+        ed.put_material(m);
+    }
+    Ok(())
+}
+
+fn fence_material(style: FenceStyle) -> &'static str {
+    match style {
+        FenceStyle::Picket => "paint-white",
+        FenceStyle::Slats => "wood-cladding",
+        FenceStyle::Panel => "wood-walnut",
+        FenceStyle::Rail => "wood-oak",
+        FenceStyle::Masonry => "plaster-exterior",
+    }
+}
+
+fn validate_furniture(doc: &Document, f: &Furniture) -> CoreResult<()> {
+    let s = f.size;
+    positive("Width", s.x, 0.02, 20.0)?;
+    positive("Depth", s.y, 0.005, 20.0)?;
+    positive("Height", s.z, 0.005, 20.0)?;
+    positive("Elevation", f.elevation, 0.0, 30.0)?;
+    finite(f.position)?;
+    material_exists(doc, &f.material)?;
+    material_exists(doc, &f.accent_material)?;
+    if let Some(c) = &f.color { hex_color(c)?; }
+    if let Some(l) = &f.light {
+        hex_color(&l.color)?;
+        if !(0.0..=5000.0).contains(&l.intensity) {
+            return Err(CoreError::InvalidValue("Brightness must be between 0 and 5000 cd.".into()));
+        }
+        positive("Light range", l.range, 0.5, 100.0)?;
+    }
+    if f.name.trim().is_empty() {
+        return Err(CoreError::InvalidValue("Give the item a name.".into()));
+    }
+    Ok(())
+}
+
+fn validate_fence(doc: &Document, f: &Fence) -> CoreResult<()> {
+    if f.points.len() < 2 {
+        return Err(CoreError::InvalidValue("A fence needs at least two points.".into()));
+    }
+    if f.points.windows(2).any(|w| w[0].distance(w[1]) < 0.1) {
+        return Err(CoreError::InvalidValue("Fence segments must be at least 10 cm long.".into()));
+    }
+    positive("Fence height", f.height, 0.3, 4.0)?;
+    positive("Post spacing", f.post_spacing, 0.5, 6.0)?;
+    material_exists(doc, &f.material)
+}
+
+fn validate_structure(doc: &Document, s: &Structure) -> CoreResult<()> {
+    positive("Width", s.size.x, 0.3, 30.0)?;
+    positive("Depth", s.size.y, 0.3, 30.0)?;
+    positive("Height", s.height, 0.5, 10.0)?;
+    positive("Thickness", s.thickness, 0.02, 0.5)?;
+    positive("Spacing", s.spacing, 0.15, 2.0)?;
+    if !(0.0..=45.0).contains(&s.pitch) {
+        return Err(CoreError::InvalidValue("Slope must be between 0° and 45°.".into()));
+    }
+    if s.kind == StructureKind::Canopy && s.height - s.size.y * s.pitch.to_radians().tan() < 0.5 {
+        return Err(CoreError::InvalidValue("The canopy slopes down too low; reduce the slope or depth.".into()));
+    }
+    finite(s.center)?;
+    material_exists(doc, &s.material)?;
+    material_exists(doc, &s.cover_material)
 }
 
 fn finite(p: DVec2) -> CoreResult<DVec2> {
@@ -385,7 +539,10 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
             // level moved together.
             Ok(())
         }
-        Command::DeleteElements { walls, openings, room_tags, columns, annotations, stairs, roofs, balconies } => {
+        Command::DeleteElements { walls, openings, room_tags, columns, annotations, stairs, roofs, balconies, furniture, fences, structures } => {
+            for id in furniture { ed.remove_furniture(id); }
+            for id in fences { ed.remove_fence(id); }
+            for id in structures { ed.remove_structure(id); }
             for id in roofs { ed.remove_roof(id); }
             for id in balconies { ed.remove_balcony(id); }
             for id in stairs { ed.remove_stair(id); }
@@ -398,6 +555,186 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
             }
             for id in openings { ed.remove_opening(id); }
             for id in room_tags { ed.remove_tag(id); }
+            Ok(())
+        }
+        Command::DuplicateElements { elements, offset } => {
+            let offset = finite(offset)?;
+            let mv = |p: DVec2| p + offset;
+            for id in elements.walls {
+                let w = ed.doc.walls.get(&id).cloned().ok_or(CoreError::NotFound { kind: "wall" })?;
+                let ops: Vec<Opening> = ed.doc.openings_on_wall(id).cloned().collect();
+                let nw = Wall { id: WallId::new(), start: mv(w.start), end: mv(w.end), ..w };
+                let nid = nw.id;
+                ed.put_wall(nw);
+                for o in ops {
+                    ed.put_opening(Opening { id: OpeningId::new(), wall: nid, ..o });
+                }
+            }
+            for id in elements.columns {
+                let c = ed.doc.columns.get(&id).cloned().ok_or(CoreError::NotFound { kind: "column" })?;
+                ed.put_column(Column { id: ColumnId::new(), position: mv(c.position), ..c });
+            }
+            for id in elements.stairs {
+                let s = ed.doc.stairs.get(&id).cloned().ok_or(CoreError::NotFound { kind: "stair" })?;
+                ed.put_stair(Stair { id: StairId::new(), position: mv(s.position), ..s });
+            }
+            for id in elements.roofs {
+                let r = ed.doc.roofs.get(&id).cloned().ok_or(CoreError::NotFound { kind: "roof" })?;
+                ed.put_roof(Roof { id: RoofId::new(), center: mv(r.center), ..r });
+            }
+            for id in elements.balconies {
+                let b = ed.doc.balconies.get(&id).cloned().ok_or(CoreError::NotFound { kind: "balcony" })?;
+                ed.put_balcony(Balcony { id: BalconyId::new(), center: mv(b.center), ..b });
+            }
+            for id in elements.annotations {
+                let a = ed.doc.annotations.get(&id).cloned().ok_or(CoreError::NotFound { kind: "annotation" })?;
+                let kind = match a.kind.clone() {
+                    AnnotationKind::Text { position, text, size } => AnnotationKind::Text { position: mv(position), text, size },
+                    AnnotationKind::Dimension { start, end, offset: o } => AnnotationKind::Dimension { start: mv(start), end: mv(end), offset: o },
+                };
+                ed.put_annotation(Annotation { id: AnnotationId::new(), kind, ..a });
+            }
+            for id in elements.furniture {
+                let f = ed.doc.furniture.get(&id).cloned().ok_or(CoreError::NotFound { kind: "furniture" })?;
+                ed.put_furniture(Furniture { id: FurnitureId::new(), position: mv(f.position), ..f });
+            }
+            for id in elements.fences {
+                let f = ed.doc.fences.get(&id).cloned().ok_or(CoreError::NotFound { kind: "fence" })?;
+                ed.put_fence(Fence { id: FenceId::new(), points: f.points.iter().map(|p| mv(*p)).collect(), ..f });
+            }
+            for id in elements.structures {
+                let s = ed.doc.structures.get(&id).cloned().ok_or(CoreError::NotFound { kind: "canopy or pergola" })?;
+                ed.put_structure(Structure { id: StructureId::new(), center: mv(s.center), ..s });
+            }
+            Ok(())
+        }
+        Command::AddFurniture { level, kind, position, rotation } => {
+            ed.doc.level(level).ok_or(CoreError::NotFound { kind: "floor" })?;
+            let spec = hds_geometry::furniture::spec(kind);
+            ensure_builtin(ed, spec.material)?;
+            ensure_builtin(ed, spec.accent)?;
+            for slot in 0..hds_geometry::furniture::SLOT_COUNT {
+                if let Some(m) = hds_geometry::furniture::slot_material(slot) {
+                    ensure_builtin(ed, m)?;
+                }
+            }
+            let f = Furniture {
+                id: FurnitureId::new(),
+                level,
+                kind,
+                name: spec.name.into(),
+                position: finite(position)?,
+                rotation: angle(rotation)?,
+                size: DVec3::from(spec.size),
+                elevation: spec.elevation,
+                material: spec.material.into(),
+                accent_material: spec.accent.into(),
+                color: None,
+                light: spec.light_defaults().map(|l| FurnitureLight { on: l.on, color: l.color, intensity: l.intensity, range: l.range }),
+            };
+            validate_furniture(ed.doc, &f)?;
+            ed.put_furniture(f);
+            Ok(())
+        }
+        Command::UpdateFurniture { id, patch } => {
+            let mut f = ed.doc.furniture.get(&id).cloned().ok_or(CoreError::NotFound { kind: "furniture" })?;
+            if let Some(v) = patch.name { f.name = v; }
+            if let Some(v) = patch.position { f.position = finite(v)?; }
+            if let Some(v) = patch.rotation { f.rotation = angle(v)?; }
+            if let Some(v) = patch.size {
+                let old = f.size;
+                f.size = v;
+                if hds_geometry::furniture::is_round(f.kind) {
+                    // One diameter: whichever of width/depth changed wins.
+                    let d = if (v.x - old.x).abs() > 1e-9 { v.x } else { v.y };
+                    f.size.x = d;
+                    f.size.y = d;
+                }
+            }
+            if let Some(v) = patch.elevation { f.elevation = v; }
+            if let Some(m) = patch.material { f.material = m; }
+            if let Some(m) = patch.accent_material { f.accent_material = m; }
+            if let Some(c) = patch.color { f.color = if c.is_empty() { None } else { Some(c) }; }
+            if patch.light_on.is_some() || patch.light_color.is_some() || patch.light_intensity.is_some() || patch.light_range.is_some() {
+                let l = f.light.as_mut().ok_or_else(|| CoreError::InvalidValue("This item has no light.".into()))?;
+                if let Some(v) = patch.light_on { l.on = v; }
+                if let Some(v) = patch.light_color { l.color = v; }
+                if let Some(v) = patch.light_intensity { l.intensity = v; }
+                if let Some(v) = patch.light_range { l.range = v; }
+            }
+            validate_furniture(ed.doc, &f)?;
+            ed.put_furniture(f);
+            Ok(())
+        }
+        Command::AddFence { level, points, style } => {
+            ed.doc.level(level).ok_or(CoreError::NotFound { kind: "floor" })?;
+            let material = fence_material(style);
+            ensure_builtin(ed, material)?;
+            let f = Fence {
+                id: FenceId::new(),
+                level,
+                points: points.into_iter().map(finite).collect::<CoreResult<_>>()?,
+                height: if style == FenceStyle::Masonry { 1.6 } else { 1.2 },
+                style,
+                post_spacing: if style == FenceStyle::Masonry { 3.0 } else { 2.0 },
+                material: material.into(),
+            };
+            validate_fence(ed.doc, &f)?;
+            ed.put_fence(f);
+            Ok(())
+        }
+        Command::UpdateFence { id, patch } => {
+            let mut f = ed.doc.fences.get(&id).cloned().ok_or(CoreError::NotFound { kind: "fence" })?;
+            if let Some(v) = patch.points { f.points = v.into_iter().map(finite).collect::<CoreResult<_>>()?; }
+            if let Some(v) = patch.height { f.height = v; }
+            if let Some(v) = patch.style { f.style = v; }
+            if let Some(v) = patch.post_spacing { f.post_spacing = v; }
+            if let Some(v) = patch.material { f.material = v; }
+            validate_fence(ed.doc, &f)?;
+            ed.put_fence(f);
+            Ok(())
+        }
+        Command::AddStructure { level, kind, center, size, rotation } => {
+            ed.doc.level(level).ok_or(CoreError::NotFound { kind: "floor" })?;
+            let (material, cover) = match kind {
+                StructureKind::Canopy => ("metal-black", "roof-metal-grey"),
+                StructureKind::Pergola => ("wood-oak", "wood-oak"),
+            };
+            ensure_builtin(ed, material)?;
+            ensure_builtin(ed, cover)?;
+            let s = Structure {
+                id: StructureId::new(),
+                level,
+                kind,
+                center: finite(center)?,
+                size,
+                rotation: angle(rotation)?,
+                height: if kind == StructureKind::Canopy { 2.4 } else { 2.6 },
+                thickness: 0.08,
+                pitch: if kind == StructureKind::Canopy { 8.0 } else { 0.0 },
+                posts: false,
+                spacing: 0.5,
+                material: material.into(),
+                cover_material: cover.into(),
+            };
+            validate_structure(ed.doc, &s)?;
+            ed.put_structure(s);
+            Ok(())
+        }
+        Command::UpdateStructure { id, patch } => {
+            let mut s = ed.doc.structures.get(&id).cloned().ok_or(CoreError::NotFound { kind: "canopy or pergola" })?;
+            if let Some(v) = patch.center { s.center = finite(v)?; }
+            if let Some(v) = patch.size { s.size = v; }
+            if let Some(v) = patch.rotation { s.rotation = angle(v)?; }
+            if let Some(v) = patch.height { s.height = v; }
+            if let Some(v) = patch.thickness { s.thickness = v; }
+            if let Some(v) = patch.pitch { s.pitch = v; }
+            if let Some(v) = patch.posts { s.posts = v; }
+            if let Some(v) = patch.spacing { s.spacing = v; }
+            if let Some(v) = patch.material { s.material = v; }
+            if let Some(v) = patch.cover_material { s.cover_material = v; }
+            validate_structure(ed.doc, &s)?;
+            ed.put_structure(s);
             Ok(())
         }
         Command::AddRoof { level, center, size, rotation, shape } => {
@@ -581,6 +918,18 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
                 let a = ed.doc.annotations.get(&id).cloned().ok_or(CoreError::NotFound { kind: "annotation" })?;
                 ed.put_annotation(Annotation { id: if copy { AnnotationId::new() } else { id }, level: target, ..a });
             }
+            for id in elements.furniture {
+                let f = ed.doc.furniture.get(&id).cloned().ok_or(CoreError::NotFound { kind: "furniture" })?;
+                ed.put_furniture(Furniture { id: if copy { FurnitureId::new() } else { id }, level: target, ..f });
+            }
+            for id in elements.fences {
+                let f = ed.doc.fences.get(&id).cloned().ok_or(CoreError::NotFound { kind: "fence" })?;
+                ed.put_fence(Fence { id: if copy { FenceId::new() } else { id }, level: target, ..f });
+            }
+            for id in elements.structures {
+                let s = ed.doc.structures.get(&id).cloned().ok_or(CoreError::NotFound { kind: "canopy or pergola" })?;
+                ed.put_structure(Structure { id: if copy { StructureId::new() } else { id }, level: target, ..s });
+            }
             // Validate every opening on walls now on the target floor.
             let targets: Vec<Opening> = ed.doc.openings.values().filter(|o| ed.doc.walls.get(&o.wall).is_some_and(|w| w.level == target)).cloned().collect();
             for o in targets {
@@ -708,6 +1057,10 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
                 for s in stairs {
                     ed.put_stair(Stair { id: StairId::new(), level: new_id, ..s });
                 }
+                let furniture: Vec<Furniture> = ed.doc.furniture.values().filter(|f| f.level == src).cloned().collect();
+                for f in furniture {
+                    ed.put_furniture(Furniture { id: FurnitureId::new(), level: new_id, ..f });
+                }
             }
             Ok(())
         }
@@ -761,6 +1114,12 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
             for r in roofs { ed.put_roof(Roof { level: host, ..r }); }
             let bals: Vec<BalconyId> = ed.doc.balconies.values().filter(|b| b.level == id).map(|b| b.id).collect();
             for b in bals { ed.remove_balcony(b); }
+            let furniture: Vec<FurnitureId> = ed.doc.furniture.values().filter(|f| f.level == id).map(|f| f.id).collect();
+            for f in furniture { ed.remove_furniture(f); }
+            let fences: Vec<FenceId> = ed.doc.fences.values().filter(|f| f.level == id).map(|f| f.id).collect();
+            for f in fences { ed.remove_fence(f); }
+            let structures: Vec<StructureId> = ed.doc.structures.values().filter(|s| s.level == id).map(|s| s.id).collect();
+            for s in structures { ed.remove_structure(s); }
             ed.levels_mut().retain(|l| l.id != id);
             Ok(())
         }
@@ -1249,7 +1608,7 @@ mod tests {
         execute(&mut d, Command::DeleteLevel { id: up }).unwrap();
         assert_eq!(d.columns.len(), 1);
         let aid = *d.annotations.keys().next().unwrap();
-        execute(&mut d, Command::DeleteElements { walls: vec![], openings: vec![], room_tags: vec![], columns: vec![cid], annotations: vec![aid], stairs: vec![], roofs: vec![], balconies: vec![] }).unwrap();
+        execute(&mut d, Command::DeleteElements { walls: vec![], openings: vec![], room_tags: vec![], columns: vec![cid], annotations: vec![aid], stairs: vec![], roofs: vec![], balconies: vec![], furniture: vec![], fences: vec![], structures: vec![] }).unwrap();
         assert!(d.columns.is_empty() && d.annotations.is_empty());
     }
 
@@ -1383,6 +1742,140 @@ mod tests {
         // A field the backend does not know must fail loudly, not be ignored.
         assert!(serde_json::from_str::<Command>(r#"{"type":"updateSettings","patch":{"frameColour":"red"}}"#).is_err());
         assert!(execute(&mut d, Command::UpdateSettings { patch: SettingsPatch { door_material: Some("nope".into()), ..Default::default() } }).is_err());
+    }
+
+    fn only<K: Ord + Copy, V>(m: &std::collections::BTreeMap<K, V>) -> K {
+        assert_eq!(m.len(), 1);
+        *m.keys().next().unwrap()
+    }
+
+    #[test]
+    fn furniture_gets_catalog_defaults_and_old_projects_get_its_materials() {
+        let (mut d, l) = doc();
+        // A project saved before furniture existed lacks the new materials.
+        d.materials.remove("fabric-grey");
+        d.materials.remove("metal-chrome");
+        execute(&mut d, Command::AddFurniture { level: l, kind: FurnitureKind::Sofa, position: v(2.0, 3.0), rotation: 450.0 }).unwrap();
+        let f = &d.furniture[&only(&d.furniture)];
+        assert_eq!(f.name, "Sofa");
+        assert_eq!(f.size, DVec3::new(2.1, 0.9, 0.85));
+        assert_eq!(f.rotation, 90.0, "rotation is normalised");
+        assert!(f.light.is_none());
+        assert!(d.materials.contains_key("fabric-grey") && d.materials.contains_key("metal-chrome"));
+        // Lamps come with their light; wall items with their mounting height.
+        execute(&mut d, Command::AddFurniture { level: l, kind: FurnitureKind::CeilingLamp, position: v(1.0, 1.0), rotation: 0.0 }).unwrap();
+        execute(&mut d, Command::AddFurniture { level: l, kind: FurnitureKind::Mirror, position: v(1.0, 2.0), rotation: 0.0 }).unwrap();
+        let lamp = d.furniture.values().find(|f| f.kind == FurnitureKind::CeilingLamp).unwrap();
+        assert!(lamp.light.as_ref().is_some_and(|l| l.on && l.intensity > 0.0));
+        let mirror = d.furniture.values().find(|f| f.kind == FurnitureKind::Mirror).unwrap();
+        assert_eq!(mirror.elevation, 1.1);
+    }
+
+    #[test]
+    fn furniture_edits_are_validated_and_undoable() {
+        let (mut d, l) = doc();
+        execute(&mut d, Command::AddFurniture { level: l, kind: FurnitureKind::Plant, position: v(1.0, 1.0), rotation: 0.0 }).unwrap();
+        let id = only(&d.furniture);
+        let upd = |p: FurniturePatch| Command::UpdateFurniture { id, patch: p };
+        // Round items keep one diameter.
+        execute(&mut d, upd(FurniturePatch { size: Some(DVec3::new(0.8, 0.5, 1.5)), ..Default::default() })).unwrap();
+        assert_eq!(d.furniture[&id].size, DVec3::new(0.8, 0.8, 1.5));
+        let cs = execute(&mut d, upd(FurniturePatch { color: Some("#aa3300".into()), material: Some("wood-oak".into()), ..Default::default() })).unwrap();
+        assert_eq!(d.furniture[&id].color.as_deref(), Some("#aa3300"));
+        cs.apply(&mut d, false);
+        assert_eq!(d.furniture[&id].color, None);
+        for bad in [
+            FurniturePatch { color: Some("red".into()), ..Default::default() },
+            FurniturePatch { material: Some("nope".into()), ..Default::default() },
+            FurniturePatch { size: Some(DVec3::new(0.0, 1.0, 1.0)), ..Default::default() },
+            FurniturePatch { elevation: Some(-1.0), ..Default::default() },
+            FurniturePatch { name: Some("  ".into()), ..Default::default() },
+            // A plant has no light to switch on.
+            FurniturePatch { light_on: Some(true), ..Default::default() },
+        ] {
+            assert!(execute(&mut d, upd(bad.clone())).is_err(), "{bad:?}");
+        }
+        assert!(serde_json::from_str::<Command>(&format!(r##"{{"type":"updateFurniture","id":"{id}","patch":{{"colour":"#000000"}}}}"##)).is_err());
+    }
+
+    #[test]
+    fn lamps_can_be_switched_and_dimmed() {
+        let (mut d, l) = doc();
+        execute(&mut d, Command::AddFurniture { level: l, kind: FurnitureKind::FloorLamp, position: v(1.0, 1.0), rotation: 0.0 }).unwrap();
+        let id = only(&d.furniture);
+        execute(&mut d, Command::UpdateFurniture { id, patch: FurniturePatch { light_on: Some(false), light_intensity: Some(120.0), light_color: Some("#ffffff".into()), ..Default::default() } }).unwrap();
+        let light = d.furniture[&id].light.clone().unwrap();
+        assert!(!light.on && light.intensity == 120.0 && light.color == "#ffffff");
+        assert!(execute(&mut d, Command::UpdateFurniture { id, patch: FurniturePatch { light_intensity: Some(-1.0), ..Default::default() } }).is_err());
+    }
+
+    #[test]
+    fn fences_and_structures_are_validated() {
+        let (mut d, l) = doc();
+        execute(&mut d, Command::AddFence { level: l, points: vec![v(0.0, 0.0), v(6.0, 0.0), v(6.0, 4.0)], style: FenceStyle::Slats }).unwrap();
+        let f = d.fences.values().next().unwrap().clone();
+        assert_eq!((f.height, f.post_spacing, f.material.as_str()), (1.2, 2.0, "wood-cladding"));
+        assert!(execute(&mut d, Command::AddFence { level: l, points: vec![v(0.0, 0.0)], style: FenceStyle::Picket }).is_err());
+        assert!(execute(&mut d, Command::AddFence { level: l, points: vec![v(0.0, 0.0), v(0.05, 0.0)], style: FenceStyle::Picket }).is_err());
+        assert!(execute(&mut d, Command::UpdateFence { id: f.id, patch: FencePatch { height: Some(9.0), ..Default::default() } }).is_err());
+        execute(&mut d, Command::UpdateFence { id: f.id, patch: FencePatch { style: Some(FenceStyle::Masonry), height: Some(1.8), ..Default::default() } }).unwrap();
+        assert_eq!(d.fences[&f.id].style, FenceStyle::Masonry);
+
+        execute(&mut d, Command::AddStructure { level: l, kind: StructureKind::Canopy, center: v(2.0, -0.5), size: v(2.0, 1.0), rotation: 0.0 }).unwrap();
+        let c = d.structures.values().find(|s| s.kind == StructureKind::Canopy).unwrap().clone();
+        assert_eq!((c.height, c.pitch, c.posts), (2.4, 8.0, false));
+        // A slope that would bring the front edge almost to the ground is refused.
+        assert!(execute(&mut d, Command::UpdateStructure { id: c.id, patch: StructurePatch { pitch: Some(40.0), size: Some(v(2.0, 3.0)), ..Default::default() } }).is_err());
+        execute(&mut d, Command::AddStructure { level: l, kind: StructureKind::Pergola, center: v(3.0, 6.0), size: v(4.0, 3.0), rotation: 0.0 }).unwrap();
+        assert_eq!(d.structures.len(), 2);
+    }
+
+    #[test]
+    fn duplicate_transfer_and_delete_cover_new_elements() {
+        let (mut d, l) = doc();
+        execute(&mut d, Command::AddFurniture { level: l, kind: FurnitureKind::Chair, position: v(1.0, 1.0), rotation: 0.0 }).unwrap();
+        execute(&mut d, Command::AddFence { level: l, points: vec![v(0.0, 0.0), v(3.0, 0.0)], style: FenceStyle::Picket }).unwrap();
+        execute(&mut d, Command::AddStructure { level: l, kind: StructureKind::Pergola, center: v(3.0, 3.0), size: v(3.0, 3.0), rotation: 0.0 }).unwrap();
+        let set = ElementSet {
+            furniture: d.furniture.keys().copied().collect(),
+            fences: d.fences.keys().copied().collect(),
+            structures: d.structures.keys().copied().collect(),
+            ..Default::default()
+        };
+        execute(&mut d, Command::DuplicateElements { elements: set.clone(), offset: v(0.5, 0.0) }).unwrap();
+        assert_eq!((d.furniture.len(), d.fences.len(), d.structures.len()), (2, 2, 2));
+        assert!(d.furniture.values().any(|f| f.position == v(1.5, 1.0)));
+        assert!(d.fences.values().any(|f| f.points[0] == v(0.5, 0.0)));
+        // Moving to another floor and deleting that floor removes them.
+        execute(&mut d, Command::AddLevel { name: None, copy_from: None }).unwrap();
+        let up = d.levels[1].id;
+        execute(&mut d, Command::TransferToLevel { elements: set, target: up, copy: false }).unwrap();
+        assert_eq!(d.furniture.values().filter(|f| f.level == up).count(), 1);
+        execute(&mut d, Command::DeleteLevel { id: up }).unwrap();
+        assert_eq!((d.furniture.len(), d.fences.len(), d.structures.len()), (1, 1, 1));
+        let ids: Vec<FurnitureId> = d.furniture.keys().copied().collect();
+        execute(&mut d, Command::DeleteElements { furniture: ids, walls: vec![], openings: vec![], room_tags: vec![], columns: vec![], annotations: vec![], stairs: vec![], roofs: vec![], balconies: vec![], fences: vec![], structures: vec![] }).unwrap();
+        assert!(d.furniture.is_empty());
+    }
+
+    #[test]
+    fn duplicating_a_floor_copies_its_furniture() {
+        let (mut d, l) = doc();
+        execute(&mut d, Command::AddFurniture { level: l, kind: FurnitureKind::DoubleBed, position: v(2.0, 2.0), rotation: 0.0 }).unwrap();
+        execute(&mut d, Command::AddLevel { name: None, copy_from: Some(l) }).unwrap();
+        assert_eq!(d.furniture.len(), 2);
+        assert!(d.furniture.values().any(|f| f.level == d.levels[1].id));
+    }
+
+    #[test]
+    fn old_documents_without_new_collections_still_load() {
+        let (d, _) = doc();
+        let mut json: serde_json::Value = serde_json::to_value(&d).unwrap();
+        for k in ["furniture", "fences", "structures"] {
+            json.as_object_mut().unwrap().remove(k);
+        }
+        let back: Document = serde_json::from_value(json).unwrap();
+        assert!(back.furniture.is_empty() && back.fences.is_empty() && back.structures.is_empty());
     }
 
     #[test]

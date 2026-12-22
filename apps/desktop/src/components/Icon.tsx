@@ -23,6 +23,14 @@ const PATHS: Record<string, string> = {
   balcony: 'M3 13h18 M3 13v7 M21 13v7 M3 20h18 M7 13v7 M11 13v7 M15 13v7 M6 13V4h12v9',
   garageDoor: 'M3 21V9l9-5 9 5v12 M6 21V11h12v10 M6 14h12 M6 17h12',
   facade: 'M3 21h18 M5 21V8l7-4 7 4v13 M9 21v-6h6v6 M8 10h2 M14 10h2',
+  fence: 'M4 20V7l1.5-2L7 7v13 M10.5 20V7L12 5l1.5 2v13 M17 20V7l1.5-2L20 7v13 M2 10h20 M2 16h20',
+  canopy: 'M3 3v18 M3 6l18 4 M3 8l18 4 M19 12v9',
+  pergola: 'M2 7h20 M2 10h20 M5 7v14 M19 7v14 M8 4v6 M12 4v6 M16 4v6',
+  furniture: 'M4 18v-6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v6z M6 18v2 M18 18v2 M6 10V7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v3',
+  rotate: 'M20 12a8 8 0 1 1-2.6-5.9 M20 4v5h-5',
+  duplicate: 'M9 9h11v11H9z M5 15V4h11',
+  search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M20 20l-4-4',
+  light: 'M9 18h6 M10 21h4 M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3z',
 };
 
 export function Icon({ name, size = 16 }: { name: keyof typeof PATHS | string; size?: number }) {

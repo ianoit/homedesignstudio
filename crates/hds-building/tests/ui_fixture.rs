@@ -9,11 +9,12 @@
 use glam::DVec2;
 use hds_building::Engine;
 use hds_core::commands::Command;
-use hds_core::{Document, OpeningKind, RoofShape, WallKind};
+use hds_core::{Document, FenceStyle, FurnitureKind, OpeningKind, RoofShape, StructureKind, WallKind};
 use serde_json::Value;
 
 /// 10 × 8 m single-storey house: exterior walls, one interior wall, a window
-/// on the front wall and an automatic hip roof.
+/// on the front wall, an automatic hip roof, a sofa, a floor lamp, a fence
+/// and a pergola.
 fn fixture() -> Value {
     let doc = Document::new("UI test house");
     let g = doc.levels[0].id;
@@ -24,6 +25,12 @@ fn fixture() -> Value {
     let front = e.document().walls.values().find(|w| w.start.y > 7.9 && w.end.y > 7.9).unwrap().id;
     e.execute(Command::AddOpening { wall: front, kind: OpeningKind::Window, offset: 2.0, width: None, height: None, sill: None }).unwrap();
     e.execute(Command::AutoRoof { level: g, shape: RoofShape::Hip }).unwrap();
+    // Furniture: a sofa against the back wall of the left room, a floor lamp,
+    // a fence and a pergola in the garden.
+    e.execute(Command::AddFurniture { level: g, kind: FurnitureKind::Sofa, position: v(3.0, 0.525), rotation: 0.0 }).unwrap();
+    e.execute(Command::AddFurniture { level: g, kind: FurnitureKind::FloorLamp, position: v(5.0, 1.0), rotation: 0.0 }).unwrap();
+    e.execute(Command::AddFence { level: g, points: vec![v(-2.0, 10.0), v(12.0, 10.0)], style: FenceStyle::Picket }).unwrap();
+    e.execute(Command::AddStructure { level: g, kind: StructureKind::Pergola, center: v(3.0, -3.0), size: v(4.0, 3.0), rotation: 0.0 }).unwrap();
     serde_json::to_value(e.snapshot()).unwrap()
 }
 

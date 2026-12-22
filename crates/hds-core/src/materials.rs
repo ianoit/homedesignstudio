@@ -54,6 +54,20 @@ pub fn builtin_materials() -> Vec<Material> {
         m("metal-black", "Black steel", Metal, "#2b2b2d", 0.45, 0.8, 1.0),
         tex(m("roof-clay", "Clay roof tile", RoofTile, "#a5532f", 0.85, 0.0, 1.0), "roofTiles", 0.9),
         tex(m("grass", "Grass", Grass, "#6f9a4a", 1.0, 0.0, 1.0), "grass", 1.0),
+        // Furniture and fixtures.
+        m("fabric-grey", "Grey fabric", Fabric, "#8d8f91", 1.0, 0.0, 1.0),
+        m("fabric-beige", "Beige fabric", Fabric, "#cdbfa6", 1.0, 0.0, 1.0),
+        m("fabric-blue", "Blue fabric", Fabric, "#4f6d8f", 1.0, 0.0, 1.0),
+        m("fabric-white", "White linen", Fabric, "#f1eee8", 1.0, 0.0, 1.0),
+        m("leather-brown", "Brown leather", Fabric, "#6e4529", 0.55, 0.0, 1.0),
+        m("laminate-white", "White laminate", Paint, "#f4f3ef", 0.5, 0.0, 1.0),
+        m("ceramic-white", "White sanitary ceramic", Ceramic, "#f7f7f5", 0.15, 0.0, 1.0),
+        m("metal-chrome", "Chrome", Metal, "#d9dcdf", 0.15, 1.0, 1.0),
+        m("plastic-black", "Black plastic", Paint, "#1e1f21", 0.35, 0.0, 1.0),
+        m("mirror", "Mirror", Glass, "#dfe6ea", 0.02, 1.0, 1.0),
+        m("foliage", "Foliage", Grass, "#4b7a3a", 0.9, 0.0, 1.0),
+        m("soil", "Soil", Soil, "#4a3a2c", 1.0, 0.0, 1.0),
+        m("lamp-shade", "Lamp shade", Fabric, "#f3ead8", 0.9, 0.0, 1.0),
     ]
 }
 

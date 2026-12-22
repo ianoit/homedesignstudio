@@ -6,7 +6,9 @@ import { useEffect, useState } from 'react';
 import { PATTERNS, PATTERN_LABELS, parsePattern, swatch } from '../../lib/textures';
 import { LengthField, NumberField, ReadOnly, Row, Section, SelectField, TextField, Toggle } from '../../components/fields';
 import { formatArea, formatLength } from '../../lib/units';
-import { FACADE_STYLES, ROOF_SHAPES, ROOM_KINDS, type Balcony, type BalconyPatch, type FacadeStyle, type Roof, type RoofPatch, type RoofShape, type Document, type LengthUnit, type Annotation, type AnnotationKind, type Column, type ColumnPatch, type ElementSet, type Material, type Stair, type StairInfo, type StairPatch, type Opening, type OpeningPatch, type Room, type Wall } from '../../types/model';
+import { FACADE_STYLES, ROOF_SHAPES, ROOM_KINDS, type Balcony, type BalconyPatch, type FacadeStyle, type Roof, type RoofPatch, type RoofShape, type Document, type LengthUnit, type Annotation, type AnnotationKind, type Column, type ColumnPatch, type ElementSet, type Material, type Stair, type StairInfo, type StairPatch, type Opening, type OpeningPatch, type Room, type Wall, type Furniture, type FurniturePatch, type Fence, type FencePatch, type Structure, type StructurePatch, FENCE_STYLES } from '../../types/model';
+import { catalogItem } from '../../lib/furniture';
+import { deleteSelection, duplicateSelection } from '../project/selection';
 
 export function PropertiesPanel() {
   const snapshot = useProject((s) => s.snapshot);
@@ -28,6 +30,9 @@ export function PropertiesPanel() {
   else if (selection?.type === 'annotation' && doc.annotations[selection.id]) body = <AnnotationProps a={doc.annotations[selection.id]} doc={doc} unit={unit} />;
   else if (selection?.type === 'roof' && doc.roofs[selection.id]) body = <RoofProps r={doc.roofs[selection.id]} doc={doc} unit={unit} />;
   else if (selection?.type === 'balcony' && doc.balconies[selection.id]) body = <BalconyProps b={doc.balconies[selection.id]} doc={doc} unit={unit} />;
+  else if (selection?.type === 'furniture' && doc.furniture[selection.id]) body = <FurnitureProps f={doc.furniture[selection.id]} doc={doc} unit={unit} />;
+  else if (selection?.type === 'fence' && doc.fences[selection.id]) body = <FenceProps f={doc.fences[selection.id]} doc={doc} unit={unit} />;
+  else if (selection?.type === 'structure' && doc.structures[selection.id]) body = <StructureProps s={doc.structures[selection.id]} doc={doc} unit={unit} />;
   return <div className="flex h-full flex-col overflow-y-auto" data-testid="properties">{body}</div>;
 }
 
@@ -185,8 +190,9 @@ function LevelAndProject({ doc, unit }: { doc: Document; unit: LengthUnit }) {
           walls: Object.values(doc.walls).filter((w) => w.level === level.id).map((w) => w.id),
           columns: Object.values(doc.columns).filter((c) => c.level === level.id).map((c) => c.id),
           balconies: Object.values(doc.balconies).filter((b) => b.level === level.id).map((b) => b.id),
+          furniture: Object.values(doc.furniture).filter((f) => f.level === level.id).map((f) => f.id),
         }}
-        note="Copies all walls, doors, windows, columns and balconies onto another floor." />
+        note="Copies all walls, doors, windows, columns, balconies and furniture onto another floor." />
       <AutoRoofSection levelId={level.id} levelName={level.name} />
       <FacadeStyleSection doc={doc} />
       <Section title="Project">
@@ -316,7 +322,10 @@ function MaterialProps({ m, doc, unit }: { m: Material; doc: Document; unit: Len
     const walls = Object.values(doc.walls).filter((w) => w.material === m.id || (w.exteriorMaterial ?? doc.settings.defaultExteriorMaterial) === m.id).length;
     const cols = Object.values(doc.columns).filter((c) => c.material === m.id).length;
     const rooms = Object.values(doc.roomTags).filter((t) => t.floorMaterial === m.id).length;
-    return `${walls} walls, ${cols} columns, ${rooms} rooms`;
+    const items = Object.values(doc.furniture).filter((f) => f.material === m.id || f.accentMaterial === m.id).length
+      + Object.values(doc.fences).filter((f) => f.material === m.id).length
+      + Object.values(doc.structures).filter((s) => s.material === m.id || s.coverMaterial === m.id).length;
+    return `${walls} walls, ${cols} columns, ${rooms} rooms, ${items} furniture & outdoor items`;
   }, [doc, m.id]);
   const duplicate = async () => {
     const id = `custom-${Date.now().toString(36)}`;
@@ -545,6 +554,153 @@ function BalconyProps({ b, doc, unit }: { b: Balcony; doc: Document; unit: Lengt
       </Section>
       <TransferSection doc={doc} from={b.level} elements={{ balconies: [b.id] }} />
       <DeleteButton label={`Delete ${title.toLowerCase()}`} onClick={() => { void run({ type: 'deleteElements', balconies: [b.id] }); select(null); }} />
+    </>
+  );
+}
+
+/** Duplicate (Ctrl/Cmd+D) and delete buttons for the selected element. */
+function ItemActions({ what }: { what: string }) {
+  return (
+    <div className="flex gap-2 px-4 pb-4">
+      <button className="btn flex-1" onClick={() => void duplicateSelection()} title="Ctrl/Cmd+D">Duplicate</button>
+      <button className="btn btn-danger flex-1" onClick={() => deleteSelection()} title="Delete">Delete {what}</button>
+    </div>
+  );
+}
+
+const MOUNT_ELEVATION = {
+  floor: { label: 'Raised by', hint: 'Height of the bottom above the floor.' },
+  wall: { label: 'Bottom above floor', hint: 'Height of the bottom edge above the floor.' },
+  ceiling: { label: 'Gap below ceiling', hint: 'Distance between the top of the item and the ceiling.' },
+} as const;
+
+function FurnitureProps({ f, doc, unit }: { f: Furniture; doc: Document; unit: LengthUnit }) {
+  const run = useProject((s) => s.run);
+  const patch = (p: FurniturePatch) => run({ type: 'updateFurniture', id: f.id, patch: p });
+  const c = catalogItem(f.kind);
+  const clashes = useProject((s) => s.snapshot?.items.find((i) => i.id === f.id)?.clashes ?? []);
+  const clashNames = clashes.map((id) => (id === 'wall' ? 'a wall' : id === 'column' ? 'a column' : doc.furniture[id]?.name ?? 'an item'));
+  const [w, d, h] = f.size;
+  const isDefault = c.size.every((v, i) => Math.abs(v - f.size[i]) < 1e-6);
+  const elev = MOUNT_ELEVATION[c.mount];
+  const mats = materialOptions(doc);
+  return (
+    <>
+      <Section title={c.name}>
+        <TextField label="Name" value={f.name} onCommit={(v) => patch({ name: v })} />
+        {clashes.length > 0 && (
+          <p className="mb-2 rounded-md bg-[#fdecec] px-2 py-1.5 text-[12px] text-[#a12f2f]" data-testid="clash-warning">
+            Runs into {[...new Set(clashNames)].join(', ')}.
+          </p>
+        )}
+        {c.round ? (
+          <LengthField label="Diameter" value={w} unit={unit} onCommit={(v) => patch({ size: [v, v, h] })} />
+        ) : (
+          <>
+            <LengthField label="Width" value={w} unit={unit} onCommit={(v) => patch({ size: [v, d, h] })} />
+            <LengthField label="Depth" value={d} unit={unit} onCommit={(v) => patch({ size: [w, v, h] })} />
+          </>
+        )}
+        <LengthField label="Height" value={h} unit={unit} onCommit={(v) => patch({ size: [w, d, v] })} />
+        <button className="btn mb-2 w-full" disabled={isDefault} onClick={() => patch({ size: c.size })}>Reset to standard size</button>
+        <LengthField label={elev.label} value={f.elevation} unit={unit} hint={elev.hint} onCommit={(v) => patch({ elevation: v })} />
+      </Section>
+      <Section title="Finish">
+        <SelectField label="Material" value={f.material} options={mats} onChange={(v) => patch({ material: v })} />
+        <SelectField label="Accent" value={f.accentMaterial} options={mats} onChange={(v) => patch({ accentMaterial: v })} />
+        <Row label="Colour" hint="Tints the main material of this item only.">
+          <div className="flex items-center gap-2">
+            <input type="color" className="color" value={f.color ?? doc.materials[f.material]?.color ?? '#ffffff'} data-testid="furniture-color"
+              onChange={(e) => patch({ color: e.target.value })} />
+            {f.color && <button className="link" onClick={() => patch({ color: '' })}>Reset</button>}
+          </div>
+        </Row>
+      </Section>
+      {f.light && (
+        <Section title="Light">
+          <Toggle label="Switched on" value={f.light.on} onChange={(v) => patch({ lightOn: v })} />
+          <Row label="Light colour">
+            <input type="color" className="color" value={f.light.color} onChange={(e) => patch({ lightColor: e.target.value })} />
+          </Row>
+          <NumberField label="Brightness" value={f.light.intensity} suffix="cd" onCommit={(v) => patch({ lightIntensity: v })} />
+          <LengthField label="Reach" value={f.light.range} unit={unit} hint="Distance where the light fades out." onCommit={(v) => patch({ lightRange: v })} />
+          <p className="pb-1 text-[11px] text-[var(--muted)]">Switch the 3D view to night to judge the lighting.</p>
+        </Section>
+      )}
+      <Section title="Position">
+        <LengthField label="X" value={f.position[0]} unit={unit} onCommit={(v) => patch({ position: [v, f.position[1]] })} />
+        <LengthField label="Y" value={f.position[1]} unit={unit} onCommit={(v) => patch({ position: [f.position[0], v] })} />
+        <NumberField label="Rotation" value={f.rotation} suffix="°" onCommit={(v) => patch({ rotation: v })} />
+        <div className="flex gap-2 pb-2">
+          <button className="btn flex-1" onClick={() => patch({ rotation: (f.rotation + 270) % 360 })} title="[">↺ 90°</button>
+          <button className="btn flex-1" onClick={() => patch({ rotation: (f.rotation + 90) % 360 })} title="]">↻ 90°</button>
+        </div>
+      </Section>
+      <TransferSection doc={doc} from={f.level} elements={{ furniture: [f.id] }} />
+      <ItemActions what="item" />
+    </>
+  );
+}
+
+const FENCE_CATS = ['wood', 'metal', 'paint', 'concrete', 'stone', 'brick'];
+
+function FenceProps({ f, doc, unit }: { f: Fence; doc: Document; unit: LengthUnit }) {
+  const run = useProject((s) => s.run);
+  const patch = (p: FencePatch) => run({ type: 'updateFence', id: f.id, patch: p });
+  const length = f.points.reduce((acc, q, i) => (i ? acc + Math.hypot(q[0] - f.points[i - 1][0], q[1] - f.points[i - 1][1]) : 0), 0);
+  return (
+    <>
+      <Section title="Fence">
+        <SelectField label="Style" value={f.style} options={FENCE_STYLES.map((s) => ({ value: s.style, label: s.label }))} onChange={(v) => patch({ style: v })} />
+        <LengthField label="Height" value={f.height} unit={unit} onCommit={(v) => patch({ height: v })} />
+        <LengthField label="Post spacing" value={f.postSpacing} unit={unit} hint="Largest distance between posts (pillars for a garden wall)." onCommit={(v) => patch({ postSpacing: v })} />
+        <SelectField label="Material" value={f.material} options={materialOptions(doc, FENCE_CATS)} onChange={(v) => patch({ material: v })} />
+        <ReadOnly label="Length" value={formatLength(length, unit)} />
+        <ReadOnly label="Corners" value={String(f.points.length)} />
+      </Section>
+      <TransferSection doc={doc} from={f.level} elements={{ fences: [f.id] }} />
+      <ItemActions what="fence" />
+    </>
+  );
+}
+
+function StructureProps({ s, doc, unit }: { s: Structure; doc: Document; unit: LengthUnit }) {
+  const run = useProject((st) => st.run);
+  const patch = (p: StructurePatch) => run({ type: 'updateStructure', id: s.id, patch: p });
+  const canopy = s.kind === 'canopy';
+  const frameCats = ['metal', 'wood', 'concrete', 'paint'];
+  return (
+    <>
+      <Section title={canopy ? 'Canopy' : 'Pergola'}>
+        <LengthField label="Width" value={s.size[0]} unit={unit} hint={canopy ? 'Along the wall.' : undefined} onCommit={(v) => patch({ size: [v, s.size[1]] })} />
+        <LengthField label="Depth" value={s.size[1]} unit={unit} hint={canopy ? 'How far it sticks out from the wall.' : undefined} onCommit={(v) => patch({ size: [s.size[0], v] })} />
+        <LengthField label={canopy ? 'Height at wall' : 'Height'} value={s.height} unit={unit} onCommit={(v) => patch({ height: v })} />
+        {canopy ? (
+          <>
+            <NumberField label="Slope" value={s.pitch} suffix="°" onCommit={(v) => patch({ pitch: v })} />
+            <LengthField label="Thickness" value={s.thickness} unit={unit} onCommit={(v) => patch({ thickness: v })} />
+            <Toggle label="Front posts" value={s.posts} onChange={(v) => patch({ posts: v })} />
+          </>
+        ) : (
+          <LengthField label="Rafter spacing" value={s.spacing} unit={unit} onCommit={(v) => patch({ spacing: v })} />
+        )}
+        <SelectField label="Frame" value={s.material} options={materialOptions(doc, frameCats)} onChange={(v) => patch({ material: v })} />
+        {canopy && (
+          <SelectField label="Cover" value={s.coverMaterial} options={materialOptions(doc, ['metal', 'glass', 'roofTile', 'wood', 'concrete'])}
+            onChange={(v) => patch({ coverMaterial: v })} />
+        )}
+      </Section>
+      <Section title="Position">
+        <LengthField label="Centre X" value={s.center[0]} unit={unit} onCommit={(v) => patch({ center: [v, s.center[1]] })} />
+        <LengthField label="Centre Y" value={s.center[1]} unit={unit} onCommit={(v) => patch({ center: [s.center[0], v] })} />
+        <NumberField label="Rotation" value={s.rotation} suffix="°" onCommit={(v) => patch({ rotation: v })} />
+        <div className="flex gap-2 pb-2">
+          <button className="btn flex-1" onClick={() => patch({ rotation: (s.rotation + 270) % 360 })}>↺ 90°</button>
+          <button className="btn flex-1" onClick={() => patch({ rotation: (s.rotation + 90) % 360 })}>↻ 90°</button>
+        </div>
+      </Section>
+      <TransferSection doc={doc} from={s.level} elements={{ structures: [s.id] }} />
+      <ItemActions what={canopy ? 'canopy' : 'pergola'} />
     </>
   );
 }

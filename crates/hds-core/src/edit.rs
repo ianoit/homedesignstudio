@@ -18,6 +18,9 @@ pub enum Change {
     Stair { id: StairId, before: Option<Stair>, after: Option<Stair> },
     Roof { id: RoofId, before: Option<Roof>, after: Option<Roof> },
     Balcony { id: BalconyId, before: Option<Balcony>, after: Option<Balcony> },
+    Furniture { id: FurnitureId, before: Option<Furniture>, after: Option<Furniture> },
+    Fence { id: FenceId, before: Option<Fence>, after: Option<Fence> },
+    Structure { id: StructureId, before: Option<Structure>, after: Option<Structure> },
     Material { id: String, before: Option<Material>, after: Option<Material> },
     Levels { before: Vec<Level>, after: Vec<Level> },
     Meta { before: ProjectMeta, after: ProjectMeta },
@@ -52,6 +55,9 @@ impl ChangeSet {
                 Change::Stair { id, before, after } => set(&mut doc.stairs, *id, pick(before, after, forward)),
                 Change::Roof { id, before, after } => set(&mut doc.roofs, *id, pick(before, after, forward)),
                 Change::Balcony { id, before, after } => set(&mut doc.balconies, *id, pick(before, after, forward)),
+                Change::Furniture { id, before, after } => set(&mut doc.furniture, *id, pick(before, after, forward)),
+                Change::Fence { id, before, after } => set(&mut doc.fences, *id, pick(before, after, forward)),
+                Change::Structure { id, before, after } => set(&mut doc.structures, *id, pick(before, after, forward)),
                 Change::Material { id, before, after } => set(&mut doc.materials, id.clone(), pick(before, after, forward)),
                 Change::Levels { before, after } => doc.levels = if forward { after.clone() } else { before.clone() },
                 Change::Meta { before, after } => doc.meta = if forward { after.clone() } else { before.clone() },
@@ -83,6 +89,9 @@ impl ChangeSet {
                 Change::Annotation { before, after, .. } => out.extend(before.iter().chain(after.iter()).map(|a| a.level)),
                 Change::Roof { before, after, .. } => out.extend(before.iter().chain(after.iter()).map(|r| r.level)),
                 Change::Balcony { before, after, .. } => out.extend(before.iter().chain(after.iter()).map(|b| b.level)),
+                Change::Furniture { before, after, .. } => out.extend(before.iter().chain(after.iter()).map(|f| f.level)),
+                Change::Fence { before, after, .. } => out.extend(before.iter().chain(after.iter()).map(|f| f.level)),
+                Change::Structure { before, after, .. } => out.extend(before.iter().chain(after.iter()).map(|s| s.level)),
                 Change::Meta { .. } => {}
                 // Stairs cut openings into the floor above, so they can affect
                 // any level; regenerate all (hashing keeps rebuilds minimal).
@@ -115,6 +124,9 @@ pub struct Editor<'a> {
     stairs: BTreeMap<StairId, Option<Stair>>,
     roofs: BTreeMap<RoofId, Option<Roof>>,
     balconies: BTreeMap<BalconyId, Option<Balcony>>,
+    furniture: BTreeMap<FurnitureId, Option<Furniture>>,
+    fences: BTreeMap<FenceId, Option<Fence>>,
+    structures: BTreeMap<StructureId, Option<Structure>>,
     materials: BTreeMap<String, Option<Material>>,
     levels: Option<Vec<Level>>,
     meta: Option<ProjectMeta>,
@@ -133,6 +145,9 @@ impl<'a> Editor<'a> {
             stairs: BTreeMap::new(),
             roofs: BTreeMap::new(),
             balconies: BTreeMap::new(),
+            furniture: BTreeMap::new(),
+            fences: BTreeMap::new(),
+            structures: BTreeMap::new(),
             materials: BTreeMap::new(),
             levels: None,
             meta: None,
@@ -212,6 +227,33 @@ impl<'a> Editor<'a> {
         let prev = self.doc.balconies.remove(&id);
         self.balconies.entry(id).or_insert(prev);
     }
+    pub fn put_furniture(&mut self, f: Furniture) {
+        let prev = self.doc.furniture.get(&f.id).cloned();
+        self.furniture.entry(f.id).or_insert(prev);
+        self.doc.furniture.insert(f.id, f);
+    }
+    pub fn remove_furniture(&mut self, id: FurnitureId) {
+        let prev = self.doc.furniture.remove(&id);
+        self.furniture.entry(id).or_insert(prev);
+    }
+    pub fn put_fence(&mut self, f: Fence) {
+        let prev = self.doc.fences.get(&f.id).cloned();
+        self.fences.entry(f.id).or_insert(prev);
+        self.doc.fences.insert(f.id, f);
+    }
+    pub fn remove_fence(&mut self, id: FenceId) {
+        let prev = self.doc.fences.remove(&id);
+        self.fences.entry(id).or_insert(prev);
+    }
+    pub fn put_structure(&mut self, s: Structure) {
+        let prev = self.doc.structures.get(&s.id).cloned();
+        self.structures.entry(s.id).or_insert(prev);
+        self.doc.structures.insert(s.id, s);
+    }
+    pub fn remove_structure(&mut self, id: StructureId) {
+        let prev = self.doc.structures.remove(&id);
+        self.structures.entry(id).or_insert(prev);
+    }
     pub fn put_material(&mut self, m: Material) {
         let prev = self.doc.materials.get(&m.id).cloned();
         self.materials.entry(m.id.clone()).or_insert(prev);
@@ -273,6 +315,18 @@ impl<'a> Editor<'a> {
             let after = doc.balconies.get(&id).cloned();
             if before != after { changes.push(Change::Balcony { id, before, after }); }
         }
+        for (id, before) in self.furniture {
+            let after = doc.furniture.get(&id).cloned();
+            if before != after { changes.push(Change::Furniture { id, before, after }); }
+        }
+        for (id, before) in self.fences {
+            let after = doc.fences.get(&id).cloned();
+            if before != after { changes.push(Change::Fence { id, before, after }); }
+        }
+        for (id, before) in self.structures {
+            let after = doc.structures.get(&id).cloned();
+            if before != after { changes.push(Change::Structure { id, before, after }); }
+        }
         for (id, before) in self.materials {
             let after = doc.materials.get(&id).cloned();
             if before != after { changes.push(Change::Material { id, before, after }); }
@@ -291,7 +345,10 @@ impl<'a> Editor<'a> {
 
     /// Restore every touched entity (used when a command fails mid-way).
     pub fn rollback(self) {
-        let Editor { doc, walls, openings, tags, columns, annotations, stairs, roofs, balconies, materials, levels, meta, settings } = self;
+        let Editor { doc, walls, openings, tags, columns, annotations, stairs, roofs, balconies, furniture, fences, structures, materials, levels, meta, settings } = self;
+        for (k, v) in furniture { set(&mut doc.furniture, k, v); }
+        for (k, v) in fences { set(&mut doc.fences, k, v); }
+        for (k, v) in structures { set(&mut doc.structures, k, v); }
         for (k, v) in roofs { set(&mut doc.roofs, k, v); }
         for (k, v) in balconies { set(&mut doc.balconies, k, v); }
         for (k, v) in stairs { set(&mut doc.stairs, k, v); }

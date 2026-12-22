@@ -4,7 +4,7 @@
  * this file adds UI constants and the app-shell `Bootstrap` type.
  */
 export type * from './generated';
-import type { Mesh, RecentEntry, RecoveryInfo, RoomKind, RoofShape, FacadeStyle, Update } from './generated';
+import type { FenceStyle, Mesh, RecentEntry, RecoveryInfo, RoomKind, RoofShape, FacadeStyle, Update } from './generated';
 
 export type Vec2 = [number, number];
 export type Id = string;
@@ -26,6 +26,14 @@ export const ROOM_KINDS: { kind: RoomKind; label: string }[] = [
   { kind: 'office', label: 'Office' },
   { kind: 'storage', label: 'Storage room' },
   { kind: 'balcony', label: 'Balcony' },
+];
+
+export const FENCE_STYLES: { style: FenceStyle; label: string }[] = [
+  { style: 'picket', label: 'Picket' },
+  { style: 'slats', label: 'Horizontal slats' },
+  { style: 'panel', label: 'Solid panels' },
+  { style: 'rail', label: 'Ranch rails' },
+  { style: 'masonry', label: 'Garden wall' },
 ];
 
 export const ROOF_SHAPES: { shape: RoofShape; label: string }[] = [

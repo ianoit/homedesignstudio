@@ -12,6 +12,7 @@ import { DrawingPane } from './features/floor-plan/DrawingPane';
 import { Viewport3D } from './features/viewport-3d/Viewport3D';
 import { PropertiesPanel } from './features/properties/PropertiesPanel';
 import { newProject, openProject, openProjectPath, saveProject, saveProjectAs } from './features/project/actions';
+import { deleteSelection, duplicateSelection, rotateSelection } from './features/project/selection';
 
 export default function App() {
   const snapshot = useProject((s) => s.snapshot);
@@ -74,12 +75,13 @@ export default function App() {
   // Global keyboard shortcuts.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const inField = (e.target as HTMLElement)?.closest('input,textarea,select');
+      const inField = e.target instanceof Element && e.target.closest('input,textarea,select');
       const mod = e.metaKey || e.ctrlKey;
       const k = e.key.toLowerCase();
-      const { undo, redo, run } = useProject.getState();
+      const { undo, redo } = useProject.getState();
       if (mod) {
-        if (k === 'z' && !e.shiftKey && !inField) { e.preventDefault(); void undo(); }
+        if (k === 'd' && !inField) { e.preventDefault(); void duplicateSelection(); }
+        else if (k === 'z' && !e.shiftKey && !inField) { e.preventDefault(); void undo(); }
         else if ((k === 'z' && e.shiftKey) || k === 'y') { if (!inField) { e.preventDefault(); void redo(); } }
         else if (k === 's') { e.preventDefault(); void (e.shiftKey ? saveProjectAs() : saveProject()); }
         else if (k === 'o') { e.preventDefault(); void openProject(); }
@@ -88,17 +90,13 @@ export default function App() {
       }
       if (inField) return;
       if (k === 'delete' || k === 'backspace') {
-        const sel = useEditor.getState().selection;
-        if (sel?.type === 'wall') void run({ type: 'deleteElements', walls: [sel.id] });
-        else if (sel?.type === 'opening') void run({ type: 'deleteElements', openings: [sel.id] });
-        else if (sel?.type === 'stair') void run({ type: 'deleteElements', stairs: [sel.id] });
-        else if (sel?.type === 'column') void run({ type: 'deleteElements', columns: [sel.id] });
-        else if (sel?.type === 'annotation') void run({ type: 'deleteElements', annotations: [sel.id] });
-        else if (sel?.type === 'roof') void run({ type: 'deleteElements', roofs: [sel.id] });
-        else if (sel?.type === 'balcony') void run({ type: 'deleteElements', balconies: [sel.id] });
-        else return;
-        useEditor.getState().select(null);
-        e.preventDefault();
+        if (deleteSelection()) e.preventDefault();
+        return;
+      }
+      // [ and ] turn furniture and structures by 90° (Alt: 15°).
+      if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
+        const step = e.altKey ? 15 : 90;
+        if (rotateSelection(e.code === 'BracketRight' ? step : -step)) e.preventDefault();
         return;
       }
       if (TOOL_KEYS[k]) useEditor.getState().setTool(TOOL_KEYS[k]);
