@@ -11,67 +11,11 @@ import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { useProject, type SceneEntry } from '../../stores/project';
 import { useEditor, type CameraPreset } from '../../stores/editor';
 import { useCurrentLevel } from '../../stores/selectors';
-import type { Material, Room } from '../../types/model';
-import { parsePattern, proceduralTexture } from '../../lib/textures';
+import type { Room } from '../../types/model';
+import { MaterialPool, buildGeometry } from '../../lib/materials3d';
 
-const materialCache = new Map<string, THREE.MeshStandardMaterial>();
-/** Keys requested during the current render; used to evict stale materials. */
-const usedKeys = new Set<string>();
-
-/** Dispose materials (and their texture clones) not used by the last render. */
-function evictUnusedMaterials() {
-  for (const [key, mat] of materialCache) {
-    if (usedKeys.has(key)) continue;
-    mat.map?.dispose();
-    mat.dispose();
-    materialCache.delete(key);
-  }
-  usedKeys.clear();
-}
-
-function getMaterial(m: Material | undefined, color: string | null, highlight: boolean): THREE.MeshStandardMaterial {
-  const key = `${m?.id ?? 'none'}|${m?.color}|${m?.roughness}|${m?.metalness}|${m?.opacity}|${m?.texture}|${m?.textureScale}|${m?.textureRotation}|${color ?? ''}|${highlight}`;
-  usedKeys.add(key);
-  let mat = materialCache.get(key);
-  if (!mat) {
-    const opacity = m?.opacity ?? 1;
-    mat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(color ?? m?.color ?? '#cccccc'),
-      roughness: m?.roughness ?? 0.8,
-      metalness: m?.metalness ?? 0,
-      transparent: opacity < 1,
-      opacity,
-      depthWrite: opacity >= 1,
-      side: THREE.FrontSide,
-      emissive: highlight ? new THREE.Color('#2f8f76') : new THREE.Color('#000000'),
-      emissiveIntensity: highlight ? 0.35 : 0,
-    });
-    const pattern = parsePattern(m?.texture ?? null);
-    if (pattern && m) {
-      // Texture carries the colour; the material colour becomes white.
-      const map = proceduralTexture(pattern, color ?? m.color).clone();
-      map.needsUpdate = true;
-      const rep = 1 / Math.max(0.01, m.textureScale);
-      map.repeat.set(rep, rep);
-      map.rotation = (m.textureRotation * Math.PI) / 180;
-      mat.map = map;
-      mat.color.set('#ffffff');
-    }
-    materialCache.set(key, mat);
-  }
-  return mat;
-}
-
-function buildGeometry(e: SceneEntry['element']): THREE.BufferGeometry {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(e.mesh.positions, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(e.mesh.normals, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(e.mesh.uvs, 2));
-  g.setIndex(e.mesh.indices);
-  g.computeBoundingSphere();
-  g.computeBoundingBox();
-  return g;
-}
+// One material pool for this view (see lib/materials3d.ts).
+const pool = new MaterialPool();
 
 const ElementMesh = memo(function ElementMesh({ entry, material, onPick }: {
   entry: SceneEntry;
@@ -184,7 +128,7 @@ export function Viewport3D() {
   // After each commit, free GPU materials that are no longer referenced
   // (e.g. after editing a material's colour many times).
   useEffect(() => {
-    evictUnusedMaterials();
+    pool.evictUnused();
   });
 
   const roomByKey = useMemo(() => new Map<string, Room>((rooms ?? []).map((r) => [r.key, r])), [rooms]);
@@ -232,7 +176,7 @@ export function Viewport3D() {
           const el = entry.element;
           if (!visibleLevels.has(el.level)) return null;
           if (el.kind === 'ceiling' && !showCeilings) return null;
-          const mat = getMaterial(doc?.materials[el.material], el.color, isSelected(entry));
+          const mat = pool.get(doc?.materials[el.material], el.color, isSelected(entry));
           return <ElementMesh key={el.key} entry={entry} material={mat} onPick={onPick} />;
         })}
         <GizmoHelper alignment="bottom-right" margin={[64, 64]}>

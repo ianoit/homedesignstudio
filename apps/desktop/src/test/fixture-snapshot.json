@@ -1,0 +1,717 @@
+{
+  "canRedo": false,
+  "canUndo": true,
+  "dirty": true,
+  "document": {
+    "annotations": {},
+    "balconies": {},
+    "columns": {},
+    "formatVersion": 1,
+    "levels": [
+      {
+        "elevation": 0.0,
+        "height": 3.0,
+        "id": "304529fd-a0b2-46bb-8e99-7074881b8ec5",
+        "name": "Ground floor",
+        "slabThickness": 0.12,
+        "visible": true
+      }
+    ],
+    "materials": {
+      "brick-red": {
+        "category": "brick",
+        "color": "#9a4a34",
+        "id": "brick-red",
+        "metalness": 0.0,
+        "name": "Red brick",
+        "opacity": 1.0,
+        "roughness": 0.95,
+        "texture": "procedural:brick",
+        "textureRotation": 0.0,
+        "textureScale": 0.8
+      },
+      "ceramic-dark": {
+        "category": "ceramic",
+        "color": "#5d5a55",
+        "id": "ceramic-dark",
+        "metalness": 0.0,
+        "name": "Dark ceramic tile",
+        "opacity": 1.0,
+        "roughness": 0.4,
+        "texture": "procedural:tiles",
+        "textureRotation": 0.0,
+        "textureScale": 0.6
+      },
+      "ceramic-light": {
+        "category": "ceramic",
+        "color": "#e6e2da",
+        "id": "ceramic-light",
+        "metalness": 0.0,
+        "name": "Light ceramic tile",
+        "opacity": 1.0,
+        "roughness": 0.35,
+        "texture": "procedural:tiles",
+        "textureRotation": 0.0,
+        "textureScale": 1.2
+      },
+      "concrete": {
+        "category": "concrete",
+        "color": "#9c9a96",
+        "id": "concrete",
+        "metalness": 0.0,
+        "name": "Exposed concrete",
+        "opacity": 1.0,
+        "roughness": 0.95,
+        "texture": "procedural:concrete",
+        "textureRotation": 0.0,
+        "textureScale": 2.0
+      },
+      "glass-clear": {
+        "category": "glass",
+        "color": "#cfe6f0",
+        "id": "glass-clear",
+        "metalness": 0.0,
+        "name": "Clear glass",
+        "opacity": 0.3,
+        "roughness": 0.05,
+        "texture": null,
+        "textureRotation": 0.0,
+        "textureScale": 1.0
+      },
+      "granite-dark": {
+        "category": "granite",
+        "color": "#3f3f42",
+        "id": "granite-dark",
+        "metalness": 0.0,
+        "name": "Dark granite",
+        "opacity": 1.0,
+        "roughness": 0.4,
+        "texture": "procedural:speckle",
+        "textureRotation": 0.0,
+        "textureScale": 0.6
+      },
+      "grass": {
+        "category": "grass",
+        "color": "#6f9a4a",
+        "id": "grass",
+        "metalness": 0.0,
+        "name": "Grass",
+        "opacity": 1.0,
+        "roughness": 1.0,
+        "texture": "procedural:grass",
+        "textureRotation": 0.0,
+        "textureScale": 1.0
+      },
+      "marble-white": {
+        "category": "marble",
+        "color": "#ecebe7",
+        "id": "marble-white",
+        "metalness": 0.0,
+        "name": "White marble",
+        "opacity": 1.0,
+        "roughness": 0.25,
+        "texture": "procedural:marble",
+        "textureRotation": 0.0,
+        "textureScale": 1.2
+      },
+      "metal-aluminium": {
+        "category": "metal",
+        "color": "#b8bcc0",
+        "id": "metal-aluminium",
+        "metalness": 0.9,
+        "name": "Aluminium",
+        "opacity": 1.0,
+        "roughness": 0.35,
+        "texture": null,
+        "textureRotation": 0.0,
+        "textureScale": 1.0
+      },
+      "metal-black": {
+        "category": "metal",
+        "color": "#2b2b2d",
+        "id": "metal-black",
+        "metalness": 0.8,
+        "name": "Black steel",
+        "opacity": 1.0,
+        "roughness": 0.45,
+        "texture": null,
+        "textureRotation": 0.0,
+        "textureScale": 1.0
+      },
+      "metal-white": {
+        "category": "metal",
+        "color": "#eeeeec",
+        "id": "metal-white",
+        "metalness": 0.3,
+        "name": "White metal",
+        "opacity": 1.0,
+        "roughness": 0.4,
+        "texture": null,
+        "textureRotation": 0.0,
+        "textureScale": 1.0
+      },
+      "paint-sage": {
+        "category": "paint",
+        "color": "#a7b59e",
+        "id": "paint-sage",
+        "metalness": 0.0,
+        "name": "Sage paint",
+        "opacity": 1.0,
+        "roughness": 0.9,
+        "texture": null,
+        "textureRotation": 0.0,
+        "textureScale": 1.0
+      },
+      "paint-warm-grey": {
+        "category": "paint",
+        "color": "#c9c3b8",
+        "id": "paint-warm-grey",
+        "metalness": 0.0,
+        "name": "Warm grey paint",
+        "opacity": 1.0,
+        "roughness": 0.9,
+        "texture": null,
+        "textureRotation": 0.0,
+        "textureScale": 1.0
+      },
+      "paint-white": {
+        "category": "paint",
+        "color": "#f2f0eb",
+        "id": "paint-white",
+        "metalness": 0.0,
+        "name": "White paint",
+        "opacity": 1.0,
+        "roughness": 0.9,
+        "texture": null,
+        "textureRotation": 0.0,
+        "textureScale": 1.0
+      },
+      "plaster-cream": {
+        "category": "paint",
+        "color": "#ecdfc2",
+        "id": "plaster-cream",
+        "metalness": 0.0,
+        "name": "Cream plaster",
+        "opacity": 1.0,
+        "roughness": 0.95,
+        "texture": "procedural:plaster",
+        "textureRotation": 0.0,
+        "textureScale": 1.5
+      },
+      "plaster-exterior": {
+        "category": "paint",
+        "color": "#e4ddd0",
+        "id": "plaster-exterior",
+        "metalness": 0.0,
+        "name": "Exterior plaster",
+        "opacity": 1.0,
+        "roughness": 0.95,
+        "texture": "procedural:plaster",
+        "textureRotation": 0.0,
+        "textureScale": 1.5
+      },
+      "plaster-white": {
+        "category": "paint",
+        "color": "#f1efea",
+        "id": "plaster-white",
+        "metalness": 0.0,
+        "name": "White plaster",
+        "opacity": 1.0,
+        "roughness": 0.95,
+        "texture": "procedural:plaster",
+        "textureRotation": 0.0,
+        "textureScale": 1.5
+      },
+      "roof-clay": {
+        "category": "roofTile",
+        "color": "#a5532f",
+        "id": "roof-clay",
+        "metalness": 0.0,
+        "name": "Clay roof tile",
+        "opacity": 1.0,
+        "roughness": 0.85,
+        "texture": "procedural:roofTiles",
+        "textureRotation": 0.0,
+        "textureScale": 0.9
+      },
+      "roof-metal-grey": {
+        "category": "roofTile",
+        "color": "#5b6066",
+        "id": "roof-metal-grey",
+        "metalness": 0.5,
+        "name": "Grey metal roofing",
+        "opacity": 1.0,
+        "roughness": 0.45,
+        "texture": null,
+        "textureRotation": 0.0,
+        "textureScale": 1.0
+      },
+      "roof-slate": {
+        "category": "roofTile",
+        "color": "#3d4148",
+        "id": "roof-slate",
+        "metalness": 0.0,
+        "name": "Slate roof tile",
+        "opacity": 1.0,
+        "roughness": 0.7,
+        "texture": "procedural:roofTiles",
+        "textureRotation": 0.0,
+        "textureScale": 0.6
+      },
+      "roof-terracotta": {
+        "category": "roofTile",
+        "color": "#c0673d",
+        "id": "roof-terracotta",
+        "metalness": 0.0,
+        "name": "Terracotta roof tile",
+        "opacity": 1.0,
+        "roughness": 0.85,
+        "texture": "procedural:roofTiles",
+        "textureRotation": 0.0,
+        "textureScale": 0.9
+      },
+      "stone-natural": {
+        "category": "stone",
+        "color": "#8c8273",
+        "id": "stone-natural",
+        "metalness": 0.0,
+        "name": "Natural stone",
+        "opacity": 1.0,
+        "roughness": 0.9,
+        "texture": "procedural:stone",
+        "textureRotation": 0.0,
+        "textureScale": 1.2
+      },
+      "wood-cladding": {
+        "category": "wood",
+        "color": "#9b6b43",
+        "id": "wood-cladding",
+        "metalness": 0.0,
+        "name": "Wood cladding",
+        "opacity": 1.0,
+        "roughness": 0.75,
+        "texture": "procedural:wood",
+        "textureRotation": 0.0,
+        "textureScale": 0.8
+      },
+      "wood-oak": {
+        "category": "wood",
+        "color": "#b98a5a",
+        "id": "wood-oak",
+        "metalness": 0.0,
+        "name": "Oak wood",
+        "opacity": 1.0,
+        "roughness": 0.7,
+        "texture": "procedural:wood",
+        "textureRotation": 0.0,
+        "textureScale": 1.2
+      },
+      "wood-walnut": {
+        "category": "wood",
+        "color": "#6b4a33",
+        "id": "wood-walnut",
+        "metalness": 0.0,
+        "name": "Walnut wood",
+        "opacity": 1.0,
+        "roughness": 0.65,
+        "texture": "procedural:wood",
+        "textureRotation": 0.0,
+        "textureScale": 1.2
+      }
+    },
+    "meta": {
+      "createdUnix": 1797948376,
+      "description": "",
+      "modifiedUnix": 1797948376,
+      "name": "UI test house"
+    },
+    "openings": {
+      "d32c0ec8-cfc8-43c5-b605-52d63985026a": {
+        "flip": false,
+        "height": 1.2,
+        "id": "d32c0ec8-cfc8-43c5-b605-52d63985026a",
+        "kind": "window",
+        "offset": 2.0,
+        "sill": 0.9,
+        "wall": "6bfee05f-6c62-4a38-9b7e-1e989eaf1e75",
+        "width": 1.2
+      }
+    },
+    "roofs": {
+      "d7321327-a68f-46dd-8bb4-937efb892ab1": {
+        "baseOffset": 0.0,
+        "center": [
+          5.0,
+          4.0
+        ],
+        "id": "d7321327-a68f-46dd-8bb4-937efb892ab1",
+        "level": "304529fd-a0b2-46bb-8e99-7074881b8ec5",
+        "material": "roof-clay",
+        "outline": null,
+        "overhang": 0.5,
+        "pitch": 30.0,
+        "rotation": 180.0,
+        "shape": "hip",
+        "size": [
+          10.15,
+          8.15
+        ],
+        "thickness": 0.12
+      }
+    },
+    "roomTags": {},
+    "settings": {
+      "defaultExteriorMaterial": "plaster-exterior",
+      "defaultFloorMaterial": "wood-oak",
+      "defaultLevelHeight": 3.0,
+      "defaultWallMaterial": "paint-white",
+      "displayUnit": "meters",
+      "doorMaterial": "wood-walnut",
+      "exteriorWallThickness": 0.15,
+      "facadeStyle": null,
+      "gridSize": 0.1,
+      "interiorWallThickness": 0.1,
+      "slabThickness": 0.12,
+      "windowFrameMaterial": "metal-aluminium"
+    },
+    "stairs": {},
+    "walls": {
+      "2ce842a1-db07-405c-992b-5e748c3662b8": {
+        "color": null,
+        "end": [
+          10.0,
+          0.0
+        ],
+        "exteriorMaterial": null,
+        "height": null,
+        "id": "2ce842a1-db07-405c-992b-5e748c3662b8",
+        "kind": "exterior",
+        "level": "304529fd-a0b2-46bb-8e99-7074881b8ec5",
+        "material": "paint-white",
+        "start": [
+          0.0,
+          0.0
+        ],
+        "structural": true,
+        "thickness": 0.15
+      },
+      "431e83ce-e83b-4871-a34a-970dfc0625b5": {
+        "color": null,
+        "end": [
+          10.0,
+          8.0
+        ],
+        "exteriorMaterial": null,
+        "height": null,
+        "id": "431e83ce-e83b-4871-a34a-970dfc0625b5",
+        "kind": "exterior",
+        "level": "304529fd-a0b2-46bb-8e99-7074881b8ec5",
+        "material": "paint-white",
+        "start": [
+          10.0,
+          0.0
+        ],
+        "structural": true,
+        "thickness": 0.15
+      },
+      "5bedc983-a1ce-441e-9ffb-1ccd36a8ded0": {
+        "color": null,
+        "end": [
+          0.0,
+          0.0
+        ],
+        "exteriorMaterial": null,
+        "height": null,
+        "id": "5bedc983-a1ce-441e-9ffb-1ccd36a8ded0",
+        "kind": "exterior",
+        "level": "304529fd-a0b2-46bb-8e99-7074881b8ec5",
+        "material": "paint-white",
+        "start": [
+          0.0,
+          8.0
+        ],
+        "structural": true,
+        "thickness": 0.15
+      },
+      "6bfee05f-6c62-4a38-9b7e-1e989eaf1e75": {
+        "color": null,
+        "end": [
+          0.0,
+          8.0
+        ],
+        "exteriorMaterial": null,
+        "height": null,
+        "id": "6bfee05f-6c62-4a38-9b7e-1e989eaf1e75",
+        "kind": "exterior",
+        "level": "304529fd-a0b2-46bb-8e99-7074881b8ec5",
+        "material": "paint-white",
+        "start": [
+          10.0,
+          8.0
+        ],
+        "structural": true,
+        "thickness": 0.15
+      },
+      "9dfd2cce-f7f0-4e11-984a-268e647c85af": {
+        "color": null,
+        "end": [
+          6.0,
+          8.0
+        ],
+        "exteriorMaterial": null,
+        "height": null,
+        "id": "9dfd2cce-f7f0-4e11-984a-268e647c85af",
+        "kind": "interior",
+        "level": "304529fd-a0b2-46bb-8e99-7074881b8ec5",
+        "material": "paint-white",
+        "start": [
+          6.0,
+          0.0
+        ],
+        "structural": false,
+        "thickness": 0.1
+      }
+    }
+  },
+  "filePath": null,
+  "redoLabel": null,
+  "revision": 4,
+  "roofs": [
+    {
+      "arrow": null,
+      "eave": [
+        [
+          10.575000000000001,
+          8.575
+        ],
+        [
+          -0.5749999999999993,
+          8.575000000000001
+        ],
+        [
+          -0.5750000000000011,
+          -0.5749999999999993
+        ],
+        [
+          10.575,
+          -0.5750000000000011
+        ]
+      ],
+      "id": "d7321327-a68f-46dd-8bb4-937efb892ab1",
+      "level": "304529fd-a0b2-46bb-8e99-7074881b8ec5",
+      "lines": [
+        [
+          [
+            -0.5749999999999993,
+            8.575000000000001
+          ],
+          [
+            4.0,
+            4.0
+          ]
+        ],
+        [
+          [
+            4.0,
+            4.0
+          ],
+          [
+            6.0,
+            4.0
+          ]
+        ],
+        [
+          [
+            6.0,
+            4.0
+          ],
+          [
+            10.575000000000001,
+            8.575
+          ]
+        ],
+        [
+          [
+            10.575,
+            -0.5750000000000011
+          ],
+          [
+            6.0,
+            4.0
+          ]
+        ],
+        [
+          [
+            4.0,
+            4.0
+          ],
+          [
+            -0.5750000000000011,
+            -0.5749999999999993
+          ]
+        ]
+      ],
+      "ridgeHeight": 2.4912664115532346,
+      "walls": [
+        [
+          10.075000000000001,
+          8.075
+        ],
+        [
+          -0.07499999999999929,
+          8.075000000000001
+        ],
+        [
+          -0.07500000000000107,
+          -0.07499999999999929
+        ],
+        [
+          10.075,
+          -0.07500000000000107
+        ]
+      ]
+    }
+  ],
+  "rooms": [
+    {
+      "boundary": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          6.0,
+          0.0
+        ],
+        [
+          6.0,
+          8.0
+        ],
+        [
+          0.0,
+          8.0
+        ]
+      ],
+      "floorMaterial": "wood-oak",
+      "grossArea": 48.0,
+      "holes": [],
+      "inner": [
+        [
+          0.075,
+          0.07500000000000018
+        ],
+        [
+          5.95,
+          0.075
+        ],
+        [
+          5.95,
+          7.925
+        ],
+        [
+          0.07500000000000018,
+          7.925
+        ]
+      ],
+      "innerHoles": [],
+      "interiorPoint": [
+        3.0125,
+        4.0
+      ],
+      "key": "geo:304529fd-a0b2-46bb-8e99-7074881b8ec5:3.01:4.00",
+      "kind": "generic",
+      "level": "304529fd-a0b2-46bb-8e99-7074881b8ec5",
+      "name": "Room 1",
+      "netArea": 46.11875,
+      "perimeter": 27.450000000000003,
+      "size": [
+        5.875,
+        7.85
+      ],
+      "sources": [
+        0,
+        2,
+        3,
+        4
+      ],
+      "tag": null,
+      "walls": [
+        "2ce842a1-db07-405c-992b-5e748c3662b8",
+        "5bedc983-a1ce-441e-9ffb-1ccd36a8ded0",
+        "6bfee05f-6c62-4a38-9b7e-1e989eaf1e75",
+        "9dfd2cce-f7f0-4e11-984a-268e647c85af"
+      ]
+    },
+    {
+      "boundary": [
+        [
+          6.0,
+          0.0
+        ],
+        [
+          10.0,
+          0.0
+        ],
+        [
+          10.0,
+          8.0
+        ],
+        [
+          6.0,
+          8.0
+        ]
+      ],
+      "floorMaterial": "wood-oak",
+      "grossArea": 32.0,
+      "holes": [],
+      "inner": [
+        [
+          6.05,
+          0.07500000000000018
+        ],
+        [
+          9.925,
+          0.075
+        ],
+        [
+          9.925,
+          7.925
+        ],
+        [
+          6.05,
+          7.925
+        ]
+      ],
+      "innerHoles": [],
+      "interiorPoint": [
+        7.987500000000003,
+        4.000000000000001
+      ],
+      "key": "geo:304529fd-a0b2-46bb-8e99-7074881b8ec5:7.99:4.00",
+      "kind": "generic",
+      "level": "304529fd-a0b2-46bb-8e99-7074881b8ec5",
+      "name": "Room 2",
+      "netArea": 30.418749999999992,
+      "perimeter": 23.450000000000003,
+      "size": [
+        3.875000000000001,
+        7.85
+      ],
+      "sources": [
+        0,
+        1,
+        3,
+        4
+      ],
+      "tag": null,
+      "walls": [
+        "2ce842a1-db07-405c-992b-5e748c3662b8",
+        "431e83ce-e83b-4871-a34a-970dfc0625b5",
+        "6bfee05f-6c62-4a38-9b7e-1e989eaf1e75",
+        "9dfd2cce-f7f0-4e11-984a-268e647c85af"
+      ]
+    }
+  ],
+  "stairs": [],
+  "undoLabel": "Add roof"
+}

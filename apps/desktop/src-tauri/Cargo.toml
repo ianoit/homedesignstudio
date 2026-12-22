@@ -18,5 +18,6 @@ tauri-plugin-dialog = "~2.6"
 serde.workspace = true
 serde_json.workspace = true
 hds-core.workspace = true
+hds-geometry.workspace = true
 hds-building.workspace = true
 hds-project.workspace = true

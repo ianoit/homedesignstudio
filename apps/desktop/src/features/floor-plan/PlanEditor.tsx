@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Annotation, AnnotationKind, Opening, OpeningKind, Room, Vec2, Wall } from '../../types/model';
-import { columnOutline, dimensionLine, rectOutline, roofPlan } from '../../lib/shapes';
+import { columnOutline, dimensionLine, rectOutline } from '../../lib/shapes';
 import { useEditor } from '../../stores/editor';
 import { useProject } from '../../stores/project';
 import { useCurrentLevel, useLevelRooms, useLevelWalls } from '../../stores/selectors';
@@ -44,7 +44,8 @@ export function PlanEditor() {
 
   const columns = useMemo(() => (doc && level ? Object.values(doc.columns).filter((c) => c.level === level.id) : []), [doc, level]);
   const annotations = useMemo(() => (doc && level ? Object.values(doc.annotations).filter((a) => a.level === level.id) : []), [doc, level]);
-  const roofs = useMemo(() => (doc && level ? Object.values(doc.roofs).filter((r) => r.level === level.id) : []), [doc, level]);
+  const roofInfos = useProject((s) => s.snapshot?.roofs);
+  const roofs = useMemo(() => (roofInfos ?? []).filter((r) => r.level === level?.id), [roofInfos, level]);
   const balconies = useMemo(() => (doc && level ? Object.values(doc.balconies).filter((b) => b.level === level.id) : []), [doc, level]);
   const balconyKind = useEditor((s) => s.balconyKind);
   const [dimStart, setDimStart] = useState<Vec2 | null>(null);
@@ -73,7 +74,7 @@ export function PlanEditor() {
   }, [doc]);
 
   const svgRef = useRef<SVGSVGElement>(null);
-  const [size, setSize] = useState({ w: 800, h: 600 });
+  const [size, setSize] = useState({ w: 0, h: 0 }) // until measured; fitting waits for the real size;
   const [view, setView] = useState<View>({ x: 5, y: 4, s: 60 });
   const [chain, setChain] = useState<Vec2[]>([]);
   const [hover, setHover] = useState<SnapResult | null>(null);
@@ -221,10 +222,9 @@ export function PlanEditor() {
       for (const r of roofs) {
         // Roofs cover the whole plan, so they are picked on their outline,
         // ridge/hip lines or overhang band — clicks inside rooms still select rooms.
-        const plan = roofPlan(r);
-        const ring = plan.eave.map((q, i) => [q, plan.eave[(i + 1) % 4]] as [Vec2, Vec2]);
-        const nearLine = [...ring, ...plan.lines].some(([a, b]) => distToSegment(p, a, b) < tol * 1.5);
-        const inBand = pointInPolygon(p, plan.eave) && !pointInPolygon(p, rectOutline(r.center, r.size, r.rotation));
+        const ring = r.eave.map((q, i) => [q, r.eave[(i + 1) % r.eave.length]] as [Vec2, Vec2]);
+        const nearLine = [...ring, ...r.lines].some(([a, b]) => distToSegment(p, a, b) < tol * 1.5);
+        const inBand = pointInPolygon(p, r.eave) && !pointInPolygon(p, r.walls);
         if (nearLine || inBand) return { type: 'roof' as const, id: r.id };
       }
       // Smallest room first so islands (closets) win over their host room.
@@ -630,13 +630,14 @@ export function PlanEditor() {
 
         {roofs.map((r) => {
           const off = drag?.kind === 'moveItem' && drag.item.id === r.id ? drag.delta : ([0, 0] as Vec2);
-          const plan = roofPlan({ ...r, center: add(r.center, off) });
           const sel = selection?.type === 'roof' && selection.id === r.id;
           const color = sel ? 'var(--accent)' : '#b4552f';
+          const arrow = r.arrow;
           return (
-            <g key={r.id} stroke={color} fill="none" strokeWidth={(sel ? 2.5 : 1.5) * px} pointerEvents="none">
-              <polygon points={plan.eave.map((q) => q.join(',')).join(' ')} strokeDasharray={`${8 * px} ${4 * px}`} fill={sel ? 'var(--accent)' : 'none'} fillOpacity={0.06} />
-              {plan.lines.map(([a, b], i) => <line key={i} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} strokeDasharray={`${3 * px} ${3 * px}`} />)}
+            <g key={r.id} stroke={color} fill="none" strokeWidth={(sel ? 2.5 : 1.5) * px} pointerEvents="none" transform={`translate(${off[0]} ${off[1]})`}>
+              <polygon points={r.eave.map((q) => q.join(',')).join(' ')} strokeDasharray={`${8 * px} ${4 * px}`} fill={sel ? 'var(--accent)' : 'none'} fillOpacity={0.06} />
+              {r.lines.map(([a, b], i) => <line key={i} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} strokeDasharray={`${3 * px} ${3 * px}`} />)}
+              {arrow && <ArrowLine a={arrow[0]} b={arrow[1]} px={px} />}
             </g>
           );
         })}
@@ -763,6 +764,16 @@ function OpeningSymbol({ wall, o, px, selected, preview, rooms }: { wall: Wall; 
       {symbol}
     </g>
   );
+}
+
+/** Up-slope arrow of a shed roof. */
+function ArrowLine({ a, b, px }: { a: Vec2; b: Vec2; px: number }) {
+  const d = normalize(sub(b, a));
+  const n: Vec2 = [-d[1], d[0]];
+  const s = 10 * px;
+  const l = add(sub(b, scale(d, s)), scale(n, s * 0.6));
+  const r = sub(sub(b, scale(d, s)), scale(n, s * 0.6));
+  return <polyline points={[a, b, l, b, r].map((q) => q.join(',')).join(' ')} />;
 }
 
 function WallDimension({ w, toScreen, unit, s }: { w: Wall; toScreen: (p: Vec2) => Vec2; unit: Parameters<typeof formatLength>[1]; s: number }) {

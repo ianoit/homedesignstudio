@@ -1,0 +1,60 @@
+//! TypeScript bindings for the IPC protocol, generated from the Rust types.
+//!
+//! The committed file `apps/desktop/src/types/generated.ts` must match the
+//! Rust definitions; this test fails when it is stale. Regenerate with:
+//! `HDS_UPDATE_BINDINGS=1 cargo test -p hds-building --test bindings`
+use ts_rs::TS;
+
+macro_rules! decls {
+    ($($t:ty),* $(,)?) => {
+        vec![$(format!("export {}", <$t as TS>::decl())),*]
+    };
+}
+
+fn generate() -> String {
+    use hds_building::*;
+    use hds_core::commands::*;
+    use hds_core::*;
+    let items = decls![
+        // Identifiers
+        LevelId, WallId, OpeningId, RoomTagId, ColumnId, AnnotationId, StairId, RoofId, BalconyId,
+        // Document
+        Document, ProjectMeta, LengthUnit, Settings, Level, WallKind, Wall, OpeningKind, Opening,
+        RoomKind, RoomTag, ColumnShape, Column, StairShape, TurnSide, Stair, RoofShape, Roof,
+        BalconyKind, Balcony, FacadeStyle, AnnotationKind, Annotation, MaterialCategory, Material,
+        // Commands
+        Command, WallPatch, OpeningPatch, LevelPatch, SettingsPatch, ColumnPatch, StairPatch,
+        RoofPatch, BalconyPatch, ElementSet, WallAnchor,
+        // Derived state and scene
+        Snapshot, Update, Room, hds_floorplan::DetectedRoom, StairInfo, stairs::Step, RoofInfo,
+        ElementKind, SceneElement, ScenePatch, hds_geometry::mesh::Mesh,
+        // Project files
+        hds_project::RecoveryInfo, hds_project::RecentEntry,
+    ];
+    let mut out = String::from(
+        "// Generated from the Rust protocol types by crates/hds-building/tests/bindings.rs.\n\
+         // Do not edit. Regenerate: HDS_UPDATE_BINDINGS=1 cargo test -p hds-building --test bindings\n\
+         /* eslint-disable */\n\n",
+    );
+    for d in items {
+        out.push_str(&d);
+        out.push_str("\n\n");
+    }
+    out
+}
+
+#[test]
+fn typescript_bindings_are_up_to_date() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/desktop/src/types/generated.ts");
+    let fresh = generate();
+    if std::env::var_os("HDS_UPDATE_BINDINGS").is_some() {
+        std::fs::write(&path, &fresh).unwrap();
+        return;
+    }
+    let current = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        current == fresh,
+        "{} is out of date with the Rust types. Run: HDS_UPDATE_BINDINGS=1 cargo test -p hds-building --test bindings",
+        path.display()
+    );
+}

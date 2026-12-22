@@ -22,6 +22,7 @@ glam = { version = "0.29", features = ["serde"] }
 thiserror = "2"
 anyhow = "1"
 rayon = "1"
+ts-rs = { version = "11", features = ["no-serde-warnings"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 hds-core = { path = "crates/hds-core" }
 hds-geometry = { path = "crates/hds-geometry" }

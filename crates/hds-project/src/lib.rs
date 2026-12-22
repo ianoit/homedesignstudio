@@ -131,12 +131,12 @@ pub fn recovery_path(app_data_dir: &Path) -> PathBuf {
 }
 
 /// Information stored next to the recovery file.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct RecoveryInfo {
     pub original_path: Option<String>,
     pub project_name: String,
-    pub saved_unix: u64,
+    #[ts(type = "number")] pub saved_unix: u64,
 }
 
 pub fn write_recovery(app_data_dir: &Path, doc: &Document, original: Option<&Path>, app_version: &str) -> Result<(), ProjectError> {
@@ -173,12 +173,12 @@ pub struct RecentProjects {
     pub entries: Vec<RecentEntry>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct RecentEntry {
     pub path: String,
     pub name: String,
-    pub opened_unix: u64,
+    #[ts(type = "number")] pub opened_unix: u64,
 }
 
 impl RecentProjects {

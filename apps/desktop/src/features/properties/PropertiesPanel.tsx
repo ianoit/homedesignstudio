@@ -482,11 +482,10 @@ function RoofProps({ r, doc, unit }: { r: Roof; doc: Document; unit: LengthUnit 
   const select = useEditor((s) => s.select);
   const patch = (p: RoofPatch) => run({ type: 'updateRoof', id: r.id, patch: p });
   const level = doc.levels.find((l) => l.id === r.level);
-  const rad = (r.pitch * Math.PI) / 180;
   const sloped = r.shape !== 'flat';
-  // Ridge rise above the wall top (matches hds-geometry roof.rs).
-  const half = r.shape === 'shed' ? r.size[1] : r.shape === 'gable' ? r.size[1] / 2 : Math.min(r.size[0], r.size[1]) / 2;
-  const rise = r.shape === 'mansard' ? null : sloped ? half * Math.tan(rad) : 0;
+  // Computed by the roof generator (exact for L/T/U outlines too).
+  const info = useProject((s) => s.snapshot?.roofs.find((x) => x.id === r.id));
+  const polygon = r.outline !== null;
   return (
     <>
       <Section title="Roof">
@@ -496,14 +495,17 @@ function RoofProps({ r, doc, unit }: { r: Roof; doc: Document; unit: LengthUnit 
         <LengthField label="Thickness" value={r.thickness} unit={unit} onCommit={(v) => patch({ thickness: v })} />
         <SelectField label="Covering" value={r.material} options={materialOptions(doc, ['roofTile', 'metal', 'concrete', 'wood', 'stone', 'grass'])}
           onChange={(v) => patch({ material: v })} />
-        {rise !== null && <ReadOnly label="Ridge above walls" value={formatLength(rise, unit)} />}
+        {info && <ReadOnly label="Top above walls" value={formatLength(info.ridgeHeight, unit)} />}
       </Section>
       <Section title="Size & position">
+        {polygon && <p className="pb-1 text-[11px] text-[var(--muted)]">Follows the L/T/U shape of the walls. Changing the size scales that shape; use Auto roof again after moving walls.</p>}
         <LengthField label="Length" value={r.size[0]} unit={unit} hint="Along the ridge, to the outer wall face." onCommit={(v) => patch({ size: [v, r.size[1]] })} />
         <LengthField label="Width" value={r.size[1]} unit={unit} onCommit={(v) => patch({ size: [r.size[0], v] })} />
         <NumberField label="Rotation" value={r.rotation} suffix="°" onCommit={(v) => patch({ rotation: v })} />
         <div className="flex gap-2 pb-2">
-          <button className="btn flex-1" onClick={() => patch({ rotation: r.rotation + 90, size: [r.size[1], r.size[0]] })} title="Turn the ridge 90° while covering the same rectangle">Turn ridge 90°</button>
+          <button className="btn flex-1" onClick={() => patch({ turnRidge: true })} title="Turn the ridge (or a shed's slope) 90° while covering the same area">
+            {r.shape === 'shed' ? 'Turn slope 90°' : 'Turn ridge 90°'}
+          </button>
         </div>
         <LengthField label="Centre X" value={r.center[0]} unit={unit} onCommit={(v) => patch({ center: [v, r.center[1]] })} />
         <LengthField label="Centre Y" value={r.center[1]} unit={unit} onCommit={(v) => patch({ center: [r.center[0], v] })} />

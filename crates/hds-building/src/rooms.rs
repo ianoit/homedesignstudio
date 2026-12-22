@@ -4,7 +4,7 @@ use hds_floorplan::{detect_rooms, DetectedRoom, Segment};
 use hds_geometry::{polygon, DVec2};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Room {
     /// Stable key for selection: tag id when tagged, otherwise geometric.

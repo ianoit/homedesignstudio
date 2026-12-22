@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use hds_building::{Engine, ScenePatch, Snapshot, Update};
+use hds_building::{Engine, Snapshot, Update};
 use hds_core::{Command, CoreError, Document};
 use hds_project::{RecentEntry, RecentProjects, RecoveryInfo};
 use serde::Serialize;
@@ -21,8 +21,17 @@ struct AppState {
     data_dir: PathBuf,
     /// Revision last written to the recovery file.
     autosaved_revision: Mutex<u64>,
-    /// Error from opening a project passed on the command line.
-    startup_error: Mutex<Option<String>>,
+    /// Project to open once the UI has started (command line, or a file
+    /// opened from Finder before the window was ready).
+    pending_open: Mutex<Option<PathBuf>>,
+    /// Set by `bootstrap`; later file-open requests go to the UI as events.
+    ui_ready: std::sync::atomic::AtomicBool,
+}
+
+/// Binary IPC payload: JSON with meshes moved to a binary section
+/// (see `hds_geometry::mesh::encode_binary`).
+fn bin<T: Serialize>(value: &T) -> CmdResult<tauri::ipc::Response> {
+    hds_geometry::mesh::encode_binary(value).map(tauri::ipc::Response::new).map_err(|e| e.to_string())
 }
 
 impl AppState {
@@ -60,32 +69,43 @@ struct Bootstrap {
 }
 
 #[tauri::command]
-async fn bootstrap(state: State<'_, AppState>) -> CmdResult<Bootstrap> {
+async fn bootstrap(state: State<'_, AppState>) -> CmdResult<tauri::ipc::Response> {
     let recovery = hds_project::read_recovery(&state.data_dir).map(|(i, _)| i);
+    let mut startup_error = None;
+    let pending = state.pending_open.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(p) = pending {
+        match hds_project::load(&p) {
+            Ok(doc) => {
+                state.remember(&p, &doc.meta.name);
+                *lock(&state) = Engine::new(doc, Some(p));
+            }
+            Err(e) => startup_error = Some(format!("Could not open {}: {e}", p.display())),
+        }
+    }
     let mut recent = RecentProjects::load(&state.recent_file());
     recent.prune();
     let update = full_update(&mut lock(&state));
-    let startup_error = state.startup_error.lock().unwrap_or_else(|e| e.into_inner()).take();
-    Ok(Bootstrap { update, recovery, recent: recent.entries, app_version: APP_VERSION, startup_error })
+    state.ui_ready.store(true, std::sync::atomic::Ordering::SeqCst);
+    bin(&Bootstrap { update, recovery, recent: recent.entries, app_version: APP_VERSION, startup_error })
 }
 
 #[tauri::command]
-async fn new_project(state: State<'_, AppState>, name: Option<String>) -> CmdResult<Update> {
+async fn new_project(state: State<'_, AppState>, name: Option<String>) -> CmdResult<tauri::ipc::Response> {
     let mut e = lock(&state);
     *e = Engine::new(Document::new(name.unwrap_or_else(|| "Untitled house".into())), None);
     hds_project::clear_recovery(&state.data_dir);
-    Ok(full_update(&mut e))
+    bin(&full_update(&mut e))
 }
 
 #[tauri::command]
-async fn open_project(state: State<'_, AppState>, path: String) -> CmdResult<Update> {
+async fn open_project(state: State<'_, AppState>, path: String) -> CmdResult<tauri::ipc::Response> {
     let p = PathBuf::from(&path);
     let doc = hds_project::load(&p).map_err(|e| e.to_string())?;
     state.remember(&p, &doc.meta.name);
     let mut e = lock(&state);
     *e = Engine::new(doc, Some(p));
     hds_project::clear_recovery(&state.data_dir);
-    Ok(full_update(&mut e))
+    bin(&full_update(&mut e))
 }
 
 #[tauri::command]
@@ -105,38 +125,41 @@ async fn save_project(state: State<'_, AppState>, path: Option<String>) -> CmdRe
 }
 
 #[tauri::command]
-async fn execute(state: State<'_, AppState>, command: Command) -> CmdResult<Option<Update>> {
+async fn execute(state: State<'_, AppState>, command: Command) -> CmdResult<tauri::ipc::Response> {
     match lock(&state).execute(command) {
-        Ok(u) => Ok(Some(u)),
-        Err(CoreError::NoOp) => Ok(None),
+        Ok(u) => bin(&Some(u)),
+        Err(CoreError::NoOp) => bin(&None::<Update>),
         Err(e) => Err(e.to_string()),
     }
 }
 
 #[tauri::command]
-async fn undo(state: State<'_, AppState>) -> CmdResult<Option<Update>> {
-    Ok(lock(&state).undo())
+async fn undo(state: State<'_, AppState>) -> CmdResult<tauri::ipc::Response> {
+    let u = lock(&state).undo();
+    bin(&u)
 }
 
 #[tauri::command]
-async fn redo(state: State<'_, AppState>) -> CmdResult<Option<Update>> {
-    Ok(lock(&state).redo())
+async fn redo(state: State<'_, AppState>) -> CmdResult<tauri::ipc::Response> {
+    let u = lock(&state).redo();
+    bin(&u)
 }
 
 #[tauri::command]
-async fn full_scene(state: State<'_, AppState>) -> CmdResult<ScenePatch> {
-    Ok(lock(&state).full_scene())
+async fn full_scene(state: State<'_, AppState>) -> CmdResult<tauri::ipc::Response> {
+    let s = lock(&state).full_scene();
+    bin(&s)
 }
 
 #[tauri::command]
-async fn restore_recovery(state: State<'_, AppState>) -> CmdResult<Update> {
+async fn restore_recovery(state: State<'_, AppState>) -> CmdResult<tauri::ipc::Response> {
     let (info, doc) = hds_project::read_recovery(&state.data_dir).ok_or("No recovery data found.")?;
     let mut e = lock(&state);
     *e = Engine::new(doc, info.original_path.map(PathBuf::from));
     // Restored work is unsaved by definition: make one no-op-free mark.
     let mut u = full_update(&mut e);
     u.snapshot.dirty = true;
-    Ok(u)
+    bin(&u)
 }
 
 #[tauri::command]
@@ -150,6 +173,19 @@ async fn recent_projects(state: State<'_, AppState>) -> CmdResult<Vec<RecentEntr
     let mut r = RecentProjects::load(&state.recent_file());
     r.prune();
     Ok(r.entries)
+}
+
+/// Open a project requested by the OS: before the UI is up it is loaded at
+/// bootstrap; afterwards the UI is asked (so it can protect unsaved work).
+#[cfg_attr(not(any(target_os = "macos", target_os = "ios")), allow(dead_code))]
+fn request_open(app: &tauri::AppHandle, path: PathBuf) {
+    use tauri::Emitter;
+    let state = app.state::<AppState>();
+    if state.ui_ready.load(std::sync::atomic::Ordering::SeqCst) {
+        let _ = app.emit("hds://open-file", path.display().to_string());
+    } else {
+        *state.pending_open.lock().unwrap_or_else(|e| e.into_inner()) = Some(path);
+    }
 }
 
 fn autosave_loop(app: tauri::AppHandle) {
@@ -180,27 +216,15 @@ pub fn run() {
         .setup(|app| {
             let data_dir = app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("home-design-studio"));
             std::fs::create_dir_all(&data_dir)?;
-            // A project file passed on the command line (file association on
-            // Windows/Linux, or `home-design-studio house.hds`).
-            let mut engine = Engine::new(Document::new("Untitled house"), None);
-            let mut startup_error = None;
-            if let Some(arg) = std::env::args().skip(1).find(|a| !a.starts_with('-')) {
-                let p = PathBuf::from(&arg);
-                match hds_project::load(&p) {
-                    Ok(doc) => {
-                        let mut r = RecentProjects::load(&data_dir.join("recent.json"));
-                        r.touch(&p, &doc.meta.name);
-                        let _ = r.save(&data_dir.join("recent.json"));
-                        engine = Engine::new(doc, Some(p));
-                    }
-                    Err(e) => startup_error = Some(format!("Could not open {arg}: {e}")),
-                }
-            }
+            // A project file passed on the command line (file association
+            // on Windows/Linux, or `home-design-studio house.hds`).
+            let pending = std::env::args().skip(1).find(|a| !a.starts_with('-')).map(PathBuf::from);
             app.manage(AppState {
-                engine: Mutex::new(engine),
+                engine: Mutex::new(Engine::new(Document::new("Untitled house"), None)),
                 data_dir,
                 autosaved_revision: Mutex::new(0),
-                startup_error: Mutex::new(startup_error),
+                pending_open: Mutex::new(pending),
+                ui_ready: std::sync::atomic::AtomicBool::new(false),
             });
             let handle = app.handle().clone();
             std::thread::spawn(move || autosave_loop(handle));
@@ -219,6 +243,16 @@ pub fn run() {
             discard_recovery,
             recent_projects
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Home Design Studio");
+        .build(tauri::generate_context!())
+        .expect("error while building Home Design Studio")
+        .run(|_app, _event| {
+            // macOS delivers files opened from Finder ("Open With", double
+            // click on a .hds file) as an event rather than as arguments.
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            if let tauri::RunEvent::Opened { urls } = _event {
+                for path in urls.iter().filter_map(|u| u.to_file_path().ok()) {
+                    request_open(_app, path);
+                }
+            }
+        });
 }

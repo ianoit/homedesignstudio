@@ -11,7 +11,7 @@ use crate::materials;
 /// migration in `hds-project`.
 pub const FORMAT_VERSION: u32 = 1;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Document {
     pub format_version: u32,
@@ -19,32 +19,32 @@ pub struct Document {
     pub settings: Settings,
     /// Ordered bottom to top.
     pub levels: Vec<Level>,
-    pub walls: BTreeMap<WallId, Wall>,
-    pub openings: BTreeMap<OpeningId, Opening>,
-    pub room_tags: BTreeMap<RoomTagId, RoomTag>,
+    #[ts(type = "Record<WallId, Wall>")] pub walls: BTreeMap<WallId, Wall>,
+    #[ts(type = "Record<OpeningId, Opening>")] pub openings: BTreeMap<OpeningId, Opening>,
+    #[ts(type = "Record<RoomTagId, RoomTag>")] pub room_tags: BTreeMap<RoomTagId, RoomTag>,
     #[serde(default)]
-    pub columns: BTreeMap<ColumnId, Column>,
+    #[ts(type = "Record<ColumnId, Column>")] pub columns: BTreeMap<ColumnId, Column>,
     #[serde(default)]
-    pub annotations: BTreeMap<AnnotationId, Annotation>,
+    #[ts(type = "Record<AnnotationId, Annotation>")] pub annotations: BTreeMap<AnnotationId, Annotation>,
     #[serde(default)]
-    pub stairs: BTreeMap<StairId, Stair>,
+    #[ts(type = "Record<StairId, Stair>")] pub stairs: BTreeMap<StairId, Stair>,
     #[serde(default)]
-    pub roofs: BTreeMap<RoofId, Roof>,
+    #[ts(type = "Record<RoofId, Roof>")] pub roofs: BTreeMap<RoofId, Roof>,
     #[serde(default)]
-    pub balconies: BTreeMap<BalconyId, Balcony>,
-    pub materials: BTreeMap<String, Material>,
+    #[ts(type = "Record<BalconyId, Balcony>")] pub balconies: BTreeMap<BalconyId, Balcony>,
+    #[ts(type = "Record<string, Material>")] pub materials: BTreeMap<String, Material>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectMeta {
     pub name: String,
     pub description: String,
-    pub created_unix: u64,
-    pub modified_unix: u64,
+    #[ts(type = "number")] pub created_unix: u64,
+    #[ts(type = "number")] pub modified_unix: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub enum LengthUnit {
     Millimeters,
@@ -52,7 +52,7 @@ pub enum LengthUnit {
     Meters,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
     pub display_unit: LengthUnit,
@@ -105,7 +105,7 @@ impl Default for Settings {
 }
 
 /// A storey. `elevation` is the finished floor level of this storey.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Level {
     pub id: LevelId,
@@ -118,20 +118,20 @@ pub struct Level {
     pub visible: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub enum WallKind {
     Exterior,
     Interior,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Wall {
     pub id: WallId,
     pub level: LevelId,
-    pub start: DVec2,
-    pub end: DVec2,
+    #[ts(as = "[f64; 2]")] pub start: DVec2,
+    #[ts(as = "[f64; 2]")] pub end: DVec2,
     pub thickness: f64,
     /// `None` follows the level height.
     pub height: Option<f64>,
@@ -159,7 +159,7 @@ impl Wall {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub enum OpeningKind {
     Door,
@@ -191,7 +191,7 @@ impl OpeningKind {
 }
 
 /// A door, window or opening hosted by a wall.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Opening {
     pub id: OpeningId,
@@ -207,7 +207,7 @@ pub struct Opening {
     pub flip: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub enum RoomKind {
     Generic,
@@ -251,18 +251,18 @@ impl RoomKind {
 
 /// Persistent user data for a detected room. Rooms themselves are derived
 /// from walls; a tag attaches to whichever detected room contains `anchor`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct RoomTag {
     pub id: RoomTagId,
     pub level: LevelId,
-    pub anchor: DVec2,
+    #[ts(as = "[f64; 2]")] pub anchor: DVec2,
     pub name: String,
     pub kind: RoomKind,
     pub floor_material: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub enum ColumnShape {
     Rectangular,
@@ -270,14 +270,14 @@ pub enum ColumnShape {
 }
 
 /// A free-standing column (structural or decorative).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Column {
     pub id: ColumnId,
     pub level: LevelId,
-    pub position: DVec2,
+    #[ts(as = "[f64; 2]")] pub position: DVec2,
     /// Width (x) and depth (y) before rotation; diameter = width for round.
-    pub size: DVec2,
+    #[ts(as = "[f64; 2]")] pub size: DVec2,
     /// Rotation in degrees (clockwise on screen).
     pub rotation: f64,
     pub shape: ColumnShape,
@@ -287,7 +287,7 @@ pub struct Column {
     pub material: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub enum StairShape {
     Straight,
@@ -295,7 +295,7 @@ pub enum StairShape {
     LShape,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub enum TurnSide {
     Left,
@@ -304,13 +304,13 @@ pub enum TurnSide {
 
 /// A stair rising from `level` to the floor directly above it (or to the
 /// top of `level` when it is the highest floor).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Stair {
     pub id: StairId,
     pub level: LevelId,
     /// Centre of the bottom edge of the first step.
-    pub position: DVec2,
+    #[ts(as = "[f64; 2]")] pub position: DVec2,
     /// Walking direction of the first flight in degrees (0 = +x, clockwise on screen).
     pub direction: f64,
     pub width: f64,
@@ -333,15 +333,15 @@ fn default_true() -> bool {
 pub use hds_geometry::roof::RoofShape;
 
 /// A roof over a rectangle, sitting on top of `level`'s walls.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Roof {
     pub id: RoofId,
     pub level: LevelId,
-    pub center: DVec2,
+    #[ts(as = "[f64; 2]")] pub center: DVec2,
     /// Length (along the ridge, before rotation) and width of the covered
     /// rectangle, measured to the outer face of the walls.
-    pub size: DVec2,
+    #[ts(as = "[f64; 2]")] pub size: DVec2,
     /// Rotation in degrees (clockwise on screen).
     pub rotation: f64,
     pub shape: RoofShape,
@@ -353,9 +353,13 @@ pub struct Roof {
     /// Raise (or lower) the roof relative to the top of the floor's walls.
     #[serde(default)]
     pub base_offset: f64,
+    /// Orthogonal wall-face outline (L, T, U …) in the roof's local frame
+    /// (relative to `center`, before rotation). `None` = the `size` rectangle.
+    #[serde(default)]
+    #[ts(as = "Option<Vec<[f64; 2]>>")] pub outline: Option<Vec<DVec2>>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub enum BalconyKind {
     /// Cantilevered slab with railings, usually on an upper floor.
@@ -364,14 +368,14 @@ pub enum BalconyKind {
     Terrace,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Balcony {
     pub id: BalconyId,
     pub level: LevelId,
     pub kind: BalconyKind,
-    pub center: DVec2,
-    pub size: DVec2,
+    #[ts(as = "[f64; 2]")] pub center: DVec2,
+    #[ts(as = "[f64; 2]")] pub size: DVec2,
     pub rotation: f64,
     pub thickness: f64,
     pub material: String,
@@ -380,7 +384,7 @@ pub struct Balcony {
     pub railing_height: f64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub enum FacadeStyle {
     ModernMinimalist,
@@ -395,15 +399,15 @@ pub enum FacadeStyle {
 }
 
 /// 2D-only drawing annotations.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum AnnotationKind {
-    Text { position: DVec2, text: String, size: f64 },
+    Text { #[ts(as = "[f64; 2]")] position: DVec2, text: String, size: f64 },
     /// Measured distance between two points, drawn offset to the left.
-    Dimension { start: DVec2, end: DVec2, offset: f64 },
+    Dimension { #[ts(as = "[f64; 2]")] start: DVec2, #[ts(as = "[f64; 2]")] end: DVec2, offset: f64 },
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Annotation {
     pub id: AnnotationId,
@@ -412,7 +416,7 @@ pub struct Annotation {
     pub kind: AnnotationKind,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub enum MaterialCategory {
     Concrete,
@@ -432,7 +436,7 @@ pub enum MaterialCategory {
     Water,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Material {
     pub id: String,

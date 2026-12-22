@@ -6,9 +6,18 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+ts-rs.workspace = true
 hds-core.workspace = true
 hds-geometry.workspace = true
 hds-floorplan.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 rayon.workspace = true
+
+[dev-dependencies]
+hds-project.workspace = true
+hds-floorplan.workspace = true
+hds-geometry.workspace = true
+ts-rs.workspace = true
+glam.workspace = true
+uuid.workspace = true

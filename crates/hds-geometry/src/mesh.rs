@@ -6,12 +6,78 @@ use crate::triangulate::triangulate;
 use crate::to3;
 
 /// Flat, renderer-agnostic mesh buffers (Three.js `BufferGeometry` friendly).
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+///
+/// Serialises as plain arrays, except inside [`encode_binary`], where the
+/// buffers are appended to a binary section and only their location is
+/// written (the frontend turns them into typed-array views without copying
+/// or parsing numbers).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, ts_rs::TS)]
 pub struct Mesh {
+    #[ts(type = "Float32Array")]
     pub positions: Vec<f32>,
+    #[ts(type = "Float32Array")]
     pub normals: Vec<f32>,
+    #[ts(type = "Float32Array")]
     pub uvs: Vec<f32>,
+    #[ts(type = "Uint32Array")]
     pub indices: Vec<u32>,
+}
+
+thread_local! {
+    static BINARY_SINK: std::cell::RefCell<Option<Vec<u8>>> = const { std::cell::RefCell::new(None) };
+}
+
+impl Serialize for Mesh {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let desc = BINARY_SINK.with(|sink| {
+            sink.borrow_mut().as_mut().map(|buf| {
+                let offset = buf.len();
+                for v in self.positions.iter().chain(&self.normals).chain(&self.uvs) {
+                    buf.extend_from_slice(&v.to_le_bytes());
+                }
+                for v in &self.indices {
+                    buf.extend_from_slice(&v.to_le_bytes());
+                }
+                [offset, self.positions.len(), self.normals.len(), self.uvs.len(), self.indices.len()]
+            })
+        });
+        match desc {
+            Some(d) => {
+                let mut st = s.serialize_struct("Mesh", 1)?;
+                st.serialize_field("$bin", &d)?;
+                st.end()
+            }
+            None => {
+                let mut st = s.serialize_struct("Mesh", 4)?;
+                st.serialize_field("positions", &self.positions)?;
+                st.serialize_field("normals", &self.normals)?;
+                st.serialize_field("uvs", &self.uvs)?;
+                st.serialize_field("indices", &self.indices)?;
+                st.end()
+            }
+        }
+    }
+}
+
+/// Encode `value` as `[u32 LE json length][JSON][padding to 4][binary]`.
+/// Every [`Mesh`] inside is written to the binary section as little-endian
+/// f32 positions, normals, uvs followed by u32 indices; its JSON becomes
+/// `{"$bin": [byteOffset, positions, normals, uvs, indices]}` (counts of
+/// elements, offset relative to the start of the binary section).
+pub fn encode_binary<T: Serialize>(value: &T) -> serde_json::Result<Vec<u8>> {
+    BINARY_SINK.with(|s| *s.borrow_mut() = Some(Vec::new()));
+    let json = serde_json::to_vec(value);
+    let bin = BINARY_SINK.with(|s| s.borrow_mut().take()).unwrap_or_default();
+    let json = json?;
+    let mut out = Vec::with_capacity(4 + json.len() + 3 + bin.len());
+    out.extend_from_slice(&(json.len() as u32).to_le_bytes());
+    out.extend_from_slice(&json);
+    while out.len() % 4 != 0 {
+        out.push(b' ');
+    }
+    out.extend_from_slice(&bin);
+    Ok(out)
 }
 
 impl Mesh {
@@ -343,6 +409,26 @@ impl Mesh {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn binary_encoding_round_trips_buffers() {
+        let mut m = Mesh::default();
+        m.add_prism(&[DVec2::ZERO, DVec2::X, DVec2::Y], 0.0, 1.0);
+        let wrapped = vec![("a", m.clone()), ("b", Mesh::default())];
+        let bytes = encode_binary(&wrapped).unwrap();
+        let n = u32::from_le_bytes(bytes[0..4].try_into().unwrap()) as usize;
+        let json: serde_json::Value = serde_json::from_slice(&bytes[4..4 + n]).unwrap();
+        let base = (4 + n).div_ceil(4) * 4;
+        let d = json[0][1]["$bin"].as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as usize).collect::<Vec<_>>();
+        assert_eq!(d[1], m.positions.len());
+        let f = |i: usize| f32::from_le_bytes(bytes[base + d[0] + i * 4..base + d[0] + i * 4 + 4].try_into().unwrap());
+        assert_eq!((0..d[1]).map(f).collect::<Vec<_>>(), m.positions);
+        let idx_start = d[0] + (d[1] + d[2] + d[3]) * 4;
+        let first = u32::from_le_bytes(bytes[base + idx_start..base + idx_start + 4].try_into().unwrap());
+        assert_eq!(first, m.indices[0]);
+        // Outside the encoder meshes stay plain JSON.
+        assert!(serde_json::to_string(&m).unwrap().contains("\"positions\""));
+    }
 
     /// Signed volume via divergence theorem: positive iff the mesh is closed
     /// and consistently wound outward.

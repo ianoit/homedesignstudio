@@ -17,11 +17,12 @@ pub const NODE_MERGE_DISTANCE: f64 = 0.005;
 /// Tolerance for treating two walls as collinear (1 mm).
 const COLLINEAR_EPS: f64 = 0.001;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, ts_rs::TS)]
+#[ts(optional_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WallPatch {
-    pub start: Option<DVec2>,
-    pub end: Option<DVec2>,
+    #[ts(as = "Option<[f64; 2]>")] pub start: Option<DVec2>,
+    #[ts(as = "Option<[f64; 2]>")] pub end: Option<DVec2>,
     pub thickness: Option<f64>,
     pub height: Option<f64>,
     /// `true` resets height to follow the level.
@@ -35,8 +36,9 @@ pub struct WallPatch {
     pub color: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, ts_rs::TS)]
+#[ts(optional_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OpeningPatch {
     pub kind: Option<OpeningKind>,
     pub offset: Option<f64>,
@@ -46,8 +48,9 @@ pub struct OpeningPatch {
     pub flip: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, ts_rs::TS)]
+#[ts(optional_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LevelPatch {
     pub name: Option<String>,
     pub elevation: Option<f64>,
@@ -56,8 +59,9 @@ pub struct LevelPatch {
     pub visible: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, ts_rs::TS)]
+#[ts(optional_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SettingsPatch {
     pub display_unit: Option<LengthUnit>,
     pub default_level_height: Option<f64>,
@@ -66,13 +70,16 @@ pub struct SettingsPatch {
     pub slab_thickness: Option<f64>,
     pub grid_size: Option<f64>,
     pub default_exterior_material: Option<String>,
+    pub window_frame_material: Option<String>,
+    pub door_material: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, ts_rs::TS)]
+#[ts(optional_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ColumnPatch {
-    pub position: Option<DVec2>,
-    pub size: Option<DVec2>,
+    #[ts(as = "Option<[f64; 2]>")] pub position: Option<DVec2>,
+    #[ts(as = "Option<[f64; 2]>")] pub size: Option<DVec2>,
     pub rotation: Option<f64>,
     pub shape: Option<ColumnShape>,
     pub height: Option<f64>,
@@ -81,10 +88,11 @@ pub struct ColumnPatch {
     pub material: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, ts_rs::TS)]
+#[ts(optional_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StairPatch {
-    pub position: Option<DVec2>,
+    #[ts(as = "Option<[f64; 2]>")] pub position: Option<DVec2>,
     pub direction: Option<f64>,
     pub width: Option<f64>,
     pub shape: Option<StairShape>,
@@ -95,11 +103,12 @@ pub struct StairPatch {
     pub railing: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, ts_rs::TS)]
+#[ts(optional_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RoofPatch {
-    pub center: Option<DVec2>,
-    pub size: Option<DVec2>,
+    #[ts(as = "Option<[f64; 2]>")] pub center: Option<DVec2>,
+    #[ts(as = "Option<[f64; 2]>")] pub size: Option<DVec2>,
     pub rotation: Option<f64>,
     pub shape: Option<RoofShape>,
     pub pitch: Option<f64>,
@@ -107,14 +116,19 @@ pub struct RoofPatch {
     pub thickness: Option<f64>,
     pub material: Option<String>,
     pub base_offset: Option<f64>,
+    /// Turn the roof's frame 90° while covering the same area (turns a
+    /// gable ridge or a shed's slope direction).
+    #[serde(default)]
+    #[ts(optional, as = "Option<bool>")] pub turn_ridge: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, ts_rs::TS)]
+#[ts(optional_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BalconyPatch {
     pub kind: Option<BalconyKind>,
-    pub center: Option<DVec2>,
-    pub size: Option<DVec2>,
+    #[ts(as = "Option<[f64; 2]>")] pub center: Option<DVec2>,
+    #[ts(as = "Option<[f64; 2]>")] pub size: Option<DVec2>,
     pub rotation: Option<f64>,
     pub thickness: Option<f64>,
     pub material: Option<String>,
@@ -123,18 +137,18 @@ pub struct BalconyPatch {
 }
 
 /// Elements addressed by cross-floor operations.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, ts_rs::TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ElementSet {
-    #[serde(default)] pub walls: Vec<WallId>,
-    #[serde(default)] pub columns: Vec<ColumnId>,
-    #[serde(default)] pub stairs: Vec<StairId>,
-    #[serde(default)] pub annotations: Vec<AnnotationId>,
-    #[serde(default)] pub roofs: Vec<RoofId>,
-    #[serde(default)] pub balconies: Vec<BalconyId>,
+    #[serde(default)] #[ts(optional, as = "Option<Vec<WallId>>")] pub walls: Vec<WallId>,
+    #[serde(default)] #[ts(optional, as = "Option<Vec<ColumnId>>")] pub columns: Vec<ColumnId>,
+    #[serde(default)] #[ts(optional, as = "Option<Vec<StairId>>")] pub stairs: Vec<StairId>,
+    #[serde(default)] #[ts(optional, as = "Option<Vec<AnnotationId>>")] pub annotations: Vec<AnnotationId>,
+    #[serde(default)] #[ts(optional, as = "Option<Vec<RoofId>>")] pub roofs: Vec<RoofId>,
+    #[serde(default)] #[ts(optional, as = "Option<Vec<BalconyId>>")] pub balconies: Vec<BalconyId>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub enum WallAnchor {
     Start,
@@ -142,41 +156,41 @@ pub enum WallAnchor {
     Center,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Command {
     /// Add a polyline of walls (closed = also connect last to first point).
-    AddWalls { level: LevelId, points: Vec<DVec2>, closed: bool, kind: WallKind, thickness: Option<f64> },
+    AddWalls { level: LevelId, #[ts(as = "Vec<[f64; 2]>")] points: Vec<DVec2>, closed: bool, kind: WallKind, thickness: Option<f64> },
     UpdateWall { id: WallId, patch: WallPatch },
     SetWallLength { id: WallId, length: f64, anchor: WallAnchor },
     /// Move every wall endpoint at `from` to `to` (keeps junctions connected).
-    MoveNode { level: LevelId, from: DVec2, to: DVec2 },
+    MoveNode { level: LevelId, #[ts(as = "[f64; 2]")] from: DVec2, #[ts(as = "[f64; 2]")] to: DVec2 },
     /// Translate walls; walls attached to them stretch to stay connected.
-    MoveWalls { ids: Vec<WallId>, delta: DVec2 },
+    MoveWalls { ids: Vec<WallId>, #[ts(as = "[f64; 2]")] delta: DVec2 },
     DeleteElements {
-        #[serde(default)] walls: Vec<WallId>,
-        #[serde(default)] openings: Vec<OpeningId>,
-        #[serde(default)] room_tags: Vec<RoomTagId>,
-        #[serde(default)] columns: Vec<ColumnId>,
-        #[serde(default)] annotations: Vec<AnnotationId>,
-        #[serde(default)] stairs: Vec<StairId>,
-        #[serde(default)] roofs: Vec<RoofId>,
-        #[serde(default)] balconies: Vec<BalconyId>,
+        #[serde(default)] #[ts(optional, as = "Option<Vec<WallId>>")] walls: Vec<WallId>,
+        #[serde(default)] #[ts(optional, as = "Option<Vec<OpeningId>>")] openings: Vec<OpeningId>,
+        #[serde(default)] #[ts(optional, as = "Option<Vec<RoomTagId>>")] room_tags: Vec<RoomTagId>,
+        #[serde(default)] #[ts(optional, as = "Option<Vec<ColumnId>>")] columns: Vec<ColumnId>,
+        #[serde(default)] #[ts(optional, as = "Option<Vec<AnnotationId>>")] annotations: Vec<AnnotationId>,
+        #[serde(default)] #[ts(optional, as = "Option<Vec<StairId>>")] stairs: Vec<StairId>,
+        #[serde(default)] #[ts(optional, as = "Option<Vec<RoofId>>")] roofs: Vec<RoofId>,
+        #[serde(default)] #[ts(optional, as = "Option<Vec<BalconyId>>")] balconies: Vec<BalconyId>,
     },
-    AddRoof { level: LevelId, center: DVec2, size: DVec2, rotation: f64, shape: RoofShape },
+    AddRoof { level: LevelId, #[ts(as = "[f64; 2]")] center: DVec2, #[ts(as = "[f64; 2]")] size: DVec2, rotation: f64, shape: RoofShape },
     /// Fit a roof over the exterior walls of a floor.
     AutoRoof { level: LevelId, shape: RoofShape },
     UpdateRoof { id: RoofId, patch: RoofPatch },
-    AddBalcony { level: LevelId, kind: BalconyKind, center: DVec2, size: DVec2, rotation: f64 },
+    AddBalcony { level: LevelId, kind: BalconyKind, #[ts(as = "[f64; 2]")] center: DVec2, #[ts(as = "[f64; 2]")] size: DVec2, rotation: f64 },
     UpdateBalcony { id: BalconyId, patch: BalconyPatch },
     /// Apply a coordinated facade style (finishes, frames, doors, optionally roofs).
     ApplyFacadeStyle { style: FacadeStyle, roofs: bool },
-    AddStair { level: LevelId, position: DVec2, direction: f64, run: f64, width: Option<f64> },
+    AddStair { level: LevelId, #[ts(as = "[f64; 2]")] position: DVec2, direction: f64, run: f64, width: Option<f64> },
     UpdateStair { id: StairId, patch: StairPatch },
     /// Move (or copy) elements to another floor, keeping their plan position.
     /// Doors and windows travel with their walls.
     TransferToLevel { elements: ElementSet, target: LevelId, copy: bool },
-    AddColumn { level: LevelId, position: DVec2, size: Option<DVec2>, shape: ColumnShape },
+    AddColumn { level: LevelId, #[ts(as = "[f64; 2]")] position: DVec2, #[ts(as = "Option<[f64; 2]>")] size: Option<DVec2>, shape: ColumnShape },
     UpdateColumn { id: ColumnId, patch: ColumnPatch },
     AddAnnotation { level: LevelId, kind: AnnotationKind },
     UpdateAnnotation { id: AnnotationId, kind: AnnotationKind },
@@ -186,7 +200,7 @@ pub enum Command {
     UpdateLevel { id: LevelId, patch: LevelPatch },
     DeleteLevel { id: LevelId },
     /// Create (id = None) or update a room tag.
-    SetRoomTag { id: Option<RoomTagId>, level: LevelId, anchor: DVec2, name: String, kind: RoomKind, floor_material: Option<String> },
+    SetRoomTag { id: Option<RoomTagId>, level: LevelId, #[ts(as = "[f64; 2]")] anchor: DVec2, name: String, kind: RoomKind, floor_material: Option<String> },
     UpdateMeta { name: Option<String>, description: Option<String> },
     UpdateSettings { patch: SettingsPatch },
     UpsertMaterial { material: Material },
@@ -395,16 +409,36 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
         }
         Command::AutoRoof { level, shape } => {
             ed.doc.level(level).ok_or(CoreError::NotFound { kind: "floor" })?;
-            let (center, size, rotation) = footprint_rect(ed.doc, level).ok_or_else(|| {
+            let fit = footprint(ed.doc, level).ok_or_else(|| {
                 CoreError::InvalidValue("Draw the exterior walls of this floor first, then add the roof.".into())
             })?;
-            let r = new_roof(ed.doc, level, center, size, rotation, shape);
+            let mut r = new_roof(ed.doc, level, fit.center, fit.size, fit.rotation, shape);
+            r.outline = fit.outline;
             validate_roof(&r)?;
             ed.put_roof(r);
             Ok(())
         }
         Command::UpdateRoof { id, patch } => {
             let mut r = ed.doc.roofs.get(&id).cloned().ok_or(CoreError::NotFound { kind: "roof" })?;
+            if patch.turn_ridge {
+                r.rotation += 90.0;
+                r.size = DVec2::new(r.size.y, r.size.x);
+                // R(θ + 90°)·p' = R(θ)·p  =>  p' = R(-90°)·p = (y, -x).
+                if let Some(o) = &mut r.outline {
+                    for p in o.iter_mut() {
+                        *p = DVec2::new(p.y, -p.x);
+                    }
+                }
+            }
+            if let (Some(new), Some(o)) = (patch.size, &mut r.outline) {
+                // Polygon roofs scale with their size.
+                if new.x > 0.0 && new.y > 0.0 && r.size.x > 0.0 && r.size.y > 0.0 {
+                    let f = new / r.size;
+                    for p in o.iter_mut() {
+                        *p *= f;
+                    }
+                }
+            }
             if let Some(v) = patch.center { r.center = finite(v)?; }
             if let Some(v) = patch.size { r.size = v; }
             if let Some(v) = patch.rotation { r.rotation = v; }
@@ -642,6 +676,12 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
             };
             let new_id = lvl.id;
             ed.levels_mut().push(lvl);
+            // The roof stays on top of the building: roofs of the previous
+            // top floor move up onto the new floor.
+            let roofs: Vec<Roof> = ed.doc.roofs.values().filter(|r| r.level == top.id).cloned().collect();
+            for r in roofs {
+                ed.put_roof(Roof { level: new_id, ..r });
+            }
             if let Some(src) = copy_from {
                 ed.doc.level(src).ok_or(CoreError::NotFound { kind: "floor" })?;
                 let walls: Vec<Wall> = ed.doc.walls_on(src).cloned().collect();
@@ -713,8 +753,12 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
             for a in anns { ed.remove_annotation(a); }
             let stairs: Vec<StairId> = ed.doc.stairs.values().filter(|s| s.level == id).map(|s| s.id).collect();
             for s in stairs { ed.remove_stair(s); }
-            let roofs: Vec<RoofId> = ed.doc.roofs.values().filter(|r| r.level == id).map(|r| r.id).collect();
-            for r in roofs { ed.remove_roof(r); }
+            // Roofs drop onto the floor below (or the next floor up when the
+            // ground floor is deleted) instead of disappearing.
+            let idx = ed.doc.levels.iter().position(|l| l.id == id).unwrap();
+            let host = if idx > 0 { ed.doc.levels[idx - 1].id } else { ed.doc.levels[idx + 1].id };
+            let roofs: Vec<Roof> = ed.doc.roofs.values().filter(|r| r.level == id).cloned().collect();
+            for r in roofs { ed.put_roof(Roof { level: host, ..r }); }
             let bals: Vec<BalconyId> = ed.doc.balconies.values().filter(|b| b.level == id).map(|b| b.id).collect();
             for b in bals { ed.remove_balcony(b); }
             ed.levels_mut().retain(|l| l.id != id);
@@ -745,6 +789,12 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
             if let Some(m) = patch.default_exterior_material {
                 if !ed.doc.materials.contains_key(&m) { return Err(CoreError::NotFound { kind: "material" }); }
                 s.default_exterior_material = m;
+            }
+            for (value, slot) in [(patch.window_frame_material, &mut s.window_frame_material), (patch.door_material, &mut s.door_material)] {
+                if let Some(m) = value {
+                    if !ed.doc.materials.contains_key(&m) { return Err(CoreError::NotFound { kind: "material" }); }
+                    *slot = m;
+                }
             }
             if let Some(v) = patch.grid_size { s.grid_size = positive("Grid size", v, 0.001, 10.0)?; }
             *ed.settings_mut() = s;
@@ -895,7 +945,52 @@ fn new_roof(doc: &Document, level: LevelId, center: DVec2, size: DVec2, rotation
         None => (30.0, 0.5, "roof-clay".to_string()),
     };
     let material = if doc.materials.contains_key(&material) { material } else { "concrete".into() };
-    Roof { id: RoofId::new(), level, center, size, rotation, shape, pitch, overhang, thickness: 0.12, material, base_offset: 0.0 }
+    Roof { id: RoofId::new(), level, center, size, rotation, shape, pitch, overhang, thickness: 0.12, material, base_offset: 0.0, outline: None }
+}
+
+/// Roof fit for a floor: oriented rectangle plus, for L/T/U-shaped houses,
+/// the orthogonal outline in the roof frame.
+pub struct Footprint {
+    pub center: DVec2,
+    pub size: DVec2,
+    pub rotation: f64,
+    pub outline: Option<Vec<DVec2>>,
+}
+
+/// Fit a roof to the outer faces of a floor's walls. Uses the building
+/// outline when the walls enclose rooms; otherwise the oriented rectangle
+/// around the exterior walls.
+pub fn footprint(doc: &Document, level: LevelId) -> Option<Footprint> {
+    let (center, size, rotation) = footprint_rect(doc, level)?;
+    let segs: Vec<hds_floorplan::Segment> = doc
+        .walls_on(level)
+        .enumerate()
+        .map(|(i, w)| hds_floorplan::Segment { a: w.start, b: w.end, thickness: w.thickness, source: i })
+        .collect();
+    let Some(outline) = hds_floorplan::outer_outlines(&segs).into_iter().next() else {
+        return Some(Footprint { center, size, rotation, outline: None });
+    };
+    // Express the outline in the frame of the longest exterior wall.
+    let (s, c) = rotation.to_radians().sin_cos();
+    let d = DVec2::new(c, s);
+    let n = DVec2::new(-s, c);
+    let local: Vec<DVec2> = outline.iter().map(|q| DVec2::new(q.dot(d), q.dot(n))).collect();
+    let (min, max) = hds_geometry::polygon::bbox(&local);
+    let mid = (min + max) * 0.5;
+    let local: Vec<DVec2> = local.iter().map(|q| *q - mid).collect();
+    let orthogonal = local.len() >= 4
+        && (0..local.len()).all(|i| {
+            let e = local[(i + 1) % local.len()] - local[i];
+            e.x.abs() < 1e-6 || e.y.abs() < 1e-6
+        });
+    let center = d * mid.x + n * mid.y;
+    let size = max - min;
+    if size.x < 0.5 || size.y < 0.5 {
+        return None;
+    }
+    // Rectangles and non-orthogonal plans use the plain rectangle roof.
+    let outline = (orthogonal && local.len() > 4).then_some(local);
+    Some(Footprint { center, size, rotation, outline })
 }
 
 /// Oriented rectangle around the outer faces of a floor's exterior walls,
@@ -934,6 +1029,18 @@ fn validate_roof(r: &Roof) -> CoreResult<()> {
     positive("Roof thickness", r.thickness, 0.02, 1.0)?;
     if !r.rotation.is_finite() || !r.base_offset.is_finite() || r.base_offset.abs() > 10.0 {
         return Err(CoreError::InvalidValue("Invalid roof position.".into()));
+    }
+    if let Some(o) = &r.outline {
+        let ok = o.len() >= 4
+            && o.iter().all(|p| p.is_finite())
+            && (0..o.len()).all(|i| {
+                let e = o[(i + 1) % o.len()] - o[i];
+                e.x.abs() < 1e-6 || e.y.abs() < 1e-6
+            })
+            && hds_geometry::polygon::area(o) > 0.25;
+        if !ok {
+            return Err(CoreError::InvalidValue("The roof outline must be a closed shape with square corners.".into()));
+        }
     }
     Ok(())
 }
@@ -1242,6 +1349,40 @@ mod tests {
         assert_eq!(d.roofs.values().next().unwrap().shape, RoofShape::Hip);
         h.undo(&mut d);
         assert_eq!(d.settings.facade_style, Some(FacadeStyle::Mediterranean));
+    }
+
+    #[test]
+    fn roof_stays_on_top_when_floors_are_added_and_deleted() {
+        let (mut d, l) = doc();
+        rect(&mut d, l, 0.0, 0.0, 8.0, 6.0);
+        execute(&mut d, Command::AutoRoof { level: l, shape: RoofShape::Hip }).unwrap();
+        execute(&mut d, Command::AddLevel { name: None, copy_from: Some(l) }).unwrap();
+        let top = d.levels[1].id;
+        assert!(d.roofs.values().all(|r| r.level == top));
+        execute(&mut d, Command::AddLevel { name: None, copy_from: None }).unwrap();
+        let top2 = d.levels[2].id;
+        assert!(d.roofs.values().all(|r| r.level == top2));
+        // Deleting the top floor puts the roof back on the floor below.
+        execute(&mut d, Command::DeleteLevel { id: top2 }).unwrap();
+        assert_eq!(d.roofs.len(), 1);
+        assert!(d.roofs.values().all(|r| r.level == top));
+        // Deleting the ground floor moves it to the new ground floor.
+        execute(&mut d, Command::AutoRoof { level: l, shape: RoofShape::Flat }).unwrap();
+        execute(&mut d, Command::DeleteLevel { id: l }).unwrap();
+        assert_eq!(d.roofs.len(), 2);
+        assert!(d.roofs.values().all(|r| r.level == top));
+    }
+
+    #[test]
+    fn frame_and_door_materials_are_settable_and_unknown_fields_rejected() {
+        let (mut d, _) = doc();
+        let cmd: Command = serde_json::from_str(r#"{"type":"updateSettings","patch":{"windowFrameMaterial":"metal-black","doorMaterial":"wood-oak"}}"#).unwrap();
+        execute(&mut d, cmd).unwrap();
+        assert_eq!(d.settings.window_frame_material, "metal-black");
+        assert_eq!(d.settings.door_material, "wood-oak");
+        // A field the backend does not know must fail loudly, not be ignored.
+        assert!(serde_json::from_str::<Command>(r#"{"type":"updateSettings","patch":{"frameColour":"red"}}"#).is_err());
+        assert!(execute(&mut d, Command::UpdateSettings { patch: SettingsPatch { door_material: Some("nope".into()), ..Default::default() } }).is_err());
     }
 
     #[test]

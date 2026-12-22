@@ -13,4 +13,5 @@ pub mod stairs;
 
 pub use engine::{Engine, Snapshot, Update};
 pub use rooms::Room;
-pub use scene::{ElementKind, SceneElement, ScenePatch};
+pub use scene::{ElementKind, RoofInfo, SceneElement, ScenePatch};
+pub use stairs::StairInfo;

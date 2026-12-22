@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ask } from '@tauri-apps/plugin-dialog';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { listen } from '@tauri-apps/api/event';
 import { backend, isTauri } from './services/backend';
 import { useProject } from './stores/project';
 import { useEditor } from './stores/editor';
@@ -10,7 +11,7 @@ import { StatusBar } from './components/StatusBar';
 import { DrawingPane } from './features/floor-plan/DrawingPane';
 import { Viewport3D } from './features/viewport-3d/Viewport3D';
 import { PropertiesPanel } from './features/properties/PropertiesPanel';
-import { newProject, openProject, saveProject, saveProjectAs } from './features/project/actions';
+import { newProject, openProject, openProjectPath, saveProject, saveProjectAs } from './features/project/actions';
 
 export default function App() {
   const snapshot = useProject((s) => s.snapshot);
@@ -40,6 +41,14 @@ export default function App() {
         setFatal((e as Error).message);
       }
     })();
+  }, []);
+
+  // Files opened from the OS while the app is running (Finder "Open With",
+  // double-clicking a .hds file). Goes through the unsaved-changes prompt.
+  useEffect(() => {
+    if (!isTauri()) return;
+    const off = listen<string>('hds://open-file', (e) => void openProjectPath(e.payload));
+    return () => void off.then((f) => f());
   }, []);
 
   // Window title and unsaved-changes guard.

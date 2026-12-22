@@ -8,6 +8,7 @@ use hds_geometry::DVec2;
 use hds_geometry::polygon;
 use hds_geometry::segment::{point_segment_distance, project_param, segment_intersection};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 /// Merge distance for graph nodes (0.1 mm).
 const NODE_EPS: f64 = 1e-4;
@@ -23,29 +24,29 @@ pub struct Segment {
     pub source: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct DetectedRoom {
     /// Centreline boundary, counter-clockwise (math orientation), simplified.
-    pub boundary: Vec<DVec2>,
+    #[ts(as = "Vec<[f64; 2]>")] pub boundary: Vec<DVec2>,
     /// Net floor polygon bounded by the inner wall faces.
-    pub inner: Vec<DVec2>,
+    #[ts(as = "Vec<[f64; 2]>")] pub inner: Vec<DVec2>,
     pub gross_area: f64,
     pub net_area: f64,
     /// Perimeter of the net polygon.
     pub perimeter: f64,
     /// Axis-aligned extents of the net polygon (length along x, width along y).
-    pub size: DVec2,
+    #[ts(as = "[f64; 2]")] pub size: DVec2,
     /// A point inside the room (label anchor).
-    pub interior_point: DVec2,
+    #[ts(as = "[f64; 2]")] pub interior_point: DVec2,
     /// Sources (wall indices) bounding this room, deduplicated.
     pub sources: Vec<usize>,
     /// Free-standing wall loops inside the room (centreline outlines).
     #[serde(default)]
-    pub holes: Vec<Vec<DVec2>>,
+    #[ts(as = "Vec<Vec<[f64; 2]>>")] pub holes: Vec<Vec<DVec2>>,
     /// The same islands measured to the outer face of their walls.
     #[serde(default)]
-    pub inner_holes: Vec<Vec<DVec2>>,
+    #[ts(as = "Vec<Vec<[f64; 2]>>")] pub inner_holes: Vec<Vec<DVec2>>,
 }
 
 struct Graph {
@@ -54,26 +55,83 @@ struct Graph {
     edges: Vec<(usize, usize, f64, usize)>,
 }
 
-fn node_index(nodes: &mut Vec<DVec2>, p: DVec2) -> usize {
-    if let Some(i) = nodes.iter().position(|q| q.distance(p) <= NODE_EPS) {
-        return i;
+/// Node lookup with merge distance `NODE_EPS`, hashed on a grid of cells
+/// `NODE_EPS` wide (a match can only be in the 3×3 neighbouring cells).
+#[derive(Default)]
+struct NodeIndex {
+    nodes: Vec<DVec2>,
+    cells: HashMap<(i64, i64), Vec<usize>>,
+}
+
+impl NodeIndex {
+    fn cell(p: DVec2) -> (i64, i64) {
+        ((p.x / NODE_EPS).floor() as i64, (p.y / NODE_EPS).floor() as i64)
     }
-    nodes.push(p);
-    nodes.len() - 1
+    fn get_or_insert(&mut self, p: DVec2) -> usize {
+        let (cx, cy) = Self::cell(p);
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                if let Some(list) = self.cells.get(&(cx + dx, cy + dy)) {
+                    if let Some(&i) = list.iter().find(|&&i| self.nodes[i].distance(p) <= NODE_EPS) {
+                        return i;
+                    }
+                }
+            }
+        }
+        self.nodes.push(p);
+        let i = self.nodes.len() - 1;
+        self.cells.entry((cx, cy)).or_default().push(i);
+        i
+    }
+}
+
+/// Uniform grid over segment bounding boxes, so each segment is only tested
+/// against segments sharing a cell (near-linear for typical plans).
+struct SegmentGrid {
+    size: f64,
+    cells: HashMap<(i64, i64), Vec<usize>>,
+}
+
+impl SegmentGrid {
+    fn new(segs: &[Segment]) -> Self {
+        // Cell size from the average segment length keeps buckets small.
+        let avg = segs.iter().map(|s| s.a.distance(s.b)).sum::<f64>() / segs.len().max(1) as f64;
+        let mut g = SegmentGrid { size: avg.max(0.5), cells: HashMap::new() };
+        for (i, s) in segs.iter().enumerate() {
+            for c in g.covered(s) {
+                g.cells.entry(c).or_default().push(i);
+            }
+        }
+        g
+    }
+    fn covered(&self, s: &Segment) -> impl Iterator<Item = (i64, i64)> {
+        let lo = s.a.min(s.b) - DVec2::splat(NODE_EPS * 2.0);
+        let hi = s.a.max(s.b) + DVec2::splat(NODE_EPS * 2.0);
+        let (x0, y0) = ((lo.x / self.size).floor() as i64, (lo.y / self.size).floor() as i64);
+        let (x1, y1) = ((hi.x / self.size).floor() as i64, (hi.y / self.size).floor() as i64);
+        (x0..=x1).flat_map(move |x| (y0..=y1).map(move |y| (x, y)))
+    }
+    /// Indices of segments that may touch `segs[i]`, sorted and unique.
+    fn candidates(&self, segs: &[Segment], i: usize) -> Vec<usize> {
+        let mut out: Vec<usize> = self.covered(&segs[i]).filter_map(|c| self.cells.get(&c)).flatten().copied().filter(|&j| j != i).collect();
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
 }
 
 fn build_graph(segs: &[Segment]) -> Graph {
-    let mut nodes = Vec::new();
+    let mut index = NodeIndex::default();
     let mut edges: Vec<(usize, usize, f64, usize)> = Vec::new();
+    let mut edge_ids: HashMap<(usize, usize), usize> = HashMap::new();
+    let grid = SegmentGrid::new(segs);
     for (i, s) in segs.iter().enumerate() {
         if s.a.distance(s.b) < NODE_EPS {
             continue;
         }
         let mut ts = vec![0.0, 1.0];
-        for (j, o) in segs.iter().enumerate() {
-            if i == j {
-                continue;
-            }
+        for j in grid.candidates(segs, i) {
+            let o = &segs[j];
             if let Some((t, _)) = segment_intersection(s.a, s.b, o.a, o.b, NODE_EPS) {
                 ts.push(t);
             }
@@ -85,19 +143,22 @@ fn build_graph(segs: &[Segment]) -> Graph {
             }
         }
         ts.sort_by(|x, y| x.partial_cmp(y).unwrap());
-        let pts: Vec<usize> = ts.iter().map(|t| node_index(&mut nodes, s.a + (s.b - s.a) * *t)).collect();
+        let pts: Vec<usize> = ts.iter().map(|t| index.get_or_insert(s.a + (s.b - s.a) * *t)).collect();
         for w in pts.windows(2) {
             let (u, v) = (w[0].min(w[1]), w[0].max(w[1]));
             if u == v {
                 continue;
             }
-            match edges.iter_mut().find(|e| e.0 == u && e.1 == v) {
-                Some(e) => e.2 = e.2.max(s.thickness),
-                None => edges.push((u, v, s.thickness, s.source)),
+            match edge_ids.get(&(u, v)) {
+                Some(&k) => edges[k].2 = edges[k].2.max(s.thickness),
+                None => {
+                    edge_ids.insert((u, v), edges.len());
+                    edges.push((u, v, s.thickness, s.source));
+                }
             }
         }
     }
-    Graph { nodes, edges }
+    Graph { nodes: index.nodes, edges }
 }
 
 fn prune_dangling(g: &mut Graph) {
@@ -115,8 +176,13 @@ fn prune_dangling(g: &mut Graph) {
     }
 }
 
-/// Detect enclosed rooms formed by the given wall centrelines.
-pub fn detect_rooms(segs: &[Segment]) -> Vec<DetectedRoom> {
+struct Face { comp: usize, area: f64, poly: Vec<DVec2>, edges: Vec<usize> }
+
+/// Planar faces of the wall graph plus, for each positive face, the indices
+/// of the negative faces (outer outlines of other components) inside it.
+struct Analysis { g: Graph, faces: Vec<Face>, islands: Vec<Vec<usize>> }
+
+fn analyse(segs: &[Segment]) -> Analysis {
     let mut g = build_graph(segs);
     prune_dangling(&mut g);
     let n = g.nodes.len();
@@ -147,7 +213,6 @@ pub fn detect_rooms(segs: &[Segment]) -> Vec<DetectedRoom> {
         let (a, b) = (find(&mut parent, e.0), find(&mut parent, e.1));
         parent[a] = b;
     }
-    struct Face { comp: usize, area: f64, poly: Vec<DVec2>, edges: Vec<usize> }
     let mut faces: Vec<Face> = Vec::new();
     let mut visited = std::collections::HashSet::new();
     for e in &g.edges {
@@ -196,6 +261,35 @@ pub fn detect_rooms(segs: &[Segment]) -> Vec<DetectedRoom> {
             islands[h].push(k);
         }
     }
+    Analysis { g, faces, islands }
+}
+
+/// Outer outlines of the building(s), measured to the outer face of the
+/// walls, counter-clockwise and simplified. Wall loops standing inside a room
+/// of another loop (islands) are not buildings and are skipped. Largest first.
+pub fn outer_outlines(segs: &[Segment]) -> Vec<Vec<DVec2>> {
+    let Analysis { g, faces, islands } = analyse(segs);
+    let island: std::collections::HashSet<usize> = islands.iter().flatten().copied().collect();
+    let mut out: Vec<Vec<DVec2>> = faces
+        .iter()
+        .enumerate()
+        .filter(|(k, f)| f.area < 0.0 && !island.contains(k))
+        .map(|(_, f)| {
+            let grow: Vec<f64> = f.edges.iter().map(|&e| g.edges[e].2 * 0.5).collect();
+            let mut p = polygon::offset_per_edge(&f.poly, &grow).unwrap_or_else(|| f.poly.clone());
+            if polygon::signed_area(&p) < 0.0 {
+                p.reverse();
+            }
+            polygon::simplify(&p, 1e-6)
+        })
+        .collect();
+    out.sort_by(|a, b| polygon::area(b).partial_cmp(&polygon::area(a)).unwrap());
+    out
+}
+
+/// Detect enclosed rooms formed by the given wall centrelines.
+pub fn detect_rooms(segs: &[Segment]) -> Vec<DetectedRoom> {
+    let Analysis { g, faces, islands } = analyse(segs);
     let mut rooms = Vec::new();
     for (k, f) in faces.iter().enumerate().filter(|(_, f)| f.area > 0.0) {
         let offsets: Vec<f64> = f.edges.iter().map(|&e| g.edges[e].2 * 0.5).collect();
@@ -328,5 +422,70 @@ mod tests {
         assert_eq!(rooms.len(), 1);
         assert_eq!(rooms[0].boundary.len(), 4);
         assert!((rooms[0].net_area - 3.9 * 2.9).abs() < 1e-9);
+    }
+
+    #[test]
+    fn large_grid_of_rooms_is_fast_and_exact() {
+        // 30 x 30 rooms of 3 x 3 m drawn as long walls crossing each other,
+        // which forces all crossings to be found (1 800 crossing wall pairs).
+        let n = 30;
+        let mut segs = Vec::new();
+        for i in 0..=n {
+            let c = i as f64 * 3.0;
+            segs.push(s((0.0, c), (n as f64 * 3.0, c), 0.1));
+            segs.push(s((c, 0.0), (c, n as f64 * 3.0), 0.1));
+        }
+        let t = std::time::Instant::now();
+        let rooms = detect_rooms(&segs);
+        let elapsed = t.elapsed();
+        assert_eq!(rooms.len(), n * n);
+        assert!(rooms.iter().all(|r| (r.gross_area - 9.0).abs() < 1e-6));
+        // Generous bound for unoptimised test builds; the quadratic version
+        // needed several seconds here.
+        assert!(elapsed.as_secs_f64() < 3.0, "{elapsed:?}");
+    }
+
+    #[test]
+    fn many_short_walls_are_indexed() {
+        // 2 000 collinear pieces forming one long room outline.
+        let mut segs = Vec::new();
+        for i in 0..1000 {
+            let x = i as f64 * 0.1;
+            segs.push(s((x, 0.0), (x + 0.1, 0.0), 0.1));
+            segs.push(s((x + 0.1, 5.0), (x, 5.0), 0.1));
+        }
+        segs.push(s((100.0, 0.0), (100.0, 5.0), 0.1));
+        segs.push(s((0.0, 5.0), (0.0, 0.0), 0.1));
+        let rooms = detect_rooms(&segs);
+        assert_eq!(rooms.len(), 1);
+        assert!((rooms[0].gross_area - 500.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn outer_outline_of_l_shaped_house_is_at_outer_wall_faces() {
+        // L-shape: 10 x 4 plus 4 x 6 wing, with an inner partition.
+        let pts = [(0.0, 0.0), (10.0, 0.0), (10.0, 4.0), (4.0, 4.0), (4.0, 10.0), (0.0, 10.0)];
+        let mut segs: Vec<Segment> = (0..6).map(|i| s(pts[i], pts[(i + 1) % 6], 0.2)).collect();
+        segs.push(s((0.0, 4.0), (4.0, 4.0), 0.1));
+        let out = outer_outlines(&segs);
+        assert_eq!(out.len(), 1);
+        let o = &out[0];
+        assert_eq!(o.len(), 6);
+        assert!(polygon::signed_area(o) > 0.0);
+        // Area of the L grown by 0.1 on every side.
+        let expected = 10.2 * 4.2 + 4.2 * 6.0;
+        assert!((polygon::area(o) - expected).abs() < 1e-9, "{}", polygon::area(o));
+    }
+
+    #[test]
+    fn island_loops_are_not_outlines() {
+        let mut segs = rect(0.0, 0.0, 10.0, 10.0, 0.2);
+        segs.extend(rect(4.0, 4.0, 5.0, 5.0, 0.1));
+        assert_eq!(outer_outlines(&segs).len(), 1);
+        // A separate garage is its own outline.
+        segs.extend(rect(12.0, 0.0, 15.0, 3.0, 0.2));
+        let out = outer_outlines(&segs);
+        assert_eq!(out.len(), 2);
+        assert!(polygon::area(&out[0]) > polygon::area(&out[1]));
     }
 }

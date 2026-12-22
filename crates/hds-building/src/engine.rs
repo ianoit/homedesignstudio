@@ -9,13 +9,14 @@ use crate::rooms::{rooms_for_level, Room};
 use crate::scene::{build_all, level_specs, ScenePatch};
 
 /// Everything the UI needs to render the current state.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
-    pub revision: u64,
+    #[ts(type = "number")] pub revision: u64,
     pub document: Document,
     pub rooms: Vec<Room>,
     pub stairs: Vec<crate::stairs::StairInfo>,
+    pub roofs: Vec<crate::scene::RoofInfo>,
     pub can_undo: bool,
     pub can_redo: bool,
     pub undo_label: Option<String>,
@@ -25,7 +26,7 @@ pub struct Snapshot {
 }
 
 /// Result of a state change.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Update {
     pub snapshot: Snapshot,
@@ -81,6 +82,7 @@ impl Engine {
             document: self.doc.clone(),
             rooms: self.rooms().cloned().collect(),
             stairs: crate::stairs::all_stairs(&self.doc),
+            roofs: self.doc.roofs.values().map(|r| crate::scene::roof_info(&self.doc, r)).collect(),
             can_undo: self.history.can_undo(),
             can_redo: self.history.can_redo(),
             undo_label: self.history.undo_label().map(Into::into),
@@ -378,5 +380,54 @@ mod tests {
         let leaf = up.scene.upserts.iter().find(|x| x.key.ends_with(":leaf")).unwrap();
         let (min, max) = leaf.mesh.bounds().unwrap();
         assert!(min.y.abs() < 1e-5 && (max.y - 2.15).abs() < 1e-4, "{min:?} {max:?}");
+    }
+
+    #[test]
+    fn auto_roof_on_l_shaped_house_follows_the_outline() {
+        let doc = Document::new("L");
+        let l = doc.levels[0].id;
+        let mut e = Engine::new(doc, None);
+        e.execute(Command::AddWalls {
+            level: l,
+            points: vec![v(0.0, 0.0), v(10.0, 0.0), v(10.0, 4.0), v(4.0, 4.0), v(4.0, 10.0), v(0.0, 10.0)],
+            closed: true, kind: WallKind::Exterior, thickness: None,
+        }).unwrap();
+        let up = e.execute(Command::AutoRoof { level: l, shape: hds_core::RoofShape::Hip }).unwrap();
+        let roof = up.snapshot.document.roofs.values().next().unwrap();
+        let outline = roof.outline.as_ref().expect("L-shaped outline");
+        assert_eq!(outline.len(), 6);
+        let info = &up.snapshot.roofs[0];
+        // Outline at the outer wall faces (0.15 m walls): L grown by 0.075.
+        let area = hds_geometry::polygon::area(&info.walls);
+        assert!((area - (10.15 * 4.15 + 4.15 * 6.0)).abs() < 1e-6, "{area}");
+        // Ridges, hips and the valley are drawn.
+        assert!(info.lines.len() >= 6, "{:?}", info.lines);
+        // The 3D roof covers only the L (plus overhang), not its bounding box:
+        // nothing above the empty corner of the bounding box.
+        let cover = up.scene.upserts.iter().find(|x| x.key == format!("roof:{}", roof.id)).unwrap();
+        let p = &cover.mesh.positions;
+        let in_notch = p.chunks(3).any(|q| q[0] > 5.0 && q[2] > 5.0);
+        assert!(!in_notch);
+    }
+
+    #[test]
+    fn turning_a_polygon_roof_keeps_its_footprint() {
+        let doc = Document::new("L");
+        let l = doc.levels[0].id;
+        let mut e = Engine::new(doc, None);
+        e.execute(Command::AddWalls {
+            level: l,
+            points: vec![v(0.0, 0.0), v(10.0, 0.0), v(10.0, 4.0), v(4.0, 4.0), v(4.0, 10.0), v(0.0, 10.0)],
+            closed: true, kind: WallKind::Exterior, thickness: None,
+        }).unwrap();
+        e.execute(Command::AutoRoof { level: l, shape: hds_core::RoofShape::Shed }).unwrap();
+        let before = e.snapshot().roofs[0].walls.clone();
+        let id = e.document().roofs.keys().next().copied().unwrap();
+        let up = e.execute(Command::UpdateRoof { id, patch: hds_core::commands::RoofPatch { turn_ridge: true, ..Default::default() } }).unwrap();
+        let after = &up.snapshot.roofs[0].walls;
+        assert_eq!(before.len(), after.len());
+        for p in &before {
+            assert!(after.iter().any(|q| q.distance(*p) < 1e-6), "{p:?} missing from {after:?}");
+        }
     }
 }

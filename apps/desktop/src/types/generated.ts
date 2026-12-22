@@ -1,0 +1,382 @@
+// Generated from the Rust protocol types by crates/hds-building/tests/bindings.rs.
+// Do not edit. Regenerate: HDS_UPDATE_BINDINGS=1 cargo test -p hds-building --test bindings
+/* eslint-disable */
+
+export type LevelId = string;
+
+export type WallId = string;
+
+export type OpeningId = string;
+
+export type RoomTagId = string;
+
+export type ColumnId = string;
+
+export type AnnotationId = string;
+
+export type StairId = string;
+
+export type RoofId = string;
+
+export type BalconyId = string;
+
+export type Document = { formatVersion: number, meta: ProjectMeta, settings: Settings, 
+/**
+ * Ordered bottom to top.
+ */
+levels: Array<Level>, walls: Record<WallId, Wall>, openings: Record<OpeningId, Opening>, roomTags: Record<RoomTagId, RoomTag>, columns: Record<ColumnId, Column>, annotations: Record<AnnotationId, Annotation>, stairs: Record<StairId, Stair>, roofs: Record<RoofId, Roof>, balconies: Record<BalconyId, Balcony>, materials: Record<string, Material>, };
+
+export type ProjectMeta = { name: string, description: string, createdUnix: number, modifiedUnix: number, };
+
+export type LengthUnit = "millimeters" | "centimeters" | "meters";
+
+export type Settings = { displayUnit: LengthUnit, defaultLevelHeight: number, exteriorWallThickness: number, interiorWallThickness: number, slabThickness: number, gridSize: number, defaultWallMaterial: string, defaultFloorMaterial: string, defaultExteriorMaterial: string, windowFrameMaterial: string, doorMaterial: string, 
+/**
+ * Last facade style applied (for display only).
+ */
+facadeStyle: FacadeStyle | null, };
+
+export type Level = { id: LevelId, name: string, elevation: number, 
+/**
+ * Floor-to-ceiling height; default wall height on this level.
+ */
+height: number, 
+/**
+ * Slab thickness below this level's floor.
+ */
+slabThickness: number, visible: boolean, };
+
+export type WallKind = "exterior" | "interior";
+
+export type Wall = { id: WallId, level: LevelId, start: [number, number], end: [number, number], thickness: number, 
+/**
+ * `None` follows the level height.
+ */
+height: number | null, kind: WallKind, structural: boolean, 
+/**
+ * Finish on faces that look into a room (and on wall tops/reveals).
+ */
+material: string, 
+/**
+ * Finish on faces that look outside (no room on that side).
+ * `None` uses `Settings::default_exterior_material`.
+ */
+exteriorMaterial: string | null, 
+/**
+ * Optional colour override (`#rrggbb`) on top of the material.
+ */
+color: string | null, };
+
+export type OpeningKind = "door" | "window" | "opening" | "garageDoor";
+
+export type Opening = { id: OpeningId, wall: WallId, kind: OpeningKind, 
+/**
+ * Distance of the opening centre from the wall start, along the wall.
+ */
+offset: number, width: number, height: number, 
+/**
+ * Height of the bottom edge above the floor.
+ */
+sill: number, 
+/**
+ * Door swing side (mirrors across the wall).
+ */
+flip: boolean, };
+
+export type RoomKind = "generic" | "livingRoom" | "bedroom" | "bathroom" | "kitchen" | "diningRoom" | "garage" | "laundry" | "office" | "storage" | "balcony";
+
+export type RoomTag = { id: RoomTagId, level: LevelId, anchor: [number, number], name: string, kind: RoomKind, floorMaterial: string | null, };
+
+export type ColumnShape = "rectangular" | "round";
+
+export type Column = { id: ColumnId, level: LevelId, position: [number, number], 
+/**
+ * Width (x) and depth (y) before rotation; diameter = width for round.
+ */
+size: [number, number], 
+/**
+ * Rotation in degrees (clockwise on screen).
+ */
+rotation: number, shape: ColumnShape, 
+/**
+ * `None` follows the level height.
+ */
+height: number | null, structural: boolean, material: string, };
+
+export type StairShape = "straight" | "lShape";
+
+export type TurnSide = "left" | "right";
+
+export type Stair = { id: StairId, level: LevelId, 
+/**
+ * Centre of the bottom edge of the first step.
+ */
+position: [number, number], 
+/**
+ * Walking direction of the first flight in degrees (0 = +x, clockwise on screen).
+ */
+direction: number, width: number, shape: StairShape, 
+/**
+ * Horizontal length of the first flight.
+ */
+run: number, 
+/**
+ * Horizontal length of the second flight (L-shape only).
+ */
+secondRun: number, turn: TurnSide, material: string, 
+/**
+ * Handrails on both sides (and around the landing).
+ */
+railing: boolean, };
+
+export type RoofShape = "flat" | "shed" | "gable" | "hip" | "pyramid" | "mansard";
+
+export type Roof = { id: RoofId, level: LevelId, center: [number, number], 
+/**
+ * Length (along the ridge, before rotation) and width of the covered
+ * rectangle, measured to the outer face of the walls.
+ */
+size: [number, number], 
+/**
+ * Rotation in degrees (clockwise on screen).
+ */
+rotation: number, shape: RoofShape, 
+/**
+ * Pitch in degrees.
+ */
+pitch: number, overhang: number, thickness: number, material: string, 
+/**
+ * Raise (or lower) the roof relative to the top of the floor's walls.
+ */
+baseOffset: number, 
+/**
+ * Orthogonal wall-face outline (L, T, U …) in the roof's local frame
+ * (relative to `center`, before rotation). `None` = the `size` rectangle.
+ */
+outline: Array<[number, number]> | null, };
+
+export type BalconyKind = "balcony" | "terrace";
+
+export type Balcony = { id: BalconyId, level: LevelId, kind: BalconyKind, center: [number, number], size: [number, number], rotation: number, thickness: number, material: string, 
+/**
+ * Railings on edges that are not against a wall.
+ */
+railing: boolean, railingHeight: number, };
+
+export type FacadeStyle = "modernMinimalist" | "tropicalModern" | "scandinavian" | "industrial" | "contemporary" | "classic" | "mediterranean" | "traditionalIndonesian" | "japaneseMinimalist";
+
+export type AnnotationKind = { "type": "text", position: [number, number], text: string, size: number, } | { "type": "dimension", start: [number, number], end: [number, number], offset: number, };
+
+export type Annotation = { id: AnnotationId, level: LevelId, } & ({ "type": "text", position: [number, number], text: string, size: number, } | { "type": "dimension", start: [number, number], end: [number, number], offset: number, });
+
+export type MaterialCategory = "concrete" | "brick" | "stone" | "ceramic" | "wood" | "glass" | "metal" | "paint" | "marble" | "granite" | "roofTile" | "fabric" | "grass" | "soil" | "water";
+
+export type Material = { id: string, name: string, category: MaterialCategory, 
+/**
+ * Base colour `#rrggbb`.
+ */
+color: string, roughness: number, metalness: number, opacity: number, 
+/**
+ * Texture reference: `procedural:<pattern>` for built-in generated
+ * textures, or a path inside the project package (Phase 7).
+ */
+texture: string | null, 
+/**
+ * Size in metres of one texture tile.
+ */
+textureScale: number, 
+/**
+ * Texture rotation in degrees.
+ */
+textureRotation: number, };
+
+export type Command = { "type": "addWalls", level: LevelId, points: Array<[number, number]>, closed: boolean, kind: WallKind, thickness: number | null, } | { "type": "updateWall", id: WallId, patch: WallPatch, } | { "type": "setWallLength", id: WallId, length: number, anchor: WallAnchor, } | { "type": "moveNode", level: LevelId, from: [number, number], to: [number, number], } | { "type": "moveWalls", ids: Array<WallId>, delta: [number, number], } | { "type": "deleteElements", walls?: Array<WallId>, openings?: Array<OpeningId>, roomTags?: Array<RoomTagId>, columns?: Array<ColumnId>, annotations?: Array<AnnotationId>, stairs?: Array<StairId>, roofs?: Array<RoofId>, balconies?: Array<BalconyId>, } | { "type": "addRoof", level: LevelId, center: [number, number], size: [number, number], rotation: number, shape: RoofShape, } | { "type": "autoRoof", level: LevelId, shape: RoofShape, } | { "type": "updateRoof", id: RoofId, patch: RoofPatch, } | { "type": "addBalcony", level: LevelId, kind: BalconyKind, center: [number, number], size: [number, number], rotation: number, } | { "type": "updateBalcony", id: BalconyId, patch: BalconyPatch, } | { "type": "applyFacadeStyle", style: FacadeStyle, roofs: boolean, } | { "type": "addStair", level: LevelId, position: [number, number], direction: number, run: number, width: number | null, } | { "type": "updateStair", id: StairId, patch: StairPatch, } | { "type": "transferToLevel", elements: ElementSet, target: LevelId, copy: boolean, } | { "type": "addColumn", level: LevelId, position: [number, number], size: [number, number] | null, shape: ColumnShape, } | { "type": "updateColumn", id: ColumnId, patch: ColumnPatch, } | { "type": "addAnnotation", level: LevelId, kind: AnnotationKind, } | { "type": "updateAnnotation", id: AnnotationId, kind: AnnotationKind, } | { "type": "addOpening", wall: WallId, kind: OpeningKind, offset: number, width: number | null, height: number | null, sill: number | null, } | { "type": "updateOpening", id: OpeningId, patch: OpeningPatch, } | { "type": "addLevel", name: string | null, copyFrom: LevelId | null, } | { "type": "updateLevel", id: LevelId, patch: LevelPatch, } | { "type": "deleteLevel", id: LevelId, } | { "type": "setRoomTag", id: RoomTagId | null, level: LevelId, anchor: [number, number], name: string, kind: RoomKind, floorMaterial: string | null, } | { "type": "updateMeta", name: string | null, description: string | null, } | { "type": "updateSettings", patch: SettingsPatch, } | { "type": "upsertMaterial", material: Material, };
+
+export type WallPatch = { start?: [number, number], end?: [number, number], thickness?: number, height?: number, 
+/**
+ * `true` resets height to follow the level.
+ */
+followLevelHeight?: boolean, kind?: WallKind, structural?: boolean, material?: string, 
+/**
+ * Empty string resets to the project default exterior finish.
+ */
+exteriorMaterial?: string, 
+/**
+ * Empty string clears the override.
+ */
+color?: string, };
+
+export type OpeningPatch = { kind?: OpeningKind, offset?: number, width?: number, height?: number, sill?: number, flip?: boolean, };
+
+export type LevelPatch = { name?: string, elevation?: number, height?: number, slabThickness?: number, visible?: boolean, };
+
+export type SettingsPatch = { displayUnit?: LengthUnit, defaultLevelHeight?: number, exteriorWallThickness?: number, interiorWallThickness?: number, slabThickness?: number, gridSize?: number, defaultExteriorMaterial?: string, windowFrameMaterial?: string, doorMaterial?: string, };
+
+export type ColumnPatch = { position?: [number, number], size?: [number, number], rotation?: number, shape?: ColumnShape, height?: number, followLevelHeight?: boolean, structural?: boolean, material?: string, };
+
+export type StairPatch = { position?: [number, number], direction?: number, width?: number, shape?: StairShape, run?: number, secondRun?: number, turn?: TurnSide, material?: string, railing?: boolean, };
+
+export type RoofPatch = { center?: [number, number], size?: [number, number], rotation?: number, shape?: RoofShape, pitch?: number, overhang?: number, thickness?: number, material?: string, baseOffset?: number, 
+/**
+ * Turn the roof's frame 90° while covering the same area (turns a
+ * gable ridge or a shed's slope direction).
+ */
+turnRidge?: boolean, };
+
+export type BalconyPatch = { kind?: BalconyKind, center?: [number, number], size?: [number, number], rotation?: number, thickness?: number, material?: string, railing?: boolean, railingHeight?: number, };
+
+export type ElementSet = { walls?: Array<WallId>, columns?: Array<ColumnId>, stairs?: Array<StairId>, annotations?: Array<AnnotationId>, roofs?: Array<RoofId>, balconies?: Array<BalconyId>, };
+
+export type WallAnchor = "start" | "end" | "center";
+
+export type Snapshot = { revision: number, document: Document, rooms: Array<Room>, stairs: Array<StairInfo>, roofs: Array<RoofInfo>, canUndo: boolean, canRedo: boolean, undoLabel: string | null, redoLabel: string | null, dirty: boolean, filePath: string | null, };
+
+export type Update = { snapshot: Snapshot, scene: ScenePatch, };
+
+export type Room = { 
+/**
+ * Stable key for selection: tag id when tagged, otherwise geometric.
+ */
+key: string, level: LevelId, tag: RoomTagId | null, name: string, kind: RoomKind, floorMaterial: string, walls: Array<WallId>, 
+/**
+ * Centreline boundary, counter-clockwise (math orientation), simplified.
+ */
+boundary: Array<[number, number]>, 
+/**
+ * Net floor polygon bounded by the inner wall faces.
+ */
+inner: Array<[number, number]>, grossArea: number, netArea: number, 
+/**
+ * Perimeter of the net polygon.
+ */
+perimeter: number, 
+/**
+ * Axis-aligned extents of the net polygon (length along x, width along y).
+ */
+size: [number, number], 
+/**
+ * A point inside the room (label anchor).
+ */
+interiorPoint: [number, number], 
+/**
+ * Sources (wall indices) bounding this room, deduplicated.
+ */
+sources: Array<number>, 
+/**
+ * Free-standing wall loops inside the room (centreline outlines).
+ */
+holes: Array<Array<[number, number]>>, 
+/**
+ * The same islands measured to the outer face of their walls.
+ */
+innerHoles: Array<Array<[number, number]>>, };
+
+export type DetectedRoom = { 
+/**
+ * Centreline boundary, counter-clockwise (math orientation), simplified.
+ */
+boundary: Array<[number, number]>, 
+/**
+ * Net floor polygon bounded by the inner wall faces.
+ */
+inner: Array<[number, number]>, grossArea: number, netArea: number, 
+/**
+ * Perimeter of the net polygon.
+ */
+perimeter: number, 
+/**
+ * Axis-aligned extents of the net polygon (length along x, width along y).
+ */
+size: [number, number], 
+/**
+ * A point inside the room (label anchor).
+ */
+interiorPoint: [number, number], 
+/**
+ * Sources (wall indices) bounding this room, deduplicated.
+ */
+sources: Array<number>, 
+/**
+ * Free-standing wall loops inside the room (centreline outlines).
+ */
+holes: Array<Array<[number, number]>>, 
+/**
+ * The same islands measured to the outer face of their walls.
+ */
+innerHoles: Array<Array<[number, number]>>, };
+
+export type StairInfo = { id: StairId, level: LevelId, 
+/**
+ * Floor the stair arrives at (None on the top floor).
+ */
+topLevel: LevelId | null, rise: number, risers: number, riserHeight: number, 
+/**
+ * Tread depth of the first flight (and second, for L-shapes).
+ */
+treadDepth: number, secondTreadDepth: number | null, steps: Array<Step>, 
+/**
+ * Plan outline of the whole stair (used for the stairwell opening).
+ */
+outline: Array<[number, number]>, 
+/**
+ * Arrow from the first step towards the top, for plan symbols.
+ */
+path: Array<[number, number]>, warnings: Array<string>, 
+/**
+ * Railing bars (handrails and posts) as 3D segments; heights are
+ * relative to the stair's floor level.
+ */
+rails: Array<[[number, number, number], [number, number, number]]>, };
+
+export type Step = { poly: Array<[number, number]>, 
+/**
+ * Top of this step above the stair's floor level.
+ */
+top: number, };
+
+export type RoofInfo = { id: RoofId, level: LevelId, 
+/**
+ * Outer wall-face outline the roof is built on.
+ */
+walls: Array<[number, number]>, 
+/**
+ * Eave outline (walls + overhang).
+ */
+eave: Array<[number, number]>, 
+/**
+ * Ridge, hip, valley and slope-break lines.
+ */
+lines: Array<[[number, number], [number, number]]>, 
+/**
+ * Up-slope arrow of a shed roof.
+ */
+arrow: [[number, number], [number, number]] | null, 
+/**
+ * Height of the highest point above the floor's wall top.
+ */
+ridgeHeight: number, };
+
+export type ElementKind = "wall" | "floor" | "slab" | "ceiling" | "frame" | "glass" | "doorLeaf" | "column" | "stair" | "railing" | "roof" | "balcony";
+
+export type SceneElement = { 
+/**
+ * Unique key, e.g. `wall:<id>:left` or `opening:<id>:glass`.
+ */
+key: string, kind: ElementKind, 
+/**
+ * Id of the model entity this mesh represents (for picking).
+ */
+entity: string, level: LevelId, material: string, color: string | null, mesh: Mesh, };
+
+export type ScenePatch = { 
+/**
+ * When true the client must drop everything it has before applying.
+ */
+full: boolean, upserts: Array<SceneElement>, removed: Array<string>, };
+
+export type Mesh = { positions: Float32Array, normals: Float32Array, uvs: Float32Array, indices: Uint32Array, };
+
+export type RecoveryInfo = { originalPath: string | null, projectName: string, savedUnix: number, };
+
+export type RecentEntry = { path: string, name: string, openedUnix: number, };
+

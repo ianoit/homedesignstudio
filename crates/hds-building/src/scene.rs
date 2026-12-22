@@ -29,7 +29,7 @@ const FRAME: f64 = 0.05;
 const FRAME_DEPTH: f64 = 0.07;
 const RAIL_SIZE: f64 = 0.04;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub enum ElementKind {
     Wall,
@@ -46,7 +46,7 @@ pub enum ElementKind {
     Balcony,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SceneElement {
     /// Unique key, e.g. `wall:<id>:left` or `opening:<id>:glass`.
@@ -60,7 +60,7 @@ pub struct SceneElement {
     pub mesh: Mesh,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ScenePatch {
     /// When true the client must drop everything it has before applying.
@@ -83,7 +83,7 @@ pub enum Spec {
     Stair { steps: Vec<(Vec<DVec2>, f64)>, rails: Vec<(DVec3, DVec3)>, base: f64 },
     /// Outputs: [cover, gable walls]. Built in local space, then rotated by
     /// `angle` (radians) about the vertical axis and moved to `offset`.
-    Roof { params: RoofParams, angle: f64, offset: DVec3 },
+    Roof { params: RoofParams, outline: Option<Vec<DVec2>>, angle: f64, offset: DVec3 },
     /// Outputs: [slab, railing]. Rails are absolute 3D segments.
     Balcony { poly: Vec<DVec2>, bottom: f64, top: f64, rails: Vec<(DVec3, DVec3)> },
     /// Output: [part].
@@ -149,8 +149,8 @@ impl ElementSpec {
                 }
                 vec![m, r]
             }
-            Spec::Roof { params, angle, offset } => {
-                let mut r = build_roof(params);
+            Spec::Roof { params, outline, angle, offset } => {
+                let mut r = build_roof(params, outline.as_deref());
                 r.cover.rotate_translate(*angle, *offset);
                 r.gables.rotate_translate(*angle, *offset);
                 vec![r.cover, r.gables]
@@ -273,10 +273,10 @@ pub fn rect_outline(center: DVec2, size: DVec2, rotation: f64) -> Vec<DVec2> {
         .collect()
 }
 
-pub fn roof_spec(doc: &Document, level: &Level, r: &Roof) -> ElementSpec {
-    let wall_t = doc.walls_on(level.id).filter(|w| w.kind == hds_core::WallKind::Exterior).map(|w| w.thickness).fold(0.0, f64::max);
+fn roof_params(doc: &Document, r: &Roof) -> RoofParams {
+    let wall_t = doc.walls_on(r.level).filter(|w| w.kind == hds_core::WallKind::Exterior).map(|w| w.thickness).fold(0.0, f64::max);
     let wall_t = if wall_t > 0.0 { wall_t } else { doc.settings.exterior_wall_thickness };
-    let params = RoofParams {
+    RoofParams {
         shape: r.shape,
         length: r.size.x,
         width: r.size.y,
@@ -284,7 +284,48 @@ pub fn roof_spec(doc: &Document, level: &Level, r: &Roof) -> ElementSpec {
         overhang: r.overhang,
         thickness: r.thickness,
         wall_thickness: wall_t,
+    }
+}
+
+/// Plan information of a roof, in world plan coordinates.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RoofInfo {
+    pub id: hds_core::RoofId,
+    pub level: LevelId,
+    /// Outer wall-face outline the roof is built on.
+    #[ts(as = "Vec<[f64; 2]>")] pub walls: Vec<DVec2>,
+    /// Eave outline (walls + overhang).
+    #[ts(as = "Vec<[f64; 2]>")] pub eave: Vec<DVec2>,
+    /// Ridge, hip, valley and slope-break lines.
+    #[ts(as = "Vec<[[f64; 2]; 2]>")] pub lines: Vec<[DVec2; 2]>,
+    /// Up-slope arrow of a shed roof.
+    #[ts(as = "Option<[[f64; 2]; 2]>")] pub arrow: Option<[DVec2; 2]>,
+    /// Height of the highest point above the floor's wall top.
+    pub ridge_height: f64,
+}
+
+pub fn roof_info(doc: &Document, r: &Roof) -> RoofInfo {
+    let built = build_roof(&roof_params(doc, r), r.outline.as_deref());
+    let (s, c) = r.rotation.to_radians().sin_cos();
+    let w = |p: DVec2| r.center + DVec2::new(p.x * c - p.y * s, p.x * s + p.y * c);
+    let walls = match &r.outline {
+        Some(o) => o.iter().map(|p| w(*p)).collect(),
+        None => rect_outline(r.center, r.size, r.rotation),
     };
+    RoofInfo {
+        id: r.id,
+        level: r.level,
+        walls,
+        eave: built.plan.eave.iter().map(|p| w(*p)).collect(),
+        lines: built.plan.lines.iter().map(|(a, b)| [w(*a), w(*b)]).collect(),
+        arrow: built.plan.arrow.map(|(a, b)| [w(a), w(b)]),
+        ridge_height: built.ridge_height,
+    }
+}
+
+pub fn roof_spec(doc: &Document, level: &Level, r: &Roof) -> ElementSpec {
+    let params = roof_params(doc, r);
     let key = format!("roof:{}", r.id);
     let gable = doc.settings.default_exterior_material.clone();
     ElementSpec {
@@ -294,6 +335,7 @@ pub fn roof_spec(doc: &Document, level: &Level, r: &Roof) -> ElementSpec {
         outputs: vec![out(key.clone(), ElementKind::Roof, r.material.clone(), None), out(format!("{key}:gables"), ElementKind::Roof, gable, None)],
         spec: Spec::Roof {
             params,
+            outline: r.outline.clone(),
             angle: r.rotation.to_radians(),
             offset: DVec3::new(r.center.x, level.elevation + level.height + r.base_offset, r.center.y),
         },

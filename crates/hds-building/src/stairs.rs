@@ -17,15 +17,15 @@ const POST_SPACING: f64 = 1.2;
 /// Inset of the railing from the stair edge (m).
 const RAIL_INSET: f64 = 0.04;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Step {
-    pub poly: Vec<DVec2>,
+    #[ts(as = "Vec<[f64; 2]>")] pub poly: Vec<DVec2>,
     /// Top of this step above the stair's floor level.
     pub top: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct StairInfo {
     pub id: hds_core::StairId,
@@ -40,13 +40,13 @@ pub struct StairInfo {
     pub second_tread_depth: Option<f64>,
     pub steps: Vec<Step>,
     /// Plan outline of the whole stair (used for the stairwell opening).
-    pub outline: Vec<DVec2>,
+    #[ts(as = "Vec<[f64; 2]>")] pub outline: Vec<DVec2>,
     /// Arrow from the first step towards the top, for plan symbols.
-    pub path: Vec<DVec2>,
+    #[ts(as = "Vec<[f64; 2]>")] pub path: Vec<DVec2>,
     pub warnings: Vec<String>,
     /// Railing bars (handrails and posts) as 3D segments; heights are
     /// relative to the stair's floor level.
-    pub rails: Vec<(DVec3, DVec3)>,
+    #[ts(as = "Vec<([f64; 3], [f64; 3])>")] pub rails: Vec<(DVec3, DVec3)>,
 }
 
 /// One straight run of handrail in stair-local coordinates: plan points
