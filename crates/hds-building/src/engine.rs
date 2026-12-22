@@ -321,4 +321,62 @@ mod tests {
         assert!((min.y - 3.12).abs() < 1e-4, "{}", min.y);
         assert_eq!(e.snapshot().rooms.len(), 4);
     }
+
+    #[test]
+    fn auto_roof_sits_on_walls_and_covers_footprint() {
+        let (mut e, l) = house();
+        let up = e.execute(Command::AutoRoof { level: l, shape: hds_core::RoofShape::Gable }).unwrap();
+        let cover = up.scene.upserts.iter().find(|x| x.key.starts_with("roof:") && !x.key.ends_with(":gables")).unwrap();
+        let (min, max) = cover.mesh.bounds().unwrap();
+        // 8.15 x 6.15 outer faces + 0.5 overhang each side.
+        assert!((max.x - min.x - 9.15).abs() < 1e-4 && (max.z - min.z - 7.15).abs() < 1e-4, "{min:?} {max:?}");
+        // Eaves start below the wall top (3 m) and the ridge is above it.
+        let k = 30f64.to_radians().tan();
+        let drop = 0.12 / 30f64.to_radians().cos();
+        assert!((max.y - (3.0 + 3.075 * k + drop)).abs() < 1e-4, "{}", max.y);
+        // The underside rests on the wall top: lowest point is the eave, below 3 m.
+        assert!((min.y - (3.0 - 0.5 * k)).abs() < 1e-4, "{}", min.y);
+        let gables = up.scene.upserts.iter().find(|x| x.key.ends_with(":gables")).unwrap();
+        assert_eq!(gables.material, "plaster-exterior");
+        assert!(!gables.mesh.indices.is_empty());
+    }
+
+    #[test]
+    fn rotated_roof_follows_rotation() {
+        let (mut e, l) = house();
+        e.execute(Command::AddRoof { level: l, center: v(0.0, 0.0), size: v(10.0, 4.0), rotation: 90.0, shape: hds_core::RoofShape::Flat }).unwrap();
+        let s = e.full_scene();
+        let (min, max) = s.upserts.iter().find(|x| x.key.starts_with("roof:") && !x.key.ends_with(":gables")).unwrap().mesh.bounds().unwrap();
+        // Rotated 90°: the 11 m length now runs along plan y (3D z).
+        assert!((max.z - min.z - 11.0).abs() < 1e-4 && (max.x - min.x - 5.0).abs() < 1e-4, "{min:?} {max:?}");
+    }
+
+    #[test]
+    fn balcony_railing_skips_edge_against_wall() {
+        let (mut e, l) = house();
+        // 3 x 1.5 balcony in front of the south wall (y = 0), outside.
+        let up = e.execute(Command::AddBalcony { level: l, kind: hds_core::BalconyKind::Balcony, center: v(4.0, -0.075 - 0.75), size: v(3.0, 1.5), rotation: 0.0 }).unwrap();
+        let rail = up.scene.upserts.iter().find(|x| x.key.ends_with(":railing")).unwrap_or_else(|| panic!("{:?}", up.scene.upserts.iter().map(|x| (&x.key, x.mesh.indices.len())).collect::<Vec<_>>()));
+        let (min, max) = rail.mesh.bounds().unwrap();
+        // Rails stay away from the wall (y > -0.1 would be the wall face).
+        assert!(max.z < -0.075 - 0.02 + 0.03, "{max:?}");
+        assert!(min.z < -1.5 && (max.y - 1.0 - 0.02).abs() < 0.03);
+        let terrace = e.execute(Command::AddBalcony { level: l, kind: hds_core::BalconyKind::Terrace, center: v(4.0, 8.0), size: v(3.0, 2.0), rotation: 0.0 }).unwrap();
+        assert!(terrace.scene.upserts.iter().any(|x| x.key.starts_with("balcony:")));
+        assert!(!terrace.scene.upserts.iter().any(|x| x.key.ends_with(":railing")), "terraces have no railing by default");
+    }
+
+    #[test]
+    fn facade_style_recolours_frames_and_walls() {
+        let (mut e, _) = house();
+        let wall = e.document().walls.values().find(|w| w.kind == WallKind::Exterior).unwrap().id;
+        e.execute(Command::AddOpening { wall, kind: OpeningKind::GarageDoor, offset: 2.0, width: None, height: None, sill: None }).unwrap();
+        let up = e.execute(Command::ApplyFacadeStyle { style: hds_core::FacadeStyle::Industrial, roofs: true }).unwrap();
+        let frame = up.scene.upserts.iter().find(|x| x.key.ends_with(":frame")).unwrap();
+        assert_eq!(frame.material, "metal-black");
+        assert!(up.scene.upserts.iter().any(|x| x.material == "brick-red"));
+        let leaf = up.scene.upserts.iter().find(|x| x.key.ends_with(":leaf")).unwrap();
+        let (min, max) = leaf.mesh.bounds().unwrap();
+        assert!(min.y.abs() < 1e-5 && (max.y - 2.15).abs() < 1e-4, "{min:?} {max:?}");
+    }
 }

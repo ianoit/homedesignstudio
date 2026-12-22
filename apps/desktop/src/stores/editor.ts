@@ -2,7 +2,9 @@
 import { create } from 'zustand';
 import type { Id, Vec2, WallKind } from '../types/model';
 
-export type Tool = 'select' | 'wall' | 'room' | 'door' | 'window' | 'opening' | 'column' | 'stair' | 'text' | 'dimension' | 'pan';
+export type Tool = 'select' | 'wall' | 'room' | 'door' | 'window' | 'opening' | 'column' | 'stair' | 'roof' | 'balcony' | 'garageDoor' | 'text' | 'dimension' | 'pan';
+/** 2D pane: floor plan or one of the four exterior elevations. */
+export type PlanView = 'plan' | 'front' | 'back' | 'left' | 'right';
 export type ViewMode = '2d' | '3d' | 'split';
 export type CameraPreset = 'perspective' | 'top' | 'front' | 'back' | 'left' | 'right';
 
@@ -14,6 +16,8 @@ export type Selection =
   | { type: 'annotation'; id: Id }
   | { type: 'material'; id: string }
   | { type: 'stair'; id: Id }
+  | { type: 'roof'; id: Id }
+  | { type: 'balcony'; id: Id }
   | null;
 
 interface EditorState {
@@ -35,6 +39,9 @@ interface EditorState {
   /** Hide floors above the current one in 3D (cutaway). */
   cutAbove: boolean;
   cameraRequest: { preset: CameraPreset; n: number };
+  planView: PlanView;
+  /** Balcony tool: balcony (railings) or terrace. */
+  balconyKind: 'balcony' | 'terrace';
   setTool: (t: Tool) => void;
   setViewMode: (m: ViewMode) => void;
   setLevel: (id: Id | null) => void;
@@ -59,6 +66,8 @@ export const useEditor = create<EditorState>((set) => ({
   showCeilings: false,
   cutAbove: true,
   cameraRequest: { preset: 'perspective', n: 0 },
+  planView: 'plan',
+  balconyKind: 'balcony',
   setTool: (tool) => set({ tool, measure: null }),
   setViewMode: (viewMode) => set({ viewMode }),
   setLevel: (levelId) => set({ levelId, selection: null }),

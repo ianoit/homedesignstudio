@@ -12,9 +12,10 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
 use hds_core::materials as mats;
-use hds_core::{Column, ColumnShape, Document, Level, LevelId, OpeningKind};
+use hds_core::{Balcony, Column, ColumnShape, Document, Level, LevelId, OpeningKind, Roof};
 use hds_geometry::mesh::Mesh;
 use hds_geometry::polygon;
+use hds_geometry::roof::{build_roof, RoofParams};
 use hds_geometry::wall::{compute_footprints, extrude_wall_split, Footprint, OpeningCut, WallSeg};
 use hds_geometry::{DVec2, DVec3};
 use rayon::prelude::*;
@@ -41,6 +42,8 @@ pub enum ElementKind {
     Column,
     Stair,
     Railing,
+    Roof,
+    Balcony,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -78,12 +81,17 @@ pub enum Spec {
     Ceiling { poly: Vec<DVec2>, cuts: Vec<Vec<DVec2>>, h: f64 },
     /// Outputs: [steps, railing].
     Stair { steps: Vec<(Vec<DVec2>, f64)>, rails: Vec<(DVec3, DVec3)>, base: f64 },
+    /// Outputs: [cover, gable walls]. Built in local space, then rotated by
+    /// `angle` (radians) about the vertical axis and moved to `offset`.
+    Roof { params: RoofParams, angle: f64, offset: DVec3 },
+    /// Outputs: [slab, railing]. Rails are absolute 3D segments.
+    Balcony { poly: Vec<DVec2>, bottom: f64, top: f64, rails: Vec<(DVec3, DVec3)> },
     /// Output: [part].
     OpeningPart { part: Part, center: DVec2, dir: DVec2, width: f64, depth: f64, bottom: f64, top: f64 },
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq)]
-pub enum Part { WindowFrame, WindowGlass, DoorFrame, DoorLeaf }
+pub enum Part { WindowFrame, WindowGlass, DoorFrame, DoorLeaf, GarageLeaf }
 
 /// Rendering metadata of one output mesh.
 #[derive(Debug, Clone, Serialize)]
@@ -141,6 +149,21 @@ impl ElementSpec {
                 }
                 vec![m, r]
             }
+            Spec::Roof { params, angle, offset } => {
+                let mut r = build_roof(params);
+                r.cover.rotate_translate(*angle, *offset);
+                r.gables.rotate_translate(*angle, *offset);
+                vec![r.cover, r.gables]
+            }
+            Spec::Balcony { poly, bottom, top, rails } => {
+                let mut m = Mesh::default();
+                m.add_prism(poly, *bottom, *top);
+                let mut r = Mesh::default();
+                for (a, b) in rails {
+                    r.add_bar(*a, *b, RAIL_SIZE);
+                }
+                vec![m, r]
+            }
             Spec::OpeningPart { part, center, dir, width, depth, bottom, top } => {
                 let mut m = Mesh::default();
                 build_opening_part(&mut m, *part, *center, *dir, *width, *depth, *bottom, *top);
@@ -190,6 +213,19 @@ fn build_opening_part(m: &mut Mesh, part: Part, c: DVec2, d: DVec2, w: f64, dept
             let f = FRAME.min(hw * 0.5);
             m.add_oriented_box(c, d, hw - f, 0.02, bottom, top - f);
         }
+        Part::GarageLeaf => {
+            // Sectional panels: a flat leaf with raised horizontal ribs at
+            // each panel joint (about 0.5 m apart) on both faces.
+            let f = FRAME.min(hw * 0.5);
+            let (lb, lt) = (bottom, top - f);
+            m.add_oriented_box(c, d, hw - f, 0.02, lb, lt);
+            let panels = ((lt - lb) / 0.5).round().max(1.0) as usize;
+            let ph = (lt - lb) / panels as f64;
+            for i in 1..panels {
+                let y = lb + ph * i as f64;
+                m.add_oriented_box(c, d, hw - f, 0.03, y - 0.015, y + 0.015);
+            }
+        }
     }
 }
 
@@ -226,6 +262,78 @@ pub fn side_faces_room(seg: &WallSeg, rooms: &[Room]) -> [bool; 2] {
     out
 }
 
+/// Plan outline of a rectangle with centre, size and rotation (degrees,
+/// clockwise on screen).
+pub fn rect_outline(center: DVec2, size: DVec2, rotation: f64) -> Vec<DVec2> {
+    let (sin, cos) = rotation.to_radians().sin_cos();
+    let (hx, hy) = (size.x * 0.5, size.y * 0.5);
+    [(-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy)]
+        .iter()
+        .map(|&(x, y)| center + DVec2::new(x * cos - y * sin, x * sin + y * cos))
+        .collect()
+}
+
+pub fn roof_spec(doc: &Document, level: &Level, r: &Roof) -> ElementSpec {
+    let wall_t = doc.walls_on(level.id).filter(|w| w.kind == hds_core::WallKind::Exterior).map(|w| w.thickness).fold(0.0, f64::max);
+    let wall_t = if wall_t > 0.0 { wall_t } else { doc.settings.exterior_wall_thickness };
+    let params = RoofParams {
+        shape: r.shape,
+        length: r.size.x,
+        width: r.size.y,
+        pitch: r.pitch,
+        overhang: r.overhang,
+        thickness: r.thickness,
+        wall_thickness: wall_t,
+    };
+    let key = format!("roof:{}", r.id);
+    let gable = doc.settings.default_exterior_material.clone();
+    ElementSpec {
+        key: key.clone(),
+        entity: r.id.to_string(),
+        level: level.id,
+        outputs: vec![out(key.clone(), ElementKind::Roof, r.material.clone(), None), out(format!("{key}:gables"), ElementKind::Roof, gable, None)],
+        spec: Spec::Roof {
+            params,
+            angle: r.rotation.to_radians(),
+            offset: DVec3::new(r.center.x, level.elevation + level.height + r.base_offset, r.center.y),
+        },
+    }
+}
+
+/// Railing segments (posts, top and mid rails) along balcony edges that are
+/// not against a wall of the same floor.
+pub fn balcony_rails(doc: &Document, b: &Balcony, poly: &[DVec2], base: f64) -> Vec<(DVec3, DVec3)> {
+    if !b.railing {
+        return vec![];
+    }
+    let walls: Vec<_> = doc.walls_on(b.level).collect();
+    let against_wall = |p: DVec2| {
+        walls.iter().any(|w| hds_geometry::segment::point_segment_distance(p, w.start, w.end) <= w.thickness * 0.5 + 0.06)
+    };
+    let inset = 0.04;
+    let c = polygon::centroid(poly);
+    let h = b.railing_height;
+    let mut rails = Vec::new();
+    let p3 = |p: DVec2, y: f64| DVec3::new(p.x, y, p.y);
+    for i in 0..poly.len() {
+        let (a, e) = (poly[i], poly[(i + 1) % poly.len()]);
+        if [0.25, 0.5, 0.75].iter().all(|t| against_wall(a + (e - a) * *t)) {
+            continue;
+        }
+        // Pull the rail line slightly inside the slab edge.
+        let (a, e) = (a + (c - a).normalize_or_zero() * inset, e + (c - e).normalize_or_zero() * inset);
+        let len = a.distance(e);
+        let posts = (len / 1.2).ceil().max(1.0) as usize;
+        for k in 0..=posts {
+            let p = a + (e - a) * (k as f64 / posts as f64);
+            rails.push((p3(p, base), p3(p, base + h)));
+        }
+        rails.push((p3(a, base + h), p3(e, base + h)));
+        rails.push((p3(a, base + h * 0.5), p3(e, base + h * 0.5)));
+    }
+    rails
+}
+
 /// Build all element specs for one level.
 pub fn level_specs(doc: &Document, level: &Level, rooms: &[Room]) -> Vec<ElementSpec> {
     let mut specs = Vec::new();
@@ -233,6 +341,11 @@ pub fn level_specs(doc: &Document, level: &Level, rooms: &[Room]) -> Vec<Element
     let segs: Vec<WallSeg> = walls.iter().map(|w| WallSeg { start: w.start, end: w.end, thickness: w.thickness }).collect();
     let fps = compute_footprints(&segs, hds_core::commands::NODE_MERGE_DISTANCE);
     let base = level.elevation;
+    let material_or = |id: &str, fallback: &'static str| -> String {
+        if doc.materials.contains_key(id) { id.to_string() } else { fallback.to_string() }
+    };
+    let frame_mat = &material_or(&doc.settings.window_frame_material, mats::DEFAULT_FRAME_MATERIAL);
+    let door_mat = &material_or(&doc.settings.door_material, mats::DEFAULT_DOOR_MATERIAL);
     for ((w, seg), fp) in walls.iter().zip(&segs).zip(&fps) {
         let height = w.effective_height(level);
         let ops: Vec<_> = doc.openings_on_wall(w.id).collect();
@@ -271,12 +384,16 @@ pub fn level_specs(doc: &Document, level: &Level, rooms: &[Room]) -> Vec<Element
             };
             match o.kind {
                 OpeningKind::Window => {
-                    part("frame", Part::WindowFrame, ElementKind::Frame, mats::DEFAULT_FRAME_MATERIAL);
+                    part("frame", Part::WindowFrame, ElementKind::Frame, frame_mat);
                     part("glass", Part::WindowGlass, ElementKind::Glass, mats::DEFAULT_GLASS_MATERIAL);
                 }
                 OpeningKind::Door => {
-                    part("frame", Part::DoorFrame, ElementKind::Frame, mats::DEFAULT_DOOR_MATERIAL);
-                    part("leaf", Part::DoorLeaf, ElementKind::DoorLeaf, mats::DEFAULT_DOOR_MATERIAL);
+                    part("frame", Part::DoorFrame, ElementKind::Frame, door_mat);
+                    part("leaf", Part::DoorLeaf, ElementKind::DoorLeaf, door_mat);
+                }
+                OpeningKind::GarageDoor => {
+                    part("frame", Part::DoorFrame, ElementKind::Frame, frame_mat);
+                    part("leaf", Part::GarageLeaf, ElementKind::DoorLeaf, door_mat);
                 }
                 OpeningKind::Opening => {}
             }
@@ -290,6 +407,21 @@ pub fn level_specs(doc: &Document, level: &Level, rooms: &[Room]) -> Vec<Element
             level: level.id,
             outputs: vec![out(key, ElementKind::Column, c.material.clone(), None)],
             spec: Spec::Slab { poly: column_outline(c), cuts: vec![], bottom: base, top: base + c.height.unwrap_or(level.height) },
+        });
+    }
+    for r in doc.roofs.values().filter(|r| r.level == level.id) {
+        specs.push(roof_spec(doc, level, r));
+    }
+    for b in doc.balconies.values().filter(|b| b.level == level.id) {
+        let poly = rect_outline(b.center, b.size, b.rotation);
+        let key = format!("balcony:{}", b.id);
+        let rails = balcony_rails(doc, b, &poly, base);
+        specs.push(ElementSpec {
+            key: key.clone(),
+            entity: b.id.to_string(),
+            level: level.id,
+            outputs: vec![out(key.clone(), ElementKind::Balcony, b.material.clone(), None), out(format!("{key}:railing"), ElementKind::Railing, "metal-black", None)],
+            spec: Spec::Balcony { poly, bottom: base - b.thickness, top: base, rails },
         });
     }
     let infos = crate::stairs::all_stairs(doc);

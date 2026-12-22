@@ -10,6 +10,7 @@
 
 pub mod mesh;
 pub mod polygon;
+pub mod roof;
 pub mod segment;
 pub mod triangulate;
 pub mod wall;

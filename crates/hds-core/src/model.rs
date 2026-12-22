@@ -28,6 +28,10 @@ pub struct Document {
     pub annotations: BTreeMap<AnnotationId, Annotation>,
     #[serde(default)]
     pub stairs: BTreeMap<StairId, Stair>,
+    #[serde(default)]
+    pub roofs: BTreeMap<RoofId, Roof>,
+    #[serde(default)]
+    pub balconies: BTreeMap<BalconyId, Balcony>,
     pub materials: BTreeMap<String, Material>,
 }
 
@@ -61,6 +65,20 @@ pub struct Settings {
     pub default_floor_material: String,
     #[serde(default = "default_exterior_material")]
     pub default_exterior_material: String,
+    #[serde(default = "default_frame_material")]
+    pub window_frame_material: String,
+    #[serde(default = "default_door_material")]
+    pub door_material: String,
+    /// Last facade style applied (for display only).
+    #[serde(default)]
+    pub facade_style: Option<FacadeStyle>,
+}
+
+fn default_frame_material() -> String {
+    materials::DEFAULT_FRAME_MATERIAL.into()
+}
+fn default_door_material() -> String {
+    materials::DEFAULT_DOOR_MATERIAL.into()
 }
 
 fn default_exterior_material() -> String {
@@ -79,6 +97,9 @@ impl Default for Settings {
             default_wall_material: materials::DEFAULT_WALL_MATERIAL.into(),
             default_floor_material: materials::DEFAULT_FLOOR_MATERIAL.into(),
             default_exterior_material: default_exterior_material(),
+            window_frame_material: default_frame_material(),
+            door_material: default_door_material(),
+            facade_style: None,
         }
     }
 }
@@ -145,6 +166,8 @@ pub enum OpeningKind {
     Window,
     /// A plain hole without a door leaf or glazing.
     Opening,
+    /// Sectional garage door.
+    GarageDoor,
 }
 
 impl OpeningKind {
@@ -153,6 +176,7 @@ impl OpeningKind {
             OpeningKind::Door => "door",
             OpeningKind::Window => "window",
             OpeningKind::Opening => "opening",
+            OpeningKind::GarageDoor => "garage door",
         }
     }
     /// Realistic defaults: (width, height, sill).
@@ -161,6 +185,7 @@ impl OpeningKind {
             OpeningKind::Door => (0.9, 2.1, 0.0),
             OpeningKind::Window => (1.2, 1.2, 0.9),
             OpeningKind::Opening => (1.0, 2.1, 0.0),
+            OpeningKind::GarageDoor => (2.5, 2.2, 0.0),
         }
     }
 }
@@ -305,6 +330,70 @@ fn default_true() -> bool {
     true
 }
 
+pub use hds_geometry::roof::RoofShape;
+
+/// A roof over a rectangle, sitting on top of `level`'s walls.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Roof {
+    pub id: RoofId,
+    pub level: LevelId,
+    pub center: DVec2,
+    /// Length (along the ridge, before rotation) and width of the covered
+    /// rectangle, measured to the outer face of the walls.
+    pub size: DVec2,
+    /// Rotation in degrees (clockwise on screen).
+    pub rotation: f64,
+    pub shape: RoofShape,
+    /// Pitch in degrees.
+    pub pitch: f64,
+    pub overhang: f64,
+    pub thickness: f64,
+    pub material: String,
+    /// Raise (or lower) the roof relative to the top of the floor's walls.
+    #[serde(default)]
+    pub base_offset: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BalconyKind {
+    /// Cantilevered slab with railings, usually on an upper floor.
+    Balcony,
+    /// Paved area at floor level, usually on the ground floor.
+    Terrace,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Balcony {
+    pub id: BalconyId,
+    pub level: LevelId,
+    pub kind: BalconyKind,
+    pub center: DVec2,
+    pub size: DVec2,
+    pub rotation: f64,
+    pub thickness: f64,
+    pub material: String,
+    /// Railings on edges that are not against a wall.
+    pub railing: bool,
+    pub railing_height: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FacadeStyle {
+    ModernMinimalist,
+    TropicalModern,
+    Scandinavian,
+    Industrial,
+    Contemporary,
+    Classic,
+    Mediterranean,
+    TraditionalIndonesian,
+    JapaneseMinimalist,
+}
+
 /// 2D-only drawing annotations.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -395,6 +484,8 @@ impl Document {
             columns: BTreeMap::new(),
             annotations: BTreeMap::new(),
             stairs: BTreeMap::new(),
+            roofs: BTreeMap::new(),
+            balconies: BTreeMap::new(),
             materials: materials::builtin_materials().into_iter().map(|m| (m.id.clone(), m)).collect(),
         }
     }

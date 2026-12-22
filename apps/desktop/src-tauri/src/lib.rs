@@ -21,6 +21,8 @@ struct AppState {
     data_dir: PathBuf,
     /// Revision last written to the recovery file.
     autosaved_revision: Mutex<u64>,
+    /// Error from opening a project passed on the command line.
+    startup_error: Mutex<Option<String>>,
 }
 
 impl AppState {
@@ -54,6 +56,7 @@ struct Bootstrap {
     recovery: Option<RecoveryInfo>,
     recent: Vec<RecentEntry>,
     app_version: &'static str,
+    startup_error: Option<String>,
 }
 
 #[tauri::command]
@@ -62,7 +65,8 @@ async fn bootstrap(state: State<'_, AppState>) -> CmdResult<Bootstrap> {
     let mut recent = RecentProjects::load(&state.recent_file());
     recent.prune();
     let update = full_update(&mut lock(&state));
-    Ok(Bootstrap { update, recovery, recent: recent.entries, app_version: APP_VERSION })
+    let startup_error = state.startup_error.lock().unwrap_or_else(|e| e.into_inner()).take();
+    Ok(Bootstrap { update, recovery, recent: recent.entries, app_version: APP_VERSION, startup_error })
 }
 
 #[tauri::command]
@@ -176,10 +180,27 @@ pub fn run() {
         .setup(|app| {
             let data_dir = app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("home-design-studio"));
             std::fs::create_dir_all(&data_dir)?;
+            // A project file passed on the command line (file association on
+            // Windows/Linux, or `home-design-studio house.hds`).
+            let mut engine = Engine::new(Document::new("Untitled house"), None);
+            let mut startup_error = None;
+            if let Some(arg) = std::env::args().skip(1).find(|a| !a.starts_with('-')) {
+                let p = PathBuf::from(&arg);
+                match hds_project::load(&p) {
+                    Ok(doc) => {
+                        let mut r = RecentProjects::load(&data_dir.join("recent.json"));
+                        r.touch(&p, &doc.meta.name);
+                        let _ = r.save(&data_dir.join("recent.json"));
+                        engine = Engine::new(doc, Some(p));
+                    }
+                    Err(e) => startup_error = Some(format!("Could not open {arg}: {e}")),
+                }
+            }
             app.manage(AppState {
-                engine: Mutex::new(Engine::new(Document::new("Untitled house"), None)),
+                engine: Mutex::new(engine),
                 data_dir,
                 autosaved_revision: Mutex::new(0),
+                startup_error: Mutex::new(startup_error),
             });
             let handle = app.handle().clone();
             std::thread::spawn(move || autosave_loop(handle));

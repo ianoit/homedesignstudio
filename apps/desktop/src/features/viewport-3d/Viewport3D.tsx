@@ -201,6 +201,8 @@ export function Viewport3D() {
     if (e.delta > 4) return; // it was an orbit drag, not a click
     const el = entry.element;
     if (el.kind === 'wall') select({ type: 'wall', id: el.entity });
+    else if (el.kind === 'roof') select({ type: 'roof', id: el.entity });
+    else if (el.kind === 'balcony' || (el.kind === 'railing' && useProject.getState().snapshot?.document.balconies[el.entity])) select({ type: 'balcony', id: el.entity });
     else if (el.kind === 'stair' || el.kind === 'railing') select({ type: 'stair', id: el.entity });
     else if (el.kind === 'column') select({ type: 'column', id: el.entity });
     else if (el.kind === 'frame' || el.kind === 'glass' || el.kind === 'doorLeaf') select({ type: 'opening', id: el.entity });

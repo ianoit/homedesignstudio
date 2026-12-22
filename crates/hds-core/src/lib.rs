@@ -12,6 +12,7 @@ pub mod history;
 pub mod ids;
 pub mod materials;
 pub mod model;
+pub mod styles;
 
 pub use commands::{execute, Command};
 pub use edit::{Change, ChangeSet};

@@ -11,3 +11,4 @@ serde_json.workspace = true
 uuid.workspace = true
 glam.workspace = true
 thiserror.workspace = true
+hds-geometry.workspace = true

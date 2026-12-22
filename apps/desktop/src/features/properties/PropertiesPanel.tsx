@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { PATTERNS, PATTERN_LABELS, parsePattern, swatch } from '../../lib/textures';
 import { LengthField, NumberField, ReadOnly, Row, Section, SelectField, TextField, Toggle } from '../../components/fields';
 import { formatArea, formatLength } from '../../lib/units';
-import { ROOM_KINDS, type Document, type LengthUnit, type Annotation, type AnnotationKind, type Column, type ColumnPatch, type ElementSet, type Material, type Stair, type StairInfo, type StairPatch, type Opening, type OpeningPatch, type Room, type Wall } from '../../types/model';
+import { FACADE_STYLES, ROOF_SHAPES, ROOM_KINDS, type Balcony, type BalconyPatch, type FacadeStyle, type Roof, type RoofPatch, type RoofShape, type Document, type LengthUnit, type Annotation, type AnnotationKind, type Column, type ColumnPatch, type ElementSet, type Material, type Stair, type StairInfo, type StairPatch, type Opening, type OpeningPatch, type Room, type Wall } from '../../types/model';
 
 export function PropertiesPanel() {
   const snapshot = useProject((s) => s.snapshot);
@@ -26,6 +26,8 @@ export function PropertiesPanel() {
     if (info) body = <StairProps s={doc.stairs[selection.id]} info={info} doc={doc} unit={unit} />;
   } else if (selection?.type === 'material' && doc.materials[selection.id]) body = <MaterialProps m={doc.materials[selection.id]} doc={doc} unit={unit} />;
   else if (selection?.type === 'annotation' && doc.annotations[selection.id]) body = <AnnotationProps a={doc.annotations[selection.id]} doc={doc} unit={unit} />;
+  else if (selection?.type === 'roof' && doc.roofs[selection.id]) body = <RoofProps r={doc.roofs[selection.id]} doc={doc} unit={unit} />;
+  else if (selection?.type === 'balcony' && doc.balconies[selection.id]) body = <BalconyProps b={doc.balconies[selection.id]} doc={doc} unit={unit} />;
   return <div className="flex h-full flex-col overflow-y-auto" data-testid="properties">{body}</div>;
 }
 
@@ -36,6 +38,8 @@ function DeleteButton({ label, onClick }: { label: string; onClick: () => void }
     </div>
   );
 }
+
+const OPENING_LABEL = { door: 'Door', window: 'Window', garageDoor: 'Garage door', opening: 'Opening' } as const;
 
 const WALL_CATS = ['paint', 'concrete', 'brick', 'stone', 'wood', 'ceramic', 'marble', 'granite', 'metal'];
 
@@ -97,12 +101,12 @@ function OpeningProps({ o, doc, unit }: { o: Opening; doc: Document; unit: Lengt
   const select = useEditor((s) => s.select);
   const wall = doc.walls[o.wall];
   const length = wall ? Math.hypot(wall.end[0] - wall.start[0], wall.end[1] - wall.start[1]) : 0;
-  const title = o.kind === 'door' ? 'Door' : o.kind === 'window' ? 'Window' : 'Opening';
+  const title = OPENING_LABEL[o.kind];
   const patch = (p: OpeningPatch) => run({ type: 'updateOpening', id: o.id, patch: p });
   return (
     <>
       <Section title={title}>
-        <SelectField label="Type" value={o.kind} options={[{ value: 'door', label: 'Door' }, { value: 'window', label: 'Window' }, { value: 'opening', label: 'Opening' }]}
+        <SelectField label="Type" value={o.kind} options={(['door', 'window', 'garageDoor', 'opening'] as const).map((k) => ({ value: k, label: OPENING_LABEL[k] }))}
           onChange={(v) => patch({ kind: v })} />
         <LengthField label="Width" value={o.width} unit={unit} onCommit={(v) => patch({ width: v })} />
         <LengthField label="Height" value={o.height} unit={unit} onCommit={(v) => patch({ height: v })} />
@@ -177,8 +181,14 @@ function LevelAndProject({ doc, unit }: { doc: Document; unit: LengthUnit }) {
         <ReadOnly label="Walls" value={String(stats.walls)} />
       </Section>
       <TransferSection doc={doc} from={level.id} title="Copy whole floor plan" copyOnly
-        elements={{ walls: Object.values(doc.walls).filter((w) => w.level === level.id).map((w) => w.id), columns: Object.values(doc.columns).filter((c) => c.level === level.id).map((c) => c.id) }}
-        note="Copies all walls, doors, windows and columns onto another floor." />
+        elements={{
+          walls: Object.values(doc.walls).filter((w) => w.level === level.id).map((w) => w.id),
+          columns: Object.values(doc.columns).filter((c) => c.level === level.id).map((c) => c.id),
+          balconies: Object.values(doc.balconies).filter((b) => b.level === level.id).map((b) => b.id),
+        }}
+        note="Copies all walls, doors, windows, columns and balconies onto another floor." />
+      <AutoRoofSection levelId={level.id} levelName={level.name} />
+      <FacadeStyleSection doc={doc} />
       <Section title="Project">
         <TextField label="Name" value={doc.meta.name} onCommit={(v) => run({ type: 'updateMeta', name: v, description: null })} />
         <SelectField label="Units" value={s.displayUnit}
@@ -190,6 +200,10 @@ function LevelAndProject({ doc, unit }: { doc: Document; unit: LengthUnit }) {
           onCommit={(v) => run({ type: 'updateSettings', patch: { interiorWallThickness: v } })} />
         <SelectField label="Outside walls" value={s.defaultExteriorMaterial} options={materialOptions(doc, WALL_CATS)}
           onChange={(v) => run({ type: 'updateSettings', patch: { defaultExteriorMaterial: v } })} />
+        <SelectField label="Window frames" value={s.windowFrameMaterial} options={materialOptions(doc, ['metal', 'wood', 'paint'])}
+          onChange={(v) => run({ type: 'updateSettings', patch: { windowFrameMaterial: v } })} />
+        <SelectField label="Doors" value={s.doorMaterial} options={materialOptions(doc, ['wood', 'metal', 'paint'])}
+          onChange={(v) => run({ type: 'updateSettings', patch: { doorMaterial: v } })} />
         <LengthField label="Grid size" value={s.gridSize} unit={unit} onCommit={(v) => run({ type: 'updateSettings', patch: { gridSize: v } })} />
       </Section>
       <p className="px-4 pb-4 text-xs text-[var(--muted)]">Select a wall, door, window or room to edit it.</p>
@@ -417,6 +431,118 @@ function StairProps({ s, info, doc, unit }: { s: Stair; info: StairInfo; doc: Do
       </Section>
       <TransferSection doc={doc} from={s.level} elements={{ stairs: [s.id] }} />
       <DeleteButton label="Delete stair" onClick={() => { void run({ type: 'deleteElements', stairs: [s.id] }); select(null); }} />
+    </>
+  );
+}
+
+function AutoRoofSection({ levelId, levelName }: { levelId: string; levelName: string }) {
+  const run = useProject((s) => s.run);
+  const select = useEditor((s) => s.select);
+  const [shape, setShape] = useState<RoofShape>('gable');
+  const go = async () => {
+    const before = new Set(Object.keys(useProject.getState().snapshot?.document.roofs ?? {}));
+    if (await run({ type: 'autoRoof', level: levelId, shape })) {
+      const added = Object.keys(useProject.getState().snapshot!.document.roofs).find((id) => !before.has(id));
+      if (added) select({ type: 'roof', id: added });
+    }
+  };
+  return (
+    <Section title="Roof">
+      <SelectField label="Shape" value={shape} options={ROOF_SHAPES.map((s) => ({ value: s.shape, label: s.label }))} onChange={setShape} />
+      <button className="btn mb-2 mt-1 w-full" onClick={go} data-testid="level-auto-roof">Add roof over {levelName}</button>
+      <p className="pb-1 text-[11px] text-[var(--muted)]">Fits the roof to the outer faces of this floor's exterior walls, aligned with the longest wall.</p>
+    </Section>
+  );
+}
+
+function FacadeStyleSection({ doc }: { doc: Document }) {
+  const run = useProject((s) => s.run);
+  const [style, setStyle] = useState<FacadeStyle>(doc.settings.facadeStyle ?? 'modernMinimalist');
+  const [roofs, setRoofs] = useState(true);
+  const info = FACADE_STYLES.find((s) => s.style === style)!;
+  const hasRoofs = Object.keys(doc.roofs).length > 0;
+  return (
+    <Section title="Facade style">
+      <SelectField label="Style" value={style} options={FACADE_STYLES.map((s) => ({ value: s.style, label: s.label }))} onChange={setStyle} />
+      <p className="pb-1 text-[11px] text-[var(--muted)]">{info.summary}.</p>
+      {hasRoofs && <Toggle label="Restyle roofs" value={roofs} onChange={setRoofs} />}
+      <button className="btn mb-2 mt-1 w-full" onClick={() => run({ type: 'applyFacadeStyle', style, roofs: roofs && hasRoofs })} data-testid="apply-facade-style">
+        Apply style
+      </button>
+      {doc.settings.facadeStyle && (
+        <ReadOnly label="Current" value={FACADE_STYLES.find((s) => s.style === doc.settings.facadeStyle)?.label ?? ''} />
+      )}
+      <p className="pb-1 text-[11px] text-[var(--muted)]">Sets the outside wall finish, window frames, doors and (optionally) roof shape, pitch and covering. Walls with their own outside finish keep it. Undo restores everything in one step.</p>
+    </Section>
+  );
+}
+
+function RoofProps({ r, doc, unit }: { r: Roof; doc: Document; unit: LengthUnit }) {
+  const run = useProject((s) => s.run);
+  const select = useEditor((s) => s.select);
+  const patch = (p: RoofPatch) => run({ type: 'updateRoof', id: r.id, patch: p });
+  const level = doc.levels.find((l) => l.id === r.level);
+  const rad = (r.pitch * Math.PI) / 180;
+  const sloped = r.shape !== 'flat';
+  // Ridge rise above the wall top (matches hds-geometry roof.rs).
+  const half = r.shape === 'shed' ? r.size[1] : r.shape === 'gable' ? r.size[1] / 2 : Math.min(r.size[0], r.size[1]) / 2;
+  const rise = r.shape === 'mansard' ? null : sloped ? half * Math.tan(rad) : 0;
+  return (
+    <>
+      <Section title="Roof">
+        <SelectField label="Shape" value={r.shape} options={ROOF_SHAPES.map((s) => ({ value: s.shape, label: s.label }))} onChange={(v) => patch({ shape: v })} />
+        {sloped && <NumberField label="Pitch" value={r.pitch} suffix="°" onCommit={(v) => patch({ pitch: v })} />}
+        <LengthField label="Overhang" value={r.overhang} unit={unit} hint="How far the roof sticks out past the walls." onCommit={(v) => patch({ overhang: v })} />
+        <LengthField label="Thickness" value={r.thickness} unit={unit} onCommit={(v) => patch({ thickness: v })} />
+        <SelectField label="Covering" value={r.material} options={materialOptions(doc, ['roofTile', 'metal', 'concrete', 'wood', 'stone', 'grass'])}
+          onChange={(v) => patch({ material: v })} />
+        {rise !== null && <ReadOnly label="Ridge above walls" value={formatLength(rise, unit)} />}
+      </Section>
+      <Section title="Size & position">
+        <LengthField label="Length" value={r.size[0]} unit={unit} hint="Along the ridge, to the outer wall face." onCommit={(v) => patch({ size: [v, r.size[1]] })} />
+        <LengthField label="Width" value={r.size[1]} unit={unit} onCommit={(v) => patch({ size: [r.size[0], v] })} />
+        <NumberField label="Rotation" value={r.rotation} suffix="°" onCommit={(v) => patch({ rotation: v })} />
+        <div className="flex gap-2 pb-2">
+          <button className="btn flex-1" onClick={() => patch({ rotation: r.rotation + 90, size: [r.size[1], r.size[0]] })} title="Turn the ridge 90° while covering the same rectangle">Turn ridge 90°</button>
+        </div>
+        <LengthField label="Centre X" value={r.center[0]} unit={unit} onCommit={(v) => patch({ center: [v, r.center[1]] })} />
+        <LengthField label="Centre Y" value={r.center[1]} unit={unit} onCommit={(v) => patch({ center: [r.center[0], v] })} />
+        <LengthField label="Raise" value={r.baseOffset} unit={unit} hint="Lift the roof above (or lower it below) the top of the walls." onCommit={(v) => patch({ baseOffset: v })} />
+        <ReadOnly label="Sits on" value={level?.name ?? ''} />
+      </Section>
+      <TransferSection doc={doc} from={r.level} elements={{ roofs: [r.id] }} note="The roof sits on top of the walls of the chosen floor." />
+      <DeleteButton label="Delete roof" onClick={() => { void run({ type: 'deleteElements', roofs: [r.id] }); select(null); }} />
+    </>
+  );
+}
+
+function BalconyProps({ b, doc, unit }: { b: Balcony; doc: Document; unit: LengthUnit }) {
+  const run = useProject((s) => s.run);
+  const select = useEditor((s) => s.select);
+  const patch = (p: BalconyPatch) => run({ type: 'updateBalcony', id: b.id, patch: p });
+  const title = b.kind === 'terrace' ? 'Terrace' : 'Balcony';
+  return (
+    <>
+      <Section title={title}>
+        <SelectField label="Type" value={b.kind} options={[{ value: 'balcony', label: 'Balcony' }, { value: 'terrace', label: 'Terrace' }]} onChange={(v) => patch({ kind: v })} />
+        <LengthField label="Length" value={b.size[0]} unit={unit} onCommit={(v) => patch({ size: [v, b.size[1]] })} />
+        <LengthField label="Depth" value={b.size[1]} unit={unit} onCommit={(v) => patch({ size: [b.size[0], v] })} />
+        <LengthField label="Thickness" value={b.thickness} unit={unit} onCommit={(v) => patch({ thickness: v })} />
+        <NumberField label="Rotation" value={b.rotation} suffix="°" onCommit={(v) => patch({ rotation: v })} />
+        <SelectField label="Floor finish" value={b.material} options={materialOptions(doc, ['ceramic', 'stone', 'wood', 'concrete', 'marble', 'granite'])}
+          onChange={(v) => patch({ material: v })} />
+      </Section>
+      <Section title="Railing">
+        <Toggle label="Railings" value={b.railing} onChange={(v) => patch({ railing: v })} />
+        {b.railing && <LengthField label="Height" value={b.railingHeight} unit={unit} onCommit={(v) => patch({ railingHeight: v })} />}
+        <p className="pb-1 text-[11px] text-[var(--muted)]">Railings run along every edge that is not against a wall of this floor.</p>
+      </Section>
+      <Section title="Position">
+        <LengthField label="Centre X" value={b.center[0]} unit={unit} onCommit={(v) => patch({ center: [v, b.center[1]] })} />
+        <LengthField label="Centre Y" value={b.center[1]} unit={unit} onCommit={(v) => patch({ center: [b.center[0], v] })} />
+      </Section>
+      <TransferSection doc={doc} from={b.level} elements={{ balconies: [b.id] }} />
+      <DeleteButton label={`Delete ${title.toLowerCase()}`} onClick={() => { void run({ type: 'deleteElements', balconies: [b.id] }); select(null); }} />
     </>
   );
 }

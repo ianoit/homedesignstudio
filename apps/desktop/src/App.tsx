@@ -7,7 +7,7 @@ import { useEditor } from './stores/editor';
 import { Toolbar } from './components/Toolbar';
 import { ToolPalette, TOOL_KEYS } from './components/ToolPalette';
 import { StatusBar } from './components/StatusBar';
-import { PlanEditor } from './features/floor-plan/PlanEditor';
+import { DrawingPane } from './features/floor-plan/DrawingPane';
 import { Viewport3D } from './features/viewport-3d/Viewport3D';
 import { PropertiesPanel } from './features/properties/PropertiesPanel';
 import { newProject, openProject, saveProject, saveProjectAs } from './features/project/actions';
@@ -27,6 +27,7 @@ export default function App() {
       try {
         const b = await backend.bootstrap();
         useProject.getState().applyUpdate(b.update);
+        if (b.startupError) useProject.getState().notify(b.startupError);
         if (b.recovery) {
           const when = new Date(b.recovery.savedUnix * 1000).toLocaleString();
           const restore = await ask(`Home Design Studio closed before "${b.recovery.projectName}" was saved (last autosave ${when}). Restore it?`, {
@@ -84,6 +85,8 @@ export default function App() {
         else if (sel?.type === 'stair') void run({ type: 'deleteElements', stairs: [sel.id] });
         else if (sel?.type === 'column') void run({ type: 'deleteElements', columns: [sel.id] });
         else if (sel?.type === 'annotation') void run({ type: 'deleteElements', annotations: [sel.id] });
+        else if (sel?.type === 'roof') void run({ type: 'deleteElements', roofs: [sel.id] });
+        else if (sel?.type === 'balcony') void run({ type: 'deleteElements', balconies: [sel.id] });
         else return;
         useEditor.getState().select(null);
         e.preventDefault();
@@ -111,7 +114,7 @@ export default function App() {
       <div className="workspace">
         <ToolPalette />
         <main className={`viewports mode-${viewMode}`}>
-          {viewMode !== '3d' && <div className="pane"><PlanEditor /></div>}
+          {viewMode !== '3d' && <div className="pane"><DrawingPane /></div>}
           {viewMode !== '2d' && <div className="pane"><Viewport3D /></div>}
         </main>
         <aside className="sidebar-right"><PropertiesPanel /></aside>

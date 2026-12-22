@@ -283,4 +283,21 @@ mod tests {
         assert_eq!(r.entries.len(), 2);
         assert_eq!(r.entries[0].name, "A");
     }
+
+    #[test]
+    fn phase4_documents_without_roofs_still_load() {
+        // Strip everything Phase 5 added, as an older file would look.
+        let mut v = serde_json::to_value(sample()).unwrap();
+        let o = v.as_object_mut().unwrap();
+        o.remove("roofs");
+        o.remove("balconies");
+        let s = o.get_mut("settings").unwrap().as_object_mut().unwrap();
+        for k in ["windowFrameMaterial", "doorMaterial", "facadeStyle"] {
+            s.remove(k);
+        }
+        let doc: Document = serde_json::from_value(v).unwrap();
+        assert!(doc.roofs.is_empty() && doc.balconies.is_empty());
+        assert_eq!(doc.settings.window_frame_material, hds_core::materials::DEFAULT_FRAME_MATERIAL);
+        assert_eq!(doc.settings.facade_style, None);
+    }
 }

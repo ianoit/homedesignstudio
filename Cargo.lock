@@ -1307,6 +1307,7 @@ name = "hds-core"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "hds-geometry",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -1333,6 +1334,8 @@ dependencies = [
 name = "hds-project"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "glam",
  "hds-core",
  "serde",
  "serde_json",

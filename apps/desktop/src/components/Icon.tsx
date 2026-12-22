@@ -19,6 +19,10 @@ const PATHS: Record<string, string> = {
   dimension: 'M4 8v8 M20 8v8 M4 12h16 M7 9l-3 3 3 3 M17 9l3 3-3 3',
   text: 'M5 6V4h14v2 M12 4v16 M9 20h6',
   fit: 'M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5',
+  roof: 'M2 12 12 4l10 8 M5 10v10h14V10',
+  balcony: 'M3 13h18 M3 13v7 M21 13v7 M3 20h18 M7 13v7 M11 13v7 M15 13v7 M6 13V4h12v9',
+  garageDoor: 'M3 21V9l9-5 9 5v12 M6 21V11h12v10 M6 14h12 M6 17h12',
+  facade: 'M3 21h18 M5 21V8l7-4 7 4v13 M9 21v-6h6v6 M8 10h2 M14 10h2',
 };
 
 export function Icon({ name, size = 16 }: { name: keyof typeof PATHS | string; size?: number }) {

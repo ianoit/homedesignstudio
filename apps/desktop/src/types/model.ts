@@ -8,7 +8,7 @@ export type Id = string;
 
 export type LengthUnit = 'millimeters' | 'centimeters' | 'meters';
 export type WallKind = 'exterior' | 'interior';
-export type OpeningKind = 'door' | 'window' | 'opening';
+export type OpeningKind = 'door' | 'window' | 'opening' | 'garageDoor';
 export type RoomKind =
   | 'generic' | 'livingRoom' | 'bedroom' | 'bathroom' | 'kitchen' | 'diningRoom'
   | 'garage' | 'laundry' | 'office' | 'storage' | 'balcony';
@@ -25,7 +25,32 @@ export interface Settings {
   defaultWallMaterial: string;
   defaultFloorMaterial: string;
   defaultExteriorMaterial: string;
+  windowFrameMaterial: string;
+  doorMaterial: string;
+  facadeStyle: FacadeStyle | null;
 }
+
+export type RoofShape = 'flat' | 'shed' | 'gable' | 'hip' | 'pyramid' | 'mansard';
+export interface Roof {
+  id: Id; level: Id; center: Vec2; size: Vec2; rotation: number; shape: RoofShape; pitch: number;
+  overhang: number; thickness: number; material: string; baseOffset: number;
+}
+export interface RoofPatch {
+  center?: Vec2; size?: Vec2; rotation?: number; shape?: RoofShape; pitch?: number;
+  overhang?: number; thickness?: number; material?: string; baseOffset?: number;
+}
+export type BalconyKind = 'balcony' | 'terrace';
+export interface Balcony {
+  id: Id; level: Id; kind: BalconyKind; center: Vec2; size: Vec2; rotation: number; thickness: number;
+  material: string; railing: boolean; railingHeight: number;
+}
+export interface BalconyPatch {
+  kind?: BalconyKind; center?: Vec2; size?: Vec2; rotation?: number; thickness?: number;
+  material?: string; railing?: boolean; railingHeight?: number;
+}
+export type FacadeStyle =
+  | 'modernMinimalist' | 'tropicalModern' | 'scandinavian' | 'industrial' | 'contemporary'
+  | 'classic' | 'mediterranean' | 'traditionalIndonesian' | 'japaneseMinimalist';
 
 export interface Level { id: Id; name: string; elevation: number; height: number; slabThickness: number; visible: boolean }
 
@@ -65,7 +90,7 @@ export interface StairPatch {
   position?: Vec2; direction?: number; width?: number; shape?: StairShape; run?: number;
   secondRun?: number; turn?: TurnSide; material?: string; railing?: boolean;
 }
-export interface ElementSet { walls?: Id[]; columns?: Id[]; stairs?: Id[]; annotations?: Id[] }
+export interface ElementSet { walls?: Id[]; columns?: Id[]; stairs?: Id[]; annotations?: Id[]; roofs?: Id[]; balconies?: Id[] }
 
 export interface Material {
   id: string; name: string; category: string; color: string; roughness: number; metalness: number;
@@ -83,6 +108,8 @@ export interface Document {
   columns: Record<Id, Column>;
   annotations: Record<Id, Annotation>;
   stairs: Record<Id, Stair>;
+  roofs: Record<Id, Roof>;
+  balconies: Record<Id, Balcony>;
   materials: Record<string, Material>;
 }
 
@@ -100,7 +127,7 @@ export interface Snapshot {
   undoLabel: string | null; redoLabel: string | null; dirty: boolean; filePath: string | null;
 }
 
-export type ElementKind = 'wall' | 'floor' | 'slab' | 'ceiling' | 'frame' | 'glass' | 'doorLeaf' | 'column' | 'stair' | 'railing';
+export type ElementKind = 'wall' | 'floor' | 'slab' | 'ceiling' | 'frame' | 'glass' | 'doorLeaf' | 'column' | 'stair' | 'railing' | 'roof' | 'balcony';
 
 export interface MeshData { positions: number[]; normals: number[]; uvs: number[]; indices: number[] }
 
@@ -112,7 +139,7 @@ export interface Update { snapshot: Snapshot; scene: ScenePatch }
 
 export interface RecoveryInfo { originalPath: string | null; projectName: string; savedUnix: number }
 export interface RecentEntry { path: string; name: string; openedUnix: number }
-export interface Bootstrap { update: Update; recovery: RecoveryInfo | null; recent: RecentEntry[]; appVersion: string }
+export interface Bootstrap { update: Update; recovery: RecoveryInfo | null; recent: RecentEntry[]; appVersion: string; startupError: string | null }
 
 export interface WallPatch {
   start?: Vec2; end?: Vec2; thickness?: number; height?: number; followLevelHeight?: boolean;
@@ -127,6 +154,7 @@ export interface LevelPatch { name?: string; elevation?: number; height?: number
 export interface SettingsPatch {
   displayUnit?: LengthUnit; defaultLevelHeight?: number; exteriorWallThickness?: number;
   interiorWallThickness?: number; slabThickness?: number; gridSize?: number; defaultExteriorMaterial?: string;
+  windowFrameMaterial?: string; doorMaterial?: string;
 }
 
 export type Command =
@@ -135,7 +163,7 @@ export type Command =
   | { type: 'setWallLength'; id: Id; length: number; anchor: 'start' | 'end' | 'center' }
   | { type: 'moveNode'; level: Id; from: Vec2; to: Vec2 }
   | { type: 'moveWalls'; ids: Id[]; delta: Vec2 }
-  | { type: 'deleteElements'; walls?: Id[]; openings?: Id[]; roomTags?: Id[]; columns?: Id[]; annotations?: Id[]; stairs?: Id[] }
+  | { type: 'deleteElements'; walls?: Id[]; openings?: Id[]; roomTags?: Id[]; columns?: Id[]; annotations?: Id[]; stairs?: Id[]; roofs?: Id[]; balconies?: Id[] }
   | { type: 'addStair'; level: Id; position: Vec2; direction: number; run: number; width: number | null }
   | { type: 'updateStair'; id: Id; patch: StairPatch }
   | { type: 'transferToLevel'; elements: ElementSet; target: Id; copy: boolean }
@@ -151,7 +179,35 @@ export type Command =
   | { type: 'setRoomTag'; id: Id | null; level: Id; anchor: Vec2; name: string; kind: RoomKind; floorMaterial: string | null }
   | { type: 'updateMeta'; name: string | null; description: string | null }
   | { type: 'updateSettings'; patch: SettingsPatch }
-  | { type: 'upsertMaterial'; material: Material };
+  | { type: 'upsertMaterial'; material: Material }
+  | { type: 'addRoof'; level: Id; center: Vec2; size: Vec2; rotation: number; shape: RoofShape }
+  | { type: 'autoRoof'; level: Id; shape: RoofShape }
+  | { type: 'updateRoof'; id: Id; patch: RoofPatch }
+  | { type: 'addBalcony'; level: Id; kind: BalconyKind; center: Vec2; size: Vec2; rotation: number }
+  | { type: 'updateBalcony'; id: Id; patch: BalconyPatch }
+  | { type: 'applyFacadeStyle'; style: FacadeStyle; roofs: boolean };
+
+export const ROOF_SHAPES: { shape: RoofShape; label: string }[] = [
+  { shape: 'gable', label: 'Gable' },
+  { shape: 'hip', label: 'Hip' },
+  { shape: 'flat', label: 'Flat' },
+  { shape: 'shed', label: 'Shed (lean-to)' },
+  { shape: 'pyramid', label: 'Pyramid' },
+  { shape: 'mansard', label: 'Mansard' },
+];
+
+/** Mirrors crates/hds-core/src/styles.rs (labels and summaries for the UI). */
+export const FACADE_STYLES: { style: FacadeStyle; label: string; summary: string }[] = [
+  { style: 'modernMinimalist', label: 'Modern minimalist', summary: 'White plaster, black frames, flat roof' },
+  { style: 'tropicalModern', label: 'Tropical modern', summary: 'White plaster, deep 1 m overhang, 30° slate hip roof' },
+  { style: 'scandinavian', label: 'Scandinavian', summary: 'White walls, oak doors, steep 40° metal gable' },
+  { style: 'industrial', label: 'Industrial', summary: 'Red brick, black steel, 10° metal shed roof' },
+  { style: 'contemporary', label: 'Contemporary', summary: 'Textured plaster, aluminium frames, low shed roof' },
+  { style: 'classic', label: 'Classic', summary: 'Cream plaster, white frames, 30° clay hip roof' },
+  { style: 'mediterranean', label: 'Mediterranean', summary: 'White plaster, walnut frames, 22° terracotta hip' },
+  { style: 'traditionalIndonesian', label: 'Traditional Indonesian', summary: 'Wood cladding, 40° clay gable, 1 m overhang' },
+  { style: 'japaneseMinimalist', label: 'Japanese minimalist', summary: 'White plaster, oak frames, 25° slate gable' },
+];
 
 export const ROOM_KINDS: { kind: RoomKind; label: string }[] = [
   { kind: 'generic', label: 'Room' },

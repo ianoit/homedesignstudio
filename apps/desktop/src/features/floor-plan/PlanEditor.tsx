@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Annotation, AnnotationKind, Opening, OpeningKind, Room, Vec2, Wall } from '../../types/model';
-import { columnOutline, dimensionLine } from '../../lib/shapes';
+import { columnOutline, dimensionLine, rectOutline, roofPlan } from '../../lib/shapes';
 import { useEditor } from '../../stores/editor';
 import { useProject } from '../../stores/project';
 import { useCurrentLevel, useLevelRooms, useLevelWalls } from '../../stores/selectors';
@@ -20,8 +20,11 @@ type Drag =
   | { kind: 'node'; from: Vec2; to: Vec2 }
   | { kind: 'moveWalls'; ids: string[]; origin: Vec2; delta: Vec2 }
   | { kind: 'room'; a: Vec2; b: Vec2 }
-  | { kind: 'moveItem'; item: { type: 'column' | 'annotation' | 'stair'; id: string }; origin: Vec2; delta: Vec2 }
+  | { kind: 'moveItem'; item: { type: 'column' | 'annotation' | 'stair' | 'roof' | 'balcony'; id: string }; origin: Vec2; delta: Vec2 }
+  | { kind: 'area'; what: 'roof' | 'balcony'; a: Vec2; b: Vec2 }
   | { kind: 'stair'; a: Vec2; b: Vec2 };
+
+export const OPENING_WIDTH: Record<OpeningKind, number> = { door: 0.9, window: 1.2, opening: 1.0, garageDoor: 2.5 };
 
 const ROOM_FILL: Record<string, string> = {
   generic: '#efe9df', livingRoom: '#f3e6cf', bedroom: '#e3e9f3', bathroom: '#dcefee', kitchen: '#f4e1d6',
@@ -41,6 +44,9 @@ export function PlanEditor() {
 
   const columns = useMemo(() => (doc && level ? Object.values(doc.columns).filter((c) => c.level === level.id) : []), [doc, level]);
   const annotations = useMemo(() => (doc && level ? Object.values(doc.annotations).filter((a) => a.level === level.id) : []), [doc, level]);
+  const roofs = useMemo(() => (doc && level ? Object.values(doc.roofs).filter((r) => r.level === level.id) : []), [doc, level]);
+  const balconies = useMemo(() => (doc && level ? Object.values(doc.balconies).filter((b) => b.level === level.id) : []), [doc, level]);
+  const balconyKind = useEditor((s) => s.balconyKind);
   const [dimStart, setDimStart] = useState<Vec2 | null>(null);
   const stairInfos = useProject((s) => s.snapshot?.stairs);
   const stairsHere = useMemo(() => (stairInfos ?? []).filter((s) => s.level === level?.id), [stairInfos, level]);
@@ -158,7 +164,8 @@ export function PlanEditor() {
     };
   }, [chain.length, drag, finishChain, select, dimStart]);
 
-  const openingTool: OpeningKind | null = tool === 'door' ? 'door' : tool === 'window' ? 'window' : tool === 'opening' ? 'opening' : null;
+  const openingTool: OpeningKind | null =
+    tool === 'door' ? 'door' : tool === 'window' ? 'window' : tool === 'opening' ? 'opening' : tool === 'garageDoor' ? 'garageDoor' : null;
 
   const openingPreview = useMemo(() => {
     if (!openingTool || !hover || !doc) return null;
@@ -166,7 +173,7 @@ export function PlanEditor() {
     if (!hit) return null;
     const w = hit.wall;
     const L = dist(w.start, w.end);
-    const width = openingTool === 'door' ? 0.9 : openingTool === 'window' ? 1.2 : 1.0;
+    const width = OPENING_WIDTH[openingTool];
     if (width > L) return null;
     let offset = hit.t * L;
     if (snapGrid) offset = Math.round(offset / gridSize) * gridSize;
@@ -208,6 +215,18 @@ export function PlanEditor() {
         if (d < w.thickness / 2 + tol && (!best || d < best.d)) best = { w, d };
       }
       if (best) return { type: 'wall' as const, id: best.w.id };
+      for (const b of balconies) {
+        if (pointInPolygon(p, rectOutline(b.center, b.size, b.rotation))) return { type: 'balcony' as const, id: b.id };
+      }
+      for (const r of roofs) {
+        // Roofs cover the whole plan, so they are picked on their outline,
+        // ridge/hip lines or overhang band — clicks inside rooms still select rooms.
+        const plan = roofPlan(r);
+        const ring = plan.eave.map((q, i) => [q, plan.eave[(i + 1) % 4]] as [Vec2, Vec2]);
+        const nearLine = [...ring, ...plan.lines].some(([a, b]) => distToSegment(p, a, b) < tol * 1.5);
+        const inBand = pointInPolygon(p, plan.eave) && !pointInPolygon(p, rectOutline(r.center, r.size, r.rotation));
+        if (nearLine || inBand) return { type: 'roof' as const, id: r.id };
+      }
       // Smallest room first so islands (closets) win over their host room.
       const room = [...rooms]
         .sort((a, b) => a.grossArea - b.grossArea)
@@ -215,7 +234,7 @@ export function PlanEditor() {
       if (room) return { type: 'room' as const, key: room.key };
       return null;
     },
-    [walls, rooms, openingsByWall, view.s, columns, annotations, stairsHere],
+    [walls, rooms, openingsByWall, view.s, columns, annotations, stairsHere, balconies, roofs],
   );
 
   const selectedWall = selection?.type === 'wall' ? walls.find((w) => w.id === selection.id) : undefined;
@@ -249,7 +268,7 @@ export function PlanEditor() {
         select(hit);
         if (hit?.type === 'wall') {
           setDrag({ kind: 'moveWalls', ids: [hit.id], origin: raw, delta: [0, 0] });
-        } else if (hit?.type === 'column' || hit?.type === 'annotation' || hit?.type === 'stair') {
+        } else if (hit?.type === 'column' || hit?.type === 'annotation' || hit?.type === 'stair' || hit?.type === 'roof' || hit?.type === 'balcony') {
           setDrag({ kind: 'moveItem', item: hit, origin: raw, delta: [0, 0] });
         }
         return;
@@ -317,8 +336,15 @@ export function PlanEditor() {
         setDrag({ kind: 'room', a: p, b: p });
         return;
       }
+      case 'roof':
+      case 'balcony': {
+        const p = snapPoint(raw, snapWalls, { ...snapOpts, angle: false }).point;
+        setDrag({ kind: 'area', what: tool, a: p, b: p });
+        return;
+      }
       case 'door':
       case 'window':
+      case 'garageDoor':
       case 'opening': {
         if (openingPreview && openingTool) {
           void run({ type: 'addOpening', wall: openingPreview.wall.id, kind: openingTool, offset: openingPreview.offset, width: null, height: null, sill: null });
@@ -362,7 +388,7 @@ export function PlanEditor() {
       set({ measure: `Stair length ${formatLength(dist(drag.a, b), unit)}` });
       return;
     }
-    if (drag?.kind === 'room') {
+    if (drag?.kind === 'room' || drag?.kind === 'area') {
       const b = snapPoint(raw, snapWalls, { ...snapOpts, angle: false }).point;
       setDrag({ ...drag, b });
       set({ measure: `${formatLength(Math.abs(b[0] - drag.a[0]), unit)} × ${formatLength(Math.abs(b[1] - drag.a[1]), unit)}` });
@@ -389,7 +415,13 @@ export function PlanEditor() {
     } else if (d.kind === 'moveWalls' && Math.hypot(d.delta[0], d.delta[1]) > 1e-6) {
       void run({ type: 'moveWalls', ids: d.ids, delta: d.delta });
     } else if (d.kind === 'moveItem' && Math.hypot(d.delta[0], d.delta[1]) > 1e-6) {
-      if (d.item.type === 'stair') {
+      if (d.item.type === 'roof') {
+        const r = doc?.roofs[d.item.id];
+        if (r) void run({ type: 'updateRoof', id: r.id, patch: { center: add(r.center, d.delta) } });
+      } else if (d.item.type === 'balcony') {
+        const b = doc?.balconies[d.item.id];
+        if (b) void run({ type: 'updateBalcony', id: b.id, patch: { center: add(b.center, d.delta) } });
+      } else if (d.item.type === 'stair') {
         const st = doc?.stairs[d.item.id];
         if (st) void run({ type: 'updateStair', id: st.id, patch: { position: add(st.position, d.delta) } });
       } else if (d.item.type === 'column') {
@@ -407,6 +439,22 @@ export function PlanEditor() {
         void run({ type: 'addStair', level: level.id, position: d.a, direction: dir, run: L, width: null }).then((ok) => {
           const added = ok && Object.keys(useProject.getState().snapshot!.document.stairs).find((id) => !before.has(id));
           if (added) select({ type: 'stair', id: added });
+        });
+      }
+    } else if (d.kind === 'area') {
+      const [a, b] = [d.a, d.b];
+      const size: Vec2 = [Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])];
+      const center: Vec2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      const min = d.what === 'roof' ? 0.5 : 0.3;
+      if (size[0] >= min && size[1] >= min) {
+        const coll = d.what === 'roof' ? 'roofs' : 'balconies';
+        const before = new Set(Object.keys(doc?.[coll] ?? {}));
+        const cmd = d.what === 'roof'
+          ? { type: 'addRoof' as const, level: level.id, center, size, rotation: 0, shape: 'gable' as const }
+          : { type: 'addBalcony' as const, level: level.id, kind: balconyKind, center, size, rotation: 0 };
+        void run(cmd).then((ok) => {
+          const added = ok && Object.keys(useProject.getState().snapshot!.document[coll]).find((id) => !before.has(id));
+          if (added) select({ type: d.what, id: added });
         });
       }
     } else if (d.kind === 'room') {
@@ -498,6 +546,16 @@ export function PlanEditor() {
           <RoomShape key={r.key} room={r} selected={selection?.type === 'room' && selection.key === r.key} px={px} />
         ))}
 
+        {balconies.map((b) => {
+          const off = drag?.kind === 'moveItem' && drag.item.id === b.id ? drag.delta : ([0, 0] as Vec2);
+          const sel = selection?.type === 'balcony' && selection.id === b.id;
+          const pts = rectOutline(add(b.center, off), b.size, b.rotation);
+          return (
+            <polygon key={b.id} points={pts.map((q) => q.join(',')).join(' ')} fill={b.kind === 'terrace' ? '#e8e2d6' : '#dfe6ea'}
+              stroke={sel ? 'var(--accent)' : 'var(--symbol)'} strokeWidth={(sel ? 2.5 : 1.5) * px} strokeDasharray={b.railing ? undefined : `${5 * px} ${3 * px}`} />
+          );
+        })}
+
         {displayWalls.map((w) => (
           <line key={`o${w.id}`} x1={w.start[0]} y1={w.start[1]} x2={w.end[0]} y2={w.end[1]} stroke="var(--wall-outline)" strokeWidth={w.thickness + 2 * px} strokeLinecap="square" />
         ))}
@@ -511,7 +569,7 @@ export function PlanEditor() {
         })}
         {displayWalls.map((w) =>
           (openingsByWall.get(w.id) ?? []).map((o) => (
-            <OpeningSymbol key={o.id} wall={w} o={o} px={px} selected={selection?.type === 'opening' && selection.id === o.id} />
+            <OpeningSymbol key={o.id} wall={w} o={o} px={px} selected={selection?.type === 'opening' && selection.id === o.id} rooms={rooms} />
           )),
         )}
         {openingPreview && (
@@ -568,6 +626,23 @@ export function PlanEditor() {
         })}
         {tool === 'dimension' && dimStart && hover && (
           <AnnotationShape a={{ id: 'p', level: level.id, type: 'dimension', start: dimStart, end: hover.point, offset: 0.4 }} px={px} unit={unit} selected />
+        )}
+
+        {roofs.map((r) => {
+          const off = drag?.kind === 'moveItem' && drag.item.id === r.id ? drag.delta : ([0, 0] as Vec2);
+          const plan = roofPlan({ ...r, center: add(r.center, off) });
+          const sel = selection?.type === 'roof' && selection.id === r.id;
+          const color = sel ? 'var(--accent)' : '#b4552f';
+          return (
+            <g key={r.id} stroke={color} fill="none" strokeWidth={(sel ? 2.5 : 1.5) * px} pointerEvents="none">
+              <polygon points={plan.eave.map((q) => q.join(',')).join(' ')} strokeDasharray={`${8 * px} ${4 * px}`} fill={sel ? 'var(--accent)' : 'none'} fillOpacity={0.06} />
+              {plan.lines.map(([a, b], i) => <line key={i} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} strokeDasharray={`${3 * px} ${3 * px}`} />)}
+            </g>
+          );
+        })}
+        {drag?.kind === 'area' && (
+          <rect x={Math.min(drag.a[0], drag.b[0])} y={Math.min(drag.a[1], drag.b[1])} width={Math.abs(drag.b[0] - drag.a[0])} height={Math.abs(drag.b[1] - drag.a[1])}
+            fill={drag.what === 'roof' ? '#b4552f' : 'var(--accent)'} fillOpacity={0.08} stroke={drag.what === 'roof' ? '#b4552f' : 'var(--accent)'} strokeWidth={2 * px} strokeDasharray={`${6 * px} ${4 * px}`} />
         )}
 
         {selectedWall && drag?.kind !== 'moveWalls' &&
@@ -638,7 +713,7 @@ function RoomShape({ room, selected, px }: { room: Room; selected: boolean; px: 
   );
 }
 
-function OpeningSymbol({ wall, o, px, selected, preview }: { wall: Wall; o: Opening; px: number; selected: boolean; preview?: boolean }) {
+function OpeningSymbol({ wall, o, px, selected, preview, rooms }: { wall: Wall; o: Opening; px: number; selected: boolean; preview?: boolean; rooms?: Room[] }) {
   const d = normalize(sub(wall.end, wall.start));
   const n: Vec2 = [-d[1], d[0]];
   const t = wall.thickness;
@@ -659,6 +734,17 @@ function OpeningSymbol({ wall, o, px, selected, preview }: { wall: Wall; o: Open
       <>
         <line x1={hinge[0]} y1={hinge[1]} x2={leafEnd[0]} y2={leafEnd[1]} stroke={color} strokeWidth={2 * sw} />
         <path d={`M ${leafEnd[0]} ${leafEnd[1]} A ${o.width} ${o.width} 0 0 ${sweep} ${closeEnd[0]} ${closeEnd[1]}`} fill="none" stroke={color} strokeWidth={sw} strokeDasharray={`${4 * px} ${3 * px}`} />
+      </>
+    );
+  } else if (o.kind === 'garageDoor') {
+    // Overhead door: dashed outline of the raised door on the room side.
+    const probe = add(c, scale(n, t / 2 + 0.3));
+    const s = rooms?.some((r) => pointInPolygon(probe, r.inner)) ? 1 : -1;
+    const ia = add(a, scale(n, s * (t / 2 + 0.6))), ib = add(b, scale(n, s * (t / 2 + 0.6)));
+    symbol = (
+      <>
+        <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={color} strokeWidth={2 * sw} />
+        <polyline points={[add(a, scale(n, (s * t) / 2)), ia, ib, add(b, scale(n, (s * t) / 2))].map((q) => q.join(',')).join(' ')} fill="none" stroke={color} strokeWidth={sw} strokeDasharray={`${4 * px} ${3 * px}`} />
       </>
     );
   } else if (o.kind === 'window') {

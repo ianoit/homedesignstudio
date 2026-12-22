@@ -200,6 +200,52 @@ impl Mesh {
         );
     }
 
+    /// Planar convex 3D polygon, fan triangulated, facing `normal`.
+    pub fn add_polygon_3d(&mut self, pts: &[DVec3], normal: DVec3, uvs: &[DVec2]) {
+        if pts.len() < 3 {
+            return;
+        }
+        let n = normal.normalize_or_zero();
+        let base = self.vertex_count() as u32;
+        for (i, p) in pts.iter().enumerate() {
+            self.push_vertex(*p, n, uvs.get(i).copied().unwrap_or(DVec2::ZERO));
+        }
+        for i in 1..pts.len() - 1 {
+            let (a, b, c) = (pts[0], pts[i], pts[i + 1]);
+            let area = (b - a).cross(c - a);
+            if area.length() < 1e-14 {
+                continue;
+            }
+            let (i1, i2) = (base + i as u32, base + i as u32 + 1);
+            if area.dot(n) >= 0.0 {
+                self.indices.extend_from_slice(&[base, i1, i2]);
+            } else {
+                self.indices.extend_from_slice(&[base, i2, i1]);
+            }
+        }
+    }
+
+    /// Rotate about the vertical axis by `angle` radians (plan rotation,
+    /// clockwise on screen) and translate.
+    pub fn rotate_translate(&mut self, angle: f64, offset: DVec3) {
+        let (s, c) = angle.sin_cos();
+        let rot = |x: f32, z: f32| -> (f32, f32) {
+            let (x, z) = (x as f64, z as f64);
+            ((x * c - z * s) as f32, (x * s + z * c) as f32)
+        };
+        for p in self.positions.chunks_mut(3) {
+            let (x, z) = rot(p[0], p[2]);
+            p[0] = x + offset.x as f32;
+            p[1] += offset.y as f32;
+            p[2] = z + offset.z as f32;
+        }
+        for n in self.normals.chunks_mut(3) {
+            let (x, z) = rot(n[0], n[2]);
+            n[0] = x;
+            n[2] = z;
+        }
+    }
+
     /// A square-section bar between two 3D points (railings, posts).
     pub fn add_bar(&mut self, a: DVec3, b: DVec3, size: f64) {
         let axis = (b - a).normalize_or_zero();

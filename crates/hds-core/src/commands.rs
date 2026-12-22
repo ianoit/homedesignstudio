@@ -95,6 +95,33 @@ pub struct StairPatch {
     pub railing: Option<bool>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RoofPatch {
+    pub center: Option<DVec2>,
+    pub size: Option<DVec2>,
+    pub rotation: Option<f64>,
+    pub shape: Option<RoofShape>,
+    pub pitch: Option<f64>,
+    pub overhang: Option<f64>,
+    pub thickness: Option<f64>,
+    pub material: Option<String>,
+    pub base_offset: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BalconyPatch {
+    pub kind: Option<BalconyKind>,
+    pub center: Option<DVec2>,
+    pub size: Option<DVec2>,
+    pub rotation: Option<f64>,
+    pub thickness: Option<f64>,
+    pub material: Option<String>,
+    pub railing: Option<bool>,
+    pub railing_height: Option<f64>,
+}
+
 /// Elements addressed by cross-floor operations.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -103,6 +130,8 @@ pub struct ElementSet {
     #[serde(default)] pub columns: Vec<ColumnId>,
     #[serde(default)] pub stairs: Vec<StairId>,
     #[serde(default)] pub annotations: Vec<AnnotationId>,
+    #[serde(default)] pub roofs: Vec<RoofId>,
+    #[serde(default)] pub balconies: Vec<BalconyId>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -131,7 +160,17 @@ pub enum Command {
         #[serde(default)] columns: Vec<ColumnId>,
         #[serde(default)] annotations: Vec<AnnotationId>,
         #[serde(default)] stairs: Vec<StairId>,
+        #[serde(default)] roofs: Vec<RoofId>,
+        #[serde(default)] balconies: Vec<BalconyId>,
     },
+    AddRoof { level: LevelId, center: DVec2, size: DVec2, rotation: f64, shape: RoofShape },
+    /// Fit a roof over the exterior walls of a floor.
+    AutoRoof { level: LevelId, shape: RoofShape },
+    UpdateRoof { id: RoofId, patch: RoofPatch },
+    AddBalcony { level: LevelId, kind: BalconyKind, center: DVec2, size: DVec2, rotation: f64 },
+    UpdateBalcony { id: BalconyId, patch: BalconyPatch },
+    /// Apply a coordinated facade style (finishes, frames, doors, optionally roofs).
+    ApplyFacadeStyle { style: FacadeStyle, roofs: bool },
     AddStair { level: LevelId, position: DVec2, direction: f64, run: f64, width: Option<f64> },
     UpdateStair { id: StairId, patch: StairPatch },
     /// Move (or copy) elements to another floor, keeping their plan position.
@@ -162,6 +201,12 @@ impl Command {
             Command::MoveNode { .. } => "Move corner",
             Command::MoveWalls { .. } => "Move walls",
             Command::DeleteElements { .. } => "Delete",
+            Command::AddRoof { .. } | Command::AutoRoof { .. } => "Add roof",
+            Command::UpdateRoof { .. } => "Edit roof",
+            Command::AddBalcony { kind: BalconyKind::Terrace, .. } => "Add terrace",
+            Command::AddBalcony { .. } => "Add balcony",
+            Command::UpdateBalcony { .. } => "Edit balcony",
+            Command::ApplyFacadeStyle { .. } => "Apply facade style",
             Command::AddStair { .. } => "Add stair",
             Command::UpdateStair { .. } => "Edit stair",
             Command::TransferToLevel { copy: true, .. } => "Copy to floor",
@@ -175,6 +220,7 @@ impl Command {
                 OpeningKind::Door => "Add door",
                 OpeningKind::Window => "Add window",
                 OpeningKind::Opening => "Add opening",
+                OpeningKind::GarageDoor => "Add garage door",
             },
             Command::UpdateOpening { .. } => "Edit door/window",
             Command::AddLevel { .. } => "Add floor",
@@ -325,7 +371,9 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
             // level moved together.
             Ok(())
         }
-        Command::DeleteElements { walls, openings, room_tags, columns, annotations, stairs } => {
+        Command::DeleteElements { walls, openings, room_tags, columns, annotations, stairs, roofs, balconies } => {
+            for id in roofs { ed.remove_roof(id); }
+            for id in balconies { ed.remove_balcony(id); }
             for id in stairs { ed.remove_stair(id); }
             for id in columns { ed.remove_column(id); }
             for id in annotations { ed.remove_annotation(id); }
@@ -336,6 +384,99 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
             }
             for id in openings { ed.remove_opening(id); }
             for id in room_tags { ed.remove_tag(id); }
+            Ok(())
+        }
+        Command::AddRoof { level, center, size, rotation, shape } => {
+            ed.doc.level(level).ok_or(CoreError::NotFound { kind: "floor" })?;
+            let r = new_roof(ed.doc, level, finite(center)?, size, rotation, shape);
+            validate_roof(&r)?;
+            ed.put_roof(r);
+            Ok(())
+        }
+        Command::AutoRoof { level, shape } => {
+            ed.doc.level(level).ok_or(CoreError::NotFound { kind: "floor" })?;
+            let (center, size, rotation) = footprint_rect(ed.doc, level).ok_or_else(|| {
+                CoreError::InvalidValue("Draw the exterior walls of this floor first, then add the roof.".into())
+            })?;
+            let r = new_roof(ed.doc, level, center, size, rotation, shape);
+            validate_roof(&r)?;
+            ed.put_roof(r);
+            Ok(())
+        }
+        Command::UpdateRoof { id, patch } => {
+            let mut r = ed.doc.roofs.get(&id).cloned().ok_or(CoreError::NotFound { kind: "roof" })?;
+            if let Some(v) = patch.center { r.center = finite(v)?; }
+            if let Some(v) = patch.size { r.size = v; }
+            if let Some(v) = patch.rotation { r.rotation = v; }
+            if let Some(v) = patch.shape { r.shape = v; }
+            if let Some(v) = patch.pitch { r.pitch = v; }
+            if let Some(v) = patch.overhang { r.overhang = v; }
+            if let Some(v) = patch.thickness { r.thickness = v; }
+            if let Some(v) = patch.base_offset { r.base_offset = v; }
+            if let Some(m) = patch.material {
+                if !ed.doc.materials.contains_key(&m) { return Err(CoreError::NotFound { kind: "material" }); }
+                r.material = m;
+            }
+            validate_roof(&r)?;
+            ed.put_roof(r);
+            Ok(())
+        }
+        Command::AddBalcony { level, kind, center, size, rotation } => {
+            ed.doc.level(level).ok_or(CoreError::NotFound { kind: "floor" })?;
+            let b = Balcony {
+                id: BalconyId::new(), level, kind, center: finite(center)?, size, rotation,
+                thickness: ed.doc.settings.slab_thickness.max(0.05),
+                material: if kind == BalconyKind::Terrace { "stone-natural".into() } else { "ceramic-light".into() },
+                railing: kind == BalconyKind::Balcony,
+                railing_height: 1.0,
+            };
+            validate_balcony(&b)?;
+            ed.put_balcony(b);
+            Ok(())
+        }
+        Command::UpdateBalcony { id, patch } => {
+            let mut b = ed.doc.balconies.get(&id).cloned().ok_or(CoreError::NotFound { kind: "balcony" })?;
+            if let Some(v) = patch.kind { b.kind = v; }
+            if let Some(v) = patch.center { b.center = finite(v)?; }
+            if let Some(v) = patch.size { b.size = v; }
+            if let Some(v) = patch.rotation { b.rotation = v; }
+            if let Some(v) = patch.thickness { b.thickness = v; }
+            if let Some(v) = patch.railing { b.railing = v; }
+            if let Some(v) = patch.railing_height { b.railing_height = v; }
+            if let Some(m) = patch.material {
+                if !ed.doc.materials.contains_key(&m) { return Err(CoreError::NotFound { kind: "material" }); }
+                b.material = m;
+            }
+            validate_balcony(&b)?;
+            ed.put_balcony(b);
+            Ok(())
+        }
+        Command::ApplyFacadeStyle { style, roofs } => {
+            let spec = crate::styles::spec(style);
+            // Projects created before a material existed get it added.
+            for id in [spec.exterior, spec.frame, spec.door, spec.roof_material] {
+                if !ed.doc.materials.contains_key(id) {
+                    let m = crate::materials::builtin_materials().into_iter().find(|m| m.id == id)
+                        .ok_or(CoreError::NotFound { kind: "material" })?;
+                    ed.put_material(m);
+                }
+            }
+            let s = ed.settings_mut();
+            s.default_exterior_material = spec.exterior.into();
+            s.window_frame_material = spec.frame.into();
+            s.door_material = spec.door.into();
+            s.facade_style = Some(style);
+            if roofs {
+                let ids: Vec<RoofId> = ed.doc.roofs.keys().copied().collect();
+                for id in ids {
+                    let mut r = ed.doc.roofs[&id].clone();
+                    r.shape = spec.roof_shape;
+                    r.pitch = if spec.roof_shape == RoofShape::Flat { r.pitch } else { spec.pitch };
+                    r.overhang = spec.overhang;
+                    r.material = spec.roof_material.into();
+                    ed.put_roof(r);
+                }
+            }
             Ok(())
         }
         Command::AddStair { level, position, direction, run, width } => {
@@ -393,6 +534,14 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
             for id in elements.stairs {
                 let s = ed.doc.stairs.get(&id).cloned().ok_or(CoreError::NotFound { kind: "stair" })?;
                 ed.put_stair(Stair { id: if copy { StairId::new() } else { id }, level: target, ..s });
+            }
+            for id in elements.roofs {
+                let r = ed.doc.roofs.get(&id).cloned().ok_or(CoreError::NotFound { kind: "roof" })?;
+                ed.put_roof(Roof { id: if copy { RoofId::new() } else { id }, level: target, ..r });
+            }
+            for id in elements.balconies {
+                let b = ed.doc.balconies.get(&id).cloned().ok_or(CoreError::NotFound { kind: "balcony" })?;
+                ed.put_balcony(Balcony { id: if copy { BalconyId::new() } else { id }, level: target, ..b });
             }
             for id in elements.annotations {
                 let a = ed.doc.annotations.get(&id).cloned().ok_or(CoreError::NotFound { kind: "annotation" })?;
@@ -564,6 +713,10 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
             for a in anns { ed.remove_annotation(a); }
             let stairs: Vec<StairId> = ed.doc.stairs.values().filter(|s| s.level == id).map(|s| s.id).collect();
             for s in stairs { ed.remove_stair(s); }
+            let roofs: Vec<RoofId> = ed.doc.roofs.values().filter(|r| r.level == id).map(|r| r.id).collect();
+            for r in roofs { ed.remove_roof(r); }
+            let bals: Vec<BalconyId> = ed.doc.balconies.values().filter(|b| b.level == id).map(|b| b.id).collect();
+            for b in bals { ed.remove_balcony(b); }
             ed.levels_mut().retain(|l| l.id != id);
             Ok(())
         }
@@ -730,6 +883,70 @@ fn clamp_opening(doc: &Document, mut o: Opening) -> CoreResult<Opening> {
     }
     o.offset = o.offset.clamp(o.width * 0.5, len - o.width * 0.5);
     Ok(o)
+}
+
+fn new_roof(doc: &Document, level: LevelId, center: DVec2, size: DVec2, rotation: f64, shape: RoofShape) -> Roof {
+    // Defaults follow the current facade style when one was applied.
+    let (pitch, overhang, material) = match doc.settings.facade_style {
+        Some(st) => {
+            let s = crate::styles::spec(st);
+            (if s.roof_shape == RoofShape::Flat { 30.0 } else { s.pitch }, s.overhang, s.roof_material.to_string())
+        }
+        None => (30.0, 0.5, "roof-clay".to_string()),
+    };
+    let material = if doc.materials.contains_key(&material) { material } else { "concrete".into() };
+    Roof { id: RoofId::new(), level, center, size, rotation, shape, pitch, overhang, thickness: 0.12, material, base_offset: 0.0 }
+}
+
+/// Oriented rectangle around the outer faces of a floor's exterior walls,
+/// aligned with the longest exterior wall: (centre, size, rotation degrees).
+pub fn footprint_rect(doc: &Document, level: LevelId) -> Option<(DVec2, DVec2, f64)> {
+    let walls: Vec<&Wall> = doc.walls_on(level).filter(|w| w.kind == WallKind::Exterior).collect();
+    let walls = if walls.is_empty() { doc.walls_on(level).collect() } else { walls };
+    let longest = walls.iter().max_by(|a, b| a.length().partial_cmp(&b.length()).unwrap())?;
+    let d = longest.dir();
+    let n = DVec2::new(-d.y, d.x);
+    let (mut min, mut max) = (DVec2::splat(f64::INFINITY), DVec2::splat(f64::NEG_INFINITY));
+    for w in &walls {
+        for p in [w.start, w.end] {
+            for o in [-1.0, 1.0] {
+                // Include the outer faces of the walls.
+                let q = p + w.dir().perp() * (o * w.thickness * 0.5);
+                let l = DVec2::new(q.dot(d), q.dot(n));
+                min = min.min(l);
+                max = max.max(l);
+            }
+        }
+    }
+    let size = max - min;
+    if size.x < 0.5 || size.y < 0.5 {
+        return None;
+    }
+    let mid = (min + max) * 0.5;
+    Some((d * mid.x + n * mid.y, size, d.y.atan2(d.x).to_degrees()))
+}
+
+fn validate_roof(r: &Roof) -> CoreResult<()> {
+    positive("Roof length", r.size.x, 0.5, 200.0)?;
+    positive("Roof width", r.size.y, 0.5, 200.0)?;
+    positive("Roof pitch", r.pitch, 0.0, 75.0)?;
+    positive("Overhang", r.overhang, 0.0, 3.0)?;
+    positive("Roof thickness", r.thickness, 0.02, 1.0)?;
+    if !r.rotation.is_finite() || !r.base_offset.is_finite() || r.base_offset.abs() > 10.0 {
+        return Err(CoreError::InvalidValue("Invalid roof position.".into()));
+    }
+    Ok(())
+}
+
+fn validate_balcony(b: &Balcony) -> CoreResult<()> {
+    positive("Length", b.size.x, 0.3, 100.0)?;
+    positive("Depth", b.size.y, 0.3, 100.0)?;
+    positive("Thickness", b.thickness, 0.02, 1.0)?;
+    positive("Railing height", b.railing_height, 0.5, 2.0)?;
+    if !b.rotation.is_finite() {
+        return Err(CoreError::InvalidValue("Invalid rotation.".into()));
+    }
+    Ok(())
 }
 
 fn validate_stair(s: &Stair) -> CoreResult<()> {
@@ -925,7 +1142,7 @@ mod tests {
         execute(&mut d, Command::DeleteLevel { id: up }).unwrap();
         assert_eq!(d.columns.len(), 1);
         let aid = *d.annotations.keys().next().unwrap();
-        execute(&mut d, Command::DeleteElements { walls: vec![], openings: vec![], room_tags: vec![], columns: vec![cid], annotations: vec![aid], stairs: vec![] }).unwrap();
+        execute(&mut d, Command::DeleteElements { walls: vec![], openings: vec![], room_tags: vec![], columns: vec![cid], annotations: vec![aid], stairs: vec![], roofs: vec![], balconies: vec![] }).unwrap();
         assert!(d.columns.is_empty() && d.annotations.is_empty());
     }
 
@@ -989,6 +1206,42 @@ mod tests {
         let before = d.clone();
         assert!(execute(&mut d, Command::TransferToLevel { elements: ElementSet { walls: vec![wid], ..Default::default() }, target: up, copy: false }).is_err());
         assert_eq!(d, before);
+    }
+
+    #[test]
+    fn auto_roof_fits_outer_wall_faces() {
+        let (mut d, l) = doc();
+        rect(&mut d, l, 0.0, 0.0, 10.0, 6.0);
+        execute(&mut d, Command::AutoRoof { level: l, shape: RoofShape::Gable }).unwrap();
+        let r = d.roofs.values().next().unwrap();
+        // 10 x 6 centrelines + 0.15 walls -> 10.15 x 6.15 outer faces.
+        assert!((r.size.x - 10.15).abs() < 1e-9 && (r.size.y - 6.15).abs() < 1e-9, "{:?}", r.size);
+        assert!((r.center - v(5.0, 3.0)).length() < 1e-9);
+        assert!(execute(&mut d, Command::AutoRoof { level: l, shape: RoofShape::Hip }).is_ok());
+        let empty = Document::new("x");
+        let mut e = empty.clone();
+        assert!(execute(&mut e, Command::AutoRoof { level: empty.levels[0].id, shape: RoofShape::Hip }).is_err());
+    }
+
+    #[test]
+    fn facade_style_updates_finishes_and_roofs() {
+        let (mut d, l) = doc();
+        rect(&mut d, l, 0.0, 0.0, 8.0, 6.0);
+        execute(&mut d, Command::AutoRoof { level: l, shape: RoofShape::Gable }).unwrap();
+        // Simulate an older project without the style's materials.
+        d.materials.remove("roof-terracotta");
+        execute(&mut d, Command::ApplyFacadeStyle { style: FacadeStyle::Mediterranean, roofs: true }).unwrap();
+        let r = d.roofs.values().next().unwrap();
+        assert_eq!(r.shape, RoofShape::Hip);
+        assert_eq!(r.material, "roof-terracotta");
+        assert!(d.materials.contains_key("roof-terracotta"));
+        assert_eq!(d.settings.window_frame_material, "wood-walnut");
+        let mut h = History::new(10);
+        let cs = execute(&mut d, Command::ApplyFacadeStyle { style: FacadeStyle::ModernMinimalist, roofs: false }).unwrap();
+        h.push(cs);
+        assert_eq!(d.roofs.values().next().unwrap().shape, RoofShape::Hip);
+        h.undo(&mut d);
+        assert_eq!(d.settings.facade_style, Some(FacadeStyle::Mediterranean));
     }
 
     #[test]

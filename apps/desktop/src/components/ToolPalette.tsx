@@ -1,6 +1,10 @@
 import { useEditor, type Tool } from '../stores/editor';
 import { Icon } from './Icon';
 import { MaterialLibrary } from '../features/materials/MaterialLibrary';
+import { useProject } from '../stores/project';
+import { useCurrentLevel } from '../stores/selectors';
+import { ROOF_SHAPES, type RoofShape } from '../types/model';
+import { useState } from 'react';
 
 const TOOLS: { tool: Tool; label: string; key: string; help: string }[] = [
   { tool: 'select', label: 'Select', key: 'V', help: 'Click to select. Drag a wall to move it, drag its end points to reshape.' },
@@ -9,8 +13,11 @@ const TOOLS: { tool: Tool; label: string; key: string; help: string }[] = [
   { tool: 'door', label: 'Door', key: 'D', help: 'Click on a wall to place a door.' },
   { tool: 'window', label: 'Window', key: 'N', help: 'Click on a wall to place a window.' },
   { tool: 'opening', label: 'Opening', key: 'O', help: 'Click on a wall to cut a doorless opening.' },
+  { tool: 'garageDoor', label: 'Garage', key: 'G', help: 'Click on a wall to place a 2.5 m sectional garage door.' },
   { tool: 'column', label: 'Column', key: 'C', help: 'Click to place a 30 × 30 cm column. Edit its size and shape in the properties panel.' },
   { tool: 'stair', label: 'Stair', key: 'S', help: 'Drag in the walking-up direction to draw a stair. Steps are calculated from the floor height.' },
+  { tool: 'roof', label: 'Roof', key: 'F', help: 'Drag a rectangle to place a roof on top of this floor, or use Auto roof to fit it over the exterior walls.' },
+  { tool: 'balcony', label: 'Balcony', key: 'B', help: 'Drag a rectangle outside the walls. Railings are added on every edge that is not against a wall.' },
   { tool: 'dimension', label: 'Dimension', key: 'M', help: 'Click two points to add a measured dimension line.' },
   { tool: 'text', label: 'Text', key: 'T', help: 'Click to place a text label, then type the text in the properties panel.' },
   { tool: 'pan', label: 'Pan', key: 'H', help: 'Drag to move the view. You can also hold Space or use the middle mouse button.' },
@@ -19,7 +26,21 @@ const TOOLS: { tool: Tool; label: string; key: string; help: string }[] = [
 export const TOOL_KEYS: Record<string, Tool> = Object.fromEntries(TOOLS.map((t) => [t.key.toLowerCase(), t.tool]));
 
 export function ToolPalette() {
-  const { tool, setTool, wallKind, set, sidebarTab } = useEditor();
+  const { tool, setTool, wallKind, set, sidebarTab, balconyKind, select } = useEditor();
+  const run = useProject((s) => s.run);
+  const level = useCurrentLevel();
+  const [autoShape, setAutoShape] = useState<RoofShape>('gable');
+  const autoRoof = async () => {
+    if (!level) return;
+    const before = new Set(Object.keys(useProject.getState().snapshot?.document.roofs ?? {}));
+    if (await run({ type: 'autoRoof', level: level.id, shape: autoShape })) {
+      const added = Object.keys(useProject.getState().snapshot!.document.roofs).find((id) => !before.has(id));
+      if (added) {
+        select({ type: 'roof', id: added });
+        setTool('select');
+      }
+    }
+  };
   const current = TOOLS.find((t) => t.tool === tool);
   const tabs = (
     <div className="segmented m-2">
@@ -52,6 +73,26 @@ export function ToolPalette() {
           <div className="segmented w-full">
             <button className={wallKind === 'exterior' ? 'on' : ''} onClick={() => set({ wallKind: 'exterior' })}>Exterior</button>
             <button className={wallKind === 'interior' ? 'on' : ''} onClick={() => set({ wallKind: 'interior' })}>Interior</button>
+          </div>
+        </div>
+      )}
+      {tool === 'roof' && (
+        <div className="px-3 pt-3">
+          <div className="panel-title !px-0">Auto roof</div>
+          <select className="select w-full" value={autoShape} onChange={(e) => setAutoShape(e.target.value as RoofShape)} data-testid="auto-roof-shape">
+            {ROOF_SHAPES.map((s) => <option key={s.shape} value={s.shape}>{s.label}</option>)}
+          </select>
+          <button className="tb-btn mt-2 w-full justify-center" onClick={autoRoof} data-testid="auto-roof" title="Fit a roof over the exterior walls of this floor">
+            <Icon name="roof" />Auto roof on {level?.name ?? 'floor'}
+          </button>
+        </div>
+      )}
+      {tool === 'balcony' && (
+        <div className="px-3 pt-3">
+          <div className="panel-title !px-0">Type</div>
+          <div className="segmented w-full">
+            <button className={balconyKind === 'balcony' ? 'on' : ''} onClick={() => set({ balconyKind: 'balcony' })}>Balcony</button>
+            <button className={balconyKind === 'terrace' ? 'on' : ''} onClick={() => set({ balconyKind: 'terrace' })}>Terrace</button>
           </div>
         </div>
       )}
