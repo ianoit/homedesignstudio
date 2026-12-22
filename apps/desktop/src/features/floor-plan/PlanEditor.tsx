@@ -4,8 +4,8 @@
  * state (previews); all committed geometry comes from the Rust engine.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { Annotation, AnnotationKind, FurnitureKind, Opening, OpeningKind, PlanItem, Room, Vec2, Wall } from '../../types/model';
-import { catalogItem, FURNITURE_MIME, placementPose as poseAt, placePoint, snapToWall, type Pose } from '../../lib/furniture';
+import type { Annotation, AnnotationKind, Opening, OpeningKind, PlanItem, Room, Vec2, Wall } from '../../types/model';
+import { catalogItem, FURNITURE_MIME, placeableItem, placementPose as poseAt, placePoint, snapToWall, type PlaceKey, type Pose } from '../../lib/furniture';
 import { placeFurniture } from '../project/selection';
 import { columnOutline, dimensionLine, rectOutline } from '../../lib/shapes';
 import { useEditor } from '../../stores/editor';
@@ -176,7 +176,7 @@ export function PlanEditor() {
 
   /** Where a catalog item goes when dropped at `raw` (snapped to a wall unless Alt is held). */
   const placementPose = useCallback(
-    (kind: FurnitureKind, raw: Vec2, free: boolean): Pose =>
+    (kind: PlaceKey, raw: Vec2, free: boolean): Pose =>
       poseAt(kind, raw, walls, { free, gridSize: snapGrid ? gridSize : null, minTolerance: 12 / view.s }),
     [walls, snapGrid, gridSize, view.s],
   );
@@ -652,7 +652,7 @@ export function PlanEditor() {
     if (kind) setDropPose(placementPose(kind, toWorld(e.clientX, e.clientY), e.altKey));
   };
   const onDrop = (e: React.DragEvent) => {
-    const kind = e.dataTransfer.getData(FURNITURE_MIME) as FurnitureKind;
+    const kind = e.dataTransfer.getData(FURNITURE_MIME) as PlaceKey;
     if (!kind) return;
     e.preventDefault();
     setDropPose(null);
@@ -781,7 +781,7 @@ export function PlanEditor() {
         {items.filter((it) => it.kind === 'fence').map(renderItem)}
         {items.filter((it) => it.kind === 'canopy' || it.kind === 'pergola' || it.overhead).map(renderItem)}
         {ghost && (() => {
-          const c = catalogItem(ghost.kind);
+          const c = placeableItem(ghost.kind);
           return (
             <g pointerEvents="none" data-testid="furniture-ghost">
               {c.symbol.map((poly, i) => (

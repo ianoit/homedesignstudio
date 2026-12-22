@@ -21,3 +21,4 @@ hds-core.workspace = true
 hds-geometry.workspace = true
 hds-building.workspace = true
 hds-project.workspace = true
+hds-assets.workspace = true

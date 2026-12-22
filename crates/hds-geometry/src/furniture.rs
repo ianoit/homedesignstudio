@@ -7,24 +7,67 @@
 //! `z = 0`. Everything is generated offline; no external assets are used.
 use serde::{Deserialize, Serialize};
 
-use crate::solids::{ellipse, Kit};
+use crate::solids::{ellipse, rect, Kit};
 use crate::{DVec2, DVec3};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, ts_rs::TS)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, ts_rs::TS,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum FurnitureKind {
     // Living room
-    Sofa, Armchair, CoffeeTable, TvCabinet, Television, Bookshelf, Rug, Plant, FloorLamp,
+    Sofa,
+    Armchair,
+    CoffeeTable,
+    TvCabinet,
+    Television,
+    Bookshelf,
+    Rug,
+    Plant,
+    FloorLamp,
     // Bedroom
-    SingleBed, DoubleBed, Wardrobe, Nightstand, DressingTable, Desk, Chair, TableLamp,
+    SingleBed,
+    DoubleBed,
+    Wardrobe,
+    Nightstand,
+    DressingTable,
+    Desk,
+    Chair,
+    TableLamp,
     // Kitchen and dining
-    KitchenCabinet, WallCabinet, KitchenIsland, KitchenSink, Refrigerator, Stove, Oven, DiningTable,
+    KitchenCabinet,
+    WallCabinet,
+    KitchenIsland,
+    KitchenSink,
+    Refrigerator,
+    Stove,
+    Oven,
+    DiningTable,
     // Bathroom
-    Toilet, Shower, Bathtub, Washbasin, Mirror, BathroomCabinet,
+    Toilet,
+    Shower,
+    Bathtub,
+    Washbasin,
+    Mirror,
+    BathroomCabinet,
     // Lighting, comfort and decoration
-    CeilingLamp, PendantLamp, WallLamp, CeilingFan, AirConditioner, WallArt, Vase,
+    CeilingLamp,
+    PendantLamp,
+    WallLamp,
+    CeilingFan,
+    AirConditioner,
+    WallArt,
+    Vase,
     // Outdoor
-    OutdoorTable, OutdoorChair, SunLounger, Umbrella, GardenLight, Tree,
+    OutdoorTable,
+    OutdoorChair,
+    SunLounger,
+    Umbrella,
+    GardenLight,
+    Tree,
+    /// A model imported from a file; its geometry comes from the asset
+    /// (`Furniture::asset`), not from this module. Not in [`CATALOG`].
+    Imported,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
@@ -119,65 +162,632 @@ use Mount::*;
 
 macro_rules! item {
     ($k:ident, $name:expr, $cat:ident, [$w:expr, $d:expr, $h:expr], $mount:ident, $elev:expr, $mat:expr, $acc:expr, $col:expr, $tags:expr, $light:expr) => {
-        Spec { kind: K::$k, name: $name, category: C::$cat, size: [$w, $d, $h], mount: $mount, elevation: $elev, material: $mat, accent: $acc, collides: $col, tags: $tags, light: $light }
+        Spec {
+            kind: K::$k,
+            name: $name,
+            category: C::$cat,
+            size: [$w, $d, $h],
+            mount: $mount,
+            elevation: $elev,
+            material: $mat,
+            accent: $acc,
+            collides: $col,
+            tags: $tags,
+            light: $light,
+        }
     };
 }
 
+/// Placeholder spec of imported models (size and materials come from the asset).
+pub const IMPORTED: Spec = item!(
+    Imported,
+    "Imported model",
+    Decor,
+    [1.0, 1.0, 1.0],
+    Floor,
+    0.0,
+    "paint-white",
+    "paint-white",
+    true,
+    "imported model asset",
+    None
+);
+
 /// The built-in catalog, in display order.
 pub const CATALOG: &[Spec] = &[
-    item!(Sofa, "Sofa", Living, [2.1, 0.9, 0.85], Floor, 0.0, "fabric-grey", "wood-walnut", true, "couch settee three seater", None),
-    item!(Armchair, "Armchair", Living, [0.85, 0.85, 0.85], Floor, 0.0, "fabric-beige", "wood-walnut", true, "chair seat lounge", None),
-    item!(CoffeeTable, "Coffee table", Living, [1.1, 0.6, 0.42], Floor, 0.0, "wood-oak", "metal-black", true, "table low", None),
-    item!(TvCabinet, "TV cabinet", Living, [1.8, 0.45, 0.5], Floor, 0.0, "wood-walnut", "metal-black", true, "media console sideboard", None),
-    item!(Television, "Television", Living, [1.25, 0.06, 0.75], Wall, 1.0, "plastic-black", "plastic-black", true, "tv screen", None),
-    item!(Bookshelf, "Bookshelf", Living, [0.9, 0.35, 1.9], Floor, 0.0, "wood-oak", "fabric-blue", true, "shelves books storage", None),
-    item!(Rug, "Carpet", Living, [2.0, 1.4, 0.01], Floor, 0.0, "fabric-beige", "fabric-beige", false, "rug mat", None),
-    item!(Plant, "Plant", Living, [0.5, 0.5, 1.2], Floor, 0.0, "foliage", "ceramic-dark", true, "pot green decorative", None),
-    item!(FloorLamp, "Floor lamp", Lighting, [0.4, 0.4, 1.6], Floor, 0.0, "metal-black", "metal-black", true, "standing light", Some(("#ffd8a8", 40.0, 6.0, true))),
-    item!(SingleBed, "Single bed", Bedroom, [1.0, 2.05, 0.9], Floor, 0.0, "wood-oak", "fabric-white", true, "bed", None),
-    item!(DoubleBed, "Double bed", Bedroom, [1.7, 2.15, 1.0], Floor, 0.0, "wood-walnut", "fabric-white", true, "bed queen king", None),
-    item!(Wardrobe, "Wardrobe", Bedroom, [1.2, 0.6, 2.1], Floor, 0.0, "laminate-white", "metal-chrome", true, "closet cupboard", None),
-    item!(Nightstand, "Nightstand", Bedroom, [0.45, 0.4, 0.5], Floor, 0.0, "wood-walnut", "metal-chrome", true, "bedside table", None),
-    item!(DressingTable, "Dressing table", Bedroom, [1.0, 0.45, 1.5], Floor, 0.0, "laminate-white", "wood-oak", true, "vanity makeup mirror", None),
-    item!(Desk, "Desk", Bedroom, [1.2, 0.6, 0.75], Floor, 0.0, "wood-oak", "metal-black", true, "office work table study", None),
-    item!(Chair, "Chair", Bedroom, [0.45, 0.5, 0.9], Floor, 0.0, "wood-oak", "metal-black", true, "dining desk seat", None),
-    item!(TableLamp, "Table lamp", Lighting, [0.3, 0.3, 0.5], Floor, 0.5, "ceramic-dark", "ceramic-dark", false, "bedside light", Some(("#ffd8a8", 25.0, 4.0, true))),
-    item!(KitchenCabinet, "Kitchen cabinet", Kitchen, [1.8, 0.6, 0.9], Floor, 0.0, "laminate-white", "granite-dark", true, "counter base cupboard worktop", None),
-    item!(WallCabinet, "Wall cabinet", Kitchen, [1.2, 0.35, 0.7], Wall, 1.45, "laminate-white", "metal-chrome", true, "upper cupboard", None),
-    item!(KitchenIsland, "Kitchen island", Kitchen, [1.8, 0.9, 0.9], Floor, 0.0, "wood-walnut", "marble-white", true, "counter breakfast bar", None),
-    item!(KitchenSink, "Kitchen sink", Kitchen, [1.0, 0.6, 0.9], Floor, 0.0, "laminate-white", "granite-dark", true, "basin tap faucet", None),
-    item!(Refrigerator, "Refrigerator", Kitchen, [0.7, 0.7, 1.85], Floor, 0.0, "metal-aluminium", "plastic-black", true, "fridge freezer", None),
-    item!(Stove, "Stove", Kitchen, [0.6, 0.6, 0.9], Floor, 0.0, "metal-white", "plastic-black", true, "cooker hob range burner", None),
-    item!(Oven, "Oven", Kitchen, [0.6, 0.6, 0.9], Floor, 0.0, "metal-aluminium", "plastic-black", true, "baking", None),
-    item!(DiningTable, "Dining table", Kitchen, [1.6, 0.9, 0.75], Floor, 0.0, "wood-oak", "wood-oak", true, "table eat", None),
-    item!(Toilet, "Toilet", Bathroom, [0.4, 0.7, 0.8], Floor, 0.0, "ceramic-white", "ceramic-white", true, "wc lavatory", None),
-    item!(Shower, "Shower", Bathroom, [0.9, 0.9, 2.0], Floor, 0.0, "ceramic-white", "metal-chrome", true, "cabin enclosure", None),
-    item!(Bathtub, "Bathtub", Bathroom, [1.7, 0.75, 0.55], Floor, 0.0, "ceramic-white", "metal-chrome", true, "bath tub", None),
-    item!(Washbasin, "Washbasin", Bathroom, [0.55, 0.45, 0.9], Floor, 0.0, "ceramic-white", "metal-chrome", true, "sink lavatory", None),
-    item!(Mirror, "Mirror", Bathroom, [0.6, 0.03, 0.8], Wall, 1.1, "metal-black", "metal-black", false, "looking glass", None),
-    item!(BathroomCabinet, "Bathroom cabinet", Bathroom, [0.6, 0.15, 0.7], Wall, 1.3, "laminate-white", "laminate-white", true, "medicine cabinet mirror", None),
-    item!(CeilingLamp, "Ceiling lamp", Lighting, [0.4, 0.4, 0.15], Ceiling, 0.0, "metal-white", "metal-white", false, "light flush mount", Some(("#fff1dc", 80.0, 7.0, true))),
-    item!(PendantLamp, "Pendant lamp", Lighting, [0.35, 0.35, 0.8], Ceiling, 0.0, "metal-black", "metal-black", false, "hanging light", Some(("#ffd8a8", 60.0, 6.0, true))),
-    item!(WallLamp, "Wall lamp", Lighting, [0.15, 0.2, 0.25], Wall, 1.8, "metal-black", "metal-black", false, "sconce exterior outdoor light", Some(("#ffd8a8", 30.0, 5.0, true))),
-    item!(CeilingFan, "Ceiling fan", Lighting, [1.2, 1.2, 0.4], Ceiling, 0.0, "metal-white", "wood-walnut", false, "fan", Some(("#fff1dc", 50.0, 6.0, false))),
-    item!(AirConditioner, "Air conditioner", Decor, [0.9, 0.22, 0.3], Wall, 2.2, "metal-white", "metal-white", true, "ac split unit cooling", None),
-    item!(WallArt, "Wall art", Decor, [0.8, 0.03, 0.6], Wall, 1.4, "metal-black", "paint-sage", false, "picture painting frame", None),
-    item!(Vase, "Vase", Decor, [0.25, 0.25, 0.4], Floor, 0.0, "ceramic-dark", "ceramic-dark", true, "decoration pot", None),
-    item!(OutdoorTable, "Outdoor table", Outdoor, [1.0, 1.0, 0.74], Floor, 0.0, "wood-oak", "metal-black", true, "garden patio table round", None),
-    item!(OutdoorChair, "Outdoor chair", Outdoor, [0.65, 0.7, 0.85], Floor, 0.0, "wood-oak", "fabric-beige", true, "garden patio chair", None),
-    item!(SunLounger, "Sun lounger", Outdoor, [0.7, 1.9, 0.75], Floor, 0.0, "wood-oak", "fabric-white", true, "deck chair pool", None),
-    item!(Umbrella, "Garden umbrella", Outdoor, [2.5, 2.5, 2.4], Floor, 0.0, "fabric-beige", "metal-black", true, "parasol shade", None),
-    item!(GardenLight, "Garden light", Outdoor, [0.15, 0.15, 0.8], Floor, 0.0, "metal-black", "metal-black", true, "bollard post exterior outdoor light lamp", Some(("#ffd8a8", 20.0, 5.0, true))),
-    item!(Tree, "Tree", Outdoor, [2.5, 2.5, 4.5], Floor, 0.0, "foliage", "wood-walnut", true, "garden plant landscape", None),
+    item!(
+        Sofa,
+        "Sofa",
+        Living,
+        [2.1, 0.9, 0.85],
+        Floor,
+        0.0,
+        "fabric-grey",
+        "wood-walnut",
+        true,
+        "couch settee three seater",
+        None
+    ),
+    item!(
+        Armchair,
+        "Armchair",
+        Living,
+        [0.85, 0.85, 0.85],
+        Floor,
+        0.0,
+        "fabric-beige",
+        "wood-walnut",
+        true,
+        "chair seat lounge",
+        None
+    ),
+    item!(
+        CoffeeTable,
+        "Coffee table",
+        Living,
+        [1.1, 0.6, 0.42],
+        Floor,
+        0.0,
+        "wood-oak",
+        "metal-black",
+        true,
+        "table low",
+        None
+    ),
+    item!(
+        TvCabinet,
+        "TV cabinet",
+        Living,
+        [1.8, 0.45, 0.5],
+        Floor,
+        0.0,
+        "wood-walnut",
+        "metal-black",
+        true,
+        "media console sideboard",
+        None
+    ),
+    item!(
+        Television,
+        "Television",
+        Living,
+        [1.25, 0.06, 0.75],
+        Wall,
+        1.0,
+        "plastic-black",
+        "plastic-black",
+        true,
+        "tv screen",
+        None
+    ),
+    item!(
+        Bookshelf,
+        "Bookshelf",
+        Living,
+        [0.9, 0.35, 1.9],
+        Floor,
+        0.0,
+        "wood-oak",
+        "fabric-blue",
+        true,
+        "shelves books storage",
+        None
+    ),
+    item!(
+        Rug,
+        "Carpet",
+        Living,
+        [2.0, 1.4, 0.01],
+        Floor,
+        0.0,
+        "fabric-beige",
+        "fabric-beige",
+        false,
+        "rug mat",
+        None
+    ),
+    item!(
+        Plant,
+        "Plant",
+        Living,
+        [0.5, 0.5, 1.2],
+        Floor,
+        0.0,
+        "foliage",
+        "ceramic-dark",
+        true,
+        "pot green decorative",
+        None
+    ),
+    item!(
+        FloorLamp,
+        "Floor lamp",
+        Lighting,
+        [0.4, 0.4, 1.6],
+        Floor,
+        0.0,
+        "metal-black",
+        "metal-black",
+        true,
+        "standing light",
+        Some(("#ffd8a8", 40.0, 6.0, true))
+    ),
+    item!(
+        SingleBed,
+        "Single bed",
+        Bedroom,
+        [1.0, 2.05, 0.9],
+        Floor,
+        0.0,
+        "wood-oak",
+        "fabric-white",
+        true,
+        "bed",
+        None
+    ),
+    item!(
+        DoubleBed,
+        "Double bed",
+        Bedroom,
+        [1.7, 2.15, 1.0],
+        Floor,
+        0.0,
+        "wood-walnut",
+        "fabric-white",
+        true,
+        "bed queen king",
+        None
+    ),
+    item!(
+        Wardrobe,
+        "Wardrobe",
+        Bedroom,
+        [1.2, 0.6, 2.1],
+        Floor,
+        0.0,
+        "laminate-white",
+        "metal-chrome",
+        true,
+        "closet cupboard",
+        None
+    ),
+    item!(
+        Nightstand,
+        "Nightstand",
+        Bedroom,
+        [0.45, 0.4, 0.5],
+        Floor,
+        0.0,
+        "wood-walnut",
+        "metal-chrome",
+        true,
+        "bedside table",
+        None
+    ),
+    item!(
+        DressingTable,
+        "Dressing table",
+        Bedroom,
+        [1.0, 0.45, 1.5],
+        Floor,
+        0.0,
+        "laminate-white",
+        "wood-oak",
+        true,
+        "vanity makeup mirror",
+        None
+    ),
+    item!(
+        Desk,
+        "Desk",
+        Bedroom,
+        [1.2, 0.6, 0.75],
+        Floor,
+        0.0,
+        "wood-oak",
+        "metal-black",
+        true,
+        "office work table study",
+        None
+    ),
+    item!(
+        Chair,
+        "Chair",
+        Bedroom,
+        [0.45, 0.5, 0.9],
+        Floor,
+        0.0,
+        "wood-oak",
+        "metal-black",
+        true,
+        "dining desk seat",
+        None
+    ),
+    item!(
+        TableLamp,
+        "Table lamp",
+        Lighting,
+        [0.3, 0.3, 0.5],
+        Floor,
+        0.5,
+        "ceramic-dark",
+        "ceramic-dark",
+        false,
+        "bedside light",
+        Some(("#ffd8a8", 25.0, 4.0, true))
+    ),
+    item!(
+        KitchenCabinet,
+        "Kitchen cabinet",
+        Kitchen,
+        [1.8, 0.6, 0.9],
+        Floor,
+        0.0,
+        "laminate-white",
+        "granite-dark",
+        true,
+        "counter base cupboard worktop",
+        None
+    ),
+    item!(
+        WallCabinet,
+        "Wall cabinet",
+        Kitchen,
+        [1.2, 0.35, 0.7],
+        Wall,
+        1.45,
+        "laminate-white",
+        "metal-chrome",
+        true,
+        "upper cupboard",
+        None
+    ),
+    item!(
+        KitchenIsland,
+        "Kitchen island",
+        Kitchen,
+        [1.8, 0.9, 0.9],
+        Floor,
+        0.0,
+        "wood-walnut",
+        "marble-white",
+        true,
+        "counter breakfast bar",
+        None
+    ),
+    item!(
+        KitchenSink,
+        "Kitchen sink",
+        Kitchen,
+        [1.0, 0.6, 0.9],
+        Floor,
+        0.0,
+        "laminate-white",
+        "granite-dark",
+        true,
+        "basin tap faucet",
+        None
+    ),
+    item!(
+        Refrigerator,
+        "Refrigerator",
+        Kitchen,
+        [0.7, 0.7, 1.85],
+        Floor,
+        0.0,
+        "metal-aluminium",
+        "plastic-black",
+        true,
+        "fridge freezer",
+        None
+    ),
+    item!(
+        Stove,
+        "Stove",
+        Kitchen,
+        [0.6, 0.6, 0.9],
+        Floor,
+        0.0,
+        "metal-white",
+        "plastic-black",
+        true,
+        "cooker hob range burner",
+        None
+    ),
+    item!(
+        Oven,
+        "Oven",
+        Kitchen,
+        [0.6, 0.6, 0.9],
+        Floor,
+        0.0,
+        "metal-aluminium",
+        "plastic-black",
+        true,
+        "baking",
+        None
+    ),
+    item!(
+        DiningTable,
+        "Dining table",
+        Kitchen,
+        [1.6, 0.9, 0.75],
+        Floor,
+        0.0,
+        "wood-oak",
+        "wood-oak",
+        true,
+        "table eat",
+        None
+    ),
+    item!(
+        Toilet,
+        "Toilet",
+        Bathroom,
+        [0.4, 0.7, 0.8],
+        Floor,
+        0.0,
+        "ceramic-white",
+        "ceramic-white",
+        true,
+        "wc lavatory",
+        None
+    ),
+    item!(
+        Shower,
+        "Shower",
+        Bathroom,
+        [0.9, 0.9, 2.0],
+        Floor,
+        0.0,
+        "ceramic-white",
+        "metal-chrome",
+        true,
+        "cabin enclosure",
+        None
+    ),
+    item!(
+        Bathtub,
+        "Bathtub",
+        Bathroom,
+        [1.7, 0.75, 0.55],
+        Floor,
+        0.0,
+        "ceramic-white",
+        "metal-chrome",
+        true,
+        "bath tub",
+        None
+    ),
+    item!(
+        Washbasin,
+        "Washbasin",
+        Bathroom,
+        [0.55, 0.45, 0.9],
+        Floor,
+        0.0,
+        "ceramic-white",
+        "metal-chrome",
+        true,
+        "sink lavatory",
+        None
+    ),
+    item!(
+        Mirror,
+        "Mirror",
+        Bathroom,
+        [0.6, 0.03, 0.8],
+        Wall,
+        1.1,
+        "metal-black",
+        "metal-black",
+        false,
+        "looking glass",
+        None
+    ),
+    item!(
+        BathroomCabinet,
+        "Bathroom cabinet",
+        Bathroom,
+        [0.6, 0.15, 0.7],
+        Wall,
+        1.3,
+        "laminate-white",
+        "laminate-white",
+        true,
+        "medicine cabinet mirror",
+        None
+    ),
+    item!(
+        CeilingLamp,
+        "Ceiling lamp",
+        Lighting,
+        [0.4, 0.4, 0.15],
+        Ceiling,
+        0.0,
+        "metal-white",
+        "metal-white",
+        false,
+        "light flush mount",
+        Some(("#fff1dc", 80.0, 7.0, true))
+    ),
+    item!(
+        PendantLamp,
+        "Pendant lamp",
+        Lighting,
+        [0.35, 0.35, 0.8],
+        Ceiling,
+        0.0,
+        "metal-black",
+        "metal-black",
+        false,
+        "hanging light",
+        Some(("#ffd8a8", 60.0, 6.0, true))
+    ),
+    item!(
+        WallLamp,
+        "Wall lamp",
+        Lighting,
+        [0.15, 0.2, 0.25],
+        Wall,
+        1.8,
+        "metal-black",
+        "metal-black",
+        false,
+        "sconce exterior outdoor light",
+        Some(("#ffd8a8", 30.0, 5.0, true))
+    ),
+    item!(
+        CeilingFan,
+        "Ceiling fan",
+        Lighting,
+        [1.2, 1.2, 0.4],
+        Ceiling,
+        0.0,
+        "metal-white",
+        "wood-walnut",
+        false,
+        "fan",
+        Some(("#fff1dc", 50.0, 6.0, false))
+    ),
+    item!(
+        AirConditioner,
+        "Air conditioner",
+        Decor,
+        [0.9, 0.22, 0.3],
+        Wall,
+        2.2,
+        "metal-white",
+        "metal-white",
+        true,
+        "ac split unit cooling",
+        None
+    ),
+    item!(
+        WallArt,
+        "Wall art",
+        Decor,
+        [0.8, 0.03, 0.6],
+        Wall,
+        1.4,
+        "metal-black",
+        "paint-sage",
+        false,
+        "picture painting frame",
+        None
+    ),
+    item!(
+        Vase,
+        "Vase",
+        Decor,
+        [0.25, 0.25, 0.4],
+        Floor,
+        0.0,
+        "ceramic-dark",
+        "ceramic-dark",
+        true,
+        "decoration pot",
+        None
+    ),
+    item!(
+        OutdoorTable,
+        "Outdoor table",
+        Outdoor,
+        [1.0, 1.0, 0.74],
+        Floor,
+        0.0,
+        "wood-oak",
+        "metal-black",
+        true,
+        "garden patio table round",
+        None
+    ),
+    item!(
+        OutdoorChair,
+        "Outdoor chair",
+        Outdoor,
+        [0.65, 0.7, 0.85],
+        Floor,
+        0.0,
+        "wood-oak",
+        "fabric-beige",
+        true,
+        "garden patio chair",
+        None
+    ),
+    item!(
+        SunLounger,
+        "Sun lounger",
+        Outdoor,
+        [0.7, 1.9, 0.75],
+        Floor,
+        0.0,
+        "wood-oak",
+        "fabric-white",
+        true,
+        "deck chair pool",
+        None
+    ),
+    item!(
+        Umbrella,
+        "Garden umbrella",
+        Outdoor,
+        [2.5, 2.5, 2.4],
+        Floor,
+        0.0,
+        "fabric-beige",
+        "metal-black",
+        true,
+        "parasol shade",
+        None
+    ),
+    item!(
+        GardenLight,
+        "Garden light",
+        Outdoor,
+        [0.15, 0.15, 0.8],
+        Floor,
+        0.0,
+        "metal-black",
+        "metal-black",
+        true,
+        "bollard post exterior outdoor light lamp",
+        Some(("#ffd8a8", 20.0, 5.0, true))
+    ),
+    item!(
+        Tree,
+        "Tree",
+        Outdoor,
+        [2.5, 2.5, 4.5],
+        Floor,
+        0.0,
+        "foliage",
+        "wood-walnut",
+        true,
+        "garden plant landscape",
+        None
+    ),
 ];
 
 pub fn spec(kind: FurnitureKind) -> &'static Spec {
-    CATALOG.iter().find(|s| s.kind == kind).expect("every kind is in the catalog")
+    if kind == K::Imported {
+        return &IMPORTED;
+    }
+    CATALOG
+        .iter()
+        .find(|s| s.kind == kind)
+        .expect("every kind is in the catalog")
 }
 
 impl Spec {
     pub fn light_defaults(&self) -> Option<LightDefaults> {
-        self.light.map(|(color, intensity, range, on)| LightDefaults { color: color.into(), intensity, range, on })
+        self.light
+            .map(|(color, intensity, range, on)| LightDefaults {
+                color: color.into(),
+                intensity,
+                range,
+                on,
+            })
     }
 }
 
@@ -198,6 +808,8 @@ pub struct CatalogItem {
     pub round: bool,
     pub tags: String,
     pub light: Option<LightDefaults>,
+    /// Shown in the furniture library (false for the imported-model kind).
+    pub listed: bool,
     /// Plan symbol at the default size, local frame (closed polygons).
     pub symbol: Vec<Vec<[f64; 2]>>,
 }
@@ -206,10 +818,21 @@ pub fn catalog() -> Vec<CatalogItem> {
     let r = |v: f64| (v * 1e4).round() / 1e4;
     CATALOG
         .iter()
+        .chain(std::iter::once(&IMPORTED))
         .map(|s| {
             let kit = build(s.kind, DVec3::from(s.size));
-            let mut symbol: Vec<Vec<[f64; 2]>> = kit.symbol.closed.iter().map(|p| p.iter().map(|q| [r(q.x), r(q.y)]).collect()).collect();
-            symbol.extend(kit.symbol.open.iter().map(|p| p.iter().map(|q| [r(q.x), r(q.y)]).collect()));
+            let mut symbol: Vec<Vec<[f64; 2]>> = kit
+                .symbol
+                .closed
+                .iter()
+                .map(|p| p.iter().map(|q| [r(q.x), r(q.y)]).collect())
+                .collect();
+            symbol.extend(
+                kit.symbol
+                    .open
+                    .iter()
+                    .map(|p| p.iter().map(|q| [r(q.x), r(q.y)]).collect()),
+            );
             CatalogItem {
                 kind: s.kind,
                 name: s.name.into(),
@@ -223,6 +846,7 @@ pub fn catalog() -> Vec<CatalogItem> {
                 round: is_round(s.kind),
                 tags: s.tags.into(),
                 light: s.light_defaults(),
+                listed: s.kind != K::Imported,
                 symbol,
             }
         })
@@ -231,13 +855,29 @@ pub fn catalog() -> Vec<CatalogItem> {
 
 /// Round items have one diameter: their depth always equals their width.
 pub fn is_round(kind: FurnitureKind) -> bool {
-    matches!(kind, K::Plant | K::Tree | K::FloorLamp | K::TableLamp | K::CeilingLamp | K::PendantLamp | K::CeilingFan | K::Vase | K::Umbrella | K::GardenLight)
+    matches!(
+        kind,
+        K::Plant
+            | K::Tree
+            | K::FloorLamp
+            | K::TableLamp
+            | K::CeilingLamp
+            | K::PendantLamp
+            | K::CeilingFan
+            | K::Vase
+            | K::Umbrella
+            | K::GardenLight
+    )
 }
 
 /// Height the item reaches above its own size (a kitchen tap above the
 /// worktop). Zero for everything else.
 pub fn extra_height(kind: FurnitureKind) -> f64 {
-    if kind == K::KitchenSink { 0.3 } else { 0.0 }
+    if kind == K::KitchenSink {
+        0.3
+    } else {
+        0.0
+    }
 }
 
 /// Where the light of a lamp comes from, local `(x, y, z)`.
@@ -256,7 +896,10 @@ pub fn light_emitter(kind: FurnitureKind, size: DVec3) -> Option<DVec3> {
 }
 
 fn globe_radius(size: DVec3) -> f64 {
-    (size.x * 0.5).min((size.y - 0.03) * 0.5).min(size.z * 0.4).max(0.02)
+    (size.x * 0.5)
+        .min((size.y - 0.03) * 0.5)
+        .min(size.z * 0.4)
+        .max(0.02)
 }
 
 fn v2(x: f64, y: f64) -> DVec2 {
@@ -273,19 +916,43 @@ fn legs(k: &mut Kit, slot: usize, hw: f64, hd: f64, inset: f64, size: f64, z0: f
     k.hidden(|k| {
         for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
             let (cx, cy) = (sx * (hw - inset - s * 0.5), sy * (hd - inset - s * 0.5));
-            k.bx(slot, cx - s * 0.5, cx + s * 0.5, cy - s * 0.5, cy + s * 0.5, z0, z1);
+            k.bx(
+                slot,
+                cx - s * 0.5,
+                cx + s * 0.5,
+                cy - s * 0.5,
+                cy + s * 0.5,
+                z0,
+                z1,
+            );
         }
     });
 }
 
 /// Fronts of `n` doors/drawers between `x0..x1` on the front face.
 #[allow(clippy::too_many_arguments)]
-fn fronts(k: &mut Kit, slot: usize, handle: Option<usize>, x0: f64, x1: f64, y_back: f64, y_front: f64, z0: f64, z1: f64, n: usize, handle_low: bool) {
+fn fronts(
+    k: &mut Kit,
+    slot: usize,
+    handle: Option<usize>,
+    x0: f64,
+    x1: f64,
+    y_back: f64,
+    y_front: f64,
+    z0: f64,
+    z1: f64,
+    n: usize,
+    handle_low: bool,
+) {
     let n = n.max(1);
     let gap = 0.004;
     let fw = (x1 - x0) / n as f64;
     let hy = y_front - y_back;
-    let door_front = if handle.is_some() { y_front - hy * 0.4 } else { y_front };
+    let door_front = if handle.is_some() {
+        y_front - hy * 0.4
+    } else {
+        y_front
+    };
     k.hidden(|k| {
         for i in 0..n {
             let a = x0 + fw * i as f64 + gap;
@@ -293,9 +960,27 @@ fn fronts(k: &mut Kit, slot: usize, handle: Option<usize>, x0: f64, x1: f64, y_b
             k.bx(slot, a, b, y_back, door_front, z0 + gap, z1 - gap);
             if let Some(hs) = handle {
                 // Handle beside the meeting edge of door pairs, centred otherwise.
-                let hx = if n == 1 { (a + b) * 0.5 } else if i % 2 == 0 { b - 0.04 } else { a + 0.04 };
-                let (hz0, hz1) = if handle_low { (z0 + 0.04, z0 + 0.04 + (z1 - z0).min(0.6) * 0.3) } else { (z1 - 0.04 - (z1 - z0).min(0.6) * 0.3, z1 - 0.04) };
-                k.bx(hs, hx - 0.008, hx + 0.008, door_front, y_front, hz0.max(z0), hz1.min(z1));
+                let hx = if n == 1 {
+                    (a + b) * 0.5
+                } else if i % 2 == 0 {
+                    b - 0.04
+                } else {
+                    a + 0.04
+                };
+                let (hz0, hz1) = if handle_low {
+                    (z0 + 0.04, z0 + 0.04 + (z1 - z0).min(0.6) * 0.3)
+                } else {
+                    (z1 - 0.04 - (z1 - z0).min(0.6) * 0.3, z1 - 0.04)
+                };
+                k.bx(
+                    hs,
+                    hx - 0.008,
+                    hx + 0.008,
+                    door_front,
+                    y_front,
+                    hz0.max(z0),
+                    hz1.min(z1),
+                );
             }
         }
     });
@@ -316,7 +1001,15 @@ pub fn build(kind: FurnitureKind, size: DVec3) -> Kit {
             let back_d = (d * 0.22).clamp(0.05, 0.25);
             let arm_h = (seat + (h - seat) * 0.45).min(h);
             legs(&mut k, a, hw, hd, 0.03, 0.05, 0.0, leg);
-            k.bx(m, -hw + arm_w, hw - arm_w, -hd + back_d, hd, leg, seat - 0.08);
+            k.bx(
+                m,
+                -hw + arm_w,
+                hw - arm_w,
+                -hd + back_d,
+                hd,
+                leg,
+                seat - 0.08,
+            );
             k.bx(m, -hw, hw, -hd, -hd + back_d, leg, h);
             k.bx(m, -hw, -hw + arm_w, -hd + back_d, hd, leg, arm_h);
             k.bx(m, hw - arm_w, hw, -hd + back_d, hd, leg, arm_h);
@@ -325,7 +1018,15 @@ pub fn build(kind: FurnitureKind, size: DVec3) -> Kit {
             let cw = inner / n as f64;
             for i in 0..n {
                 let x0 = -hw + arm_w + cw * i as f64;
-                k.bx(m, x0 + 0.005, x0 + cw - 0.005, -hd + back_d, hd - 0.01, seat - 0.08, seat);
+                k.bx(
+                    m,
+                    x0 + 0.005,
+                    x0 + cw - 0.005,
+                    -hd + back_d,
+                    hd - 0.01,
+                    seat - 0.08,
+                    seat,
+                );
             }
         }
         K::CoffeeTable | K::DiningTable | K::Desk => {
@@ -334,7 +1035,17 @@ pub fn build(kind: FurnitureKind, size: DVec3) -> Kit {
             let leg_slot = if kind == K::DiningTable { m } else { a };
             legs(&mut k, leg_slot, hw, hd, 0.04, 0.05, 0.0, h - top_t);
             if kind == K::CoffeeTable {
-                k.hidden(|k| k.bx(m, -hw + 0.06, hw - 0.06, -hd + 0.06, hd - 0.06, h * 0.25, h * 0.25 + 0.02));
+                k.hidden(|k| {
+                    k.bx(
+                        m,
+                        -hw + 0.06,
+                        hw - 0.06,
+                        -hd + 0.06,
+                        hd - 0.06,
+                        h * 0.25,
+                        h * 0.25 + 0.02,
+                    )
+                });
             }
             if kind == K::Desk && w > 0.9 {
                 // Drawer unit under the right end.
@@ -342,31 +1053,85 @@ pub fn build(kind: FurnitureKind, size: DVec3) -> Kit {
                 k.hidden(|k| {
                     k.bx(m, x0, hw - 0.04, -hd + 0.04, hd - 0.02, 0.08, h - top_t);
                 });
-                fronts(&mut k, m, Some(METAL), x0, hw - 0.04, hd - 0.02, hd, 0.08, h - top_t, 1, false);
+                fronts(
+                    &mut k,
+                    m,
+                    Some(METAL),
+                    x0,
+                    hw - 0.04,
+                    hd - 0.02,
+                    hd,
+                    0.08,
+                    h - top_t,
+                    1,
+                    false,
+                );
             }
         }
-        K::TvCabinet | K::Nightstand | K::Wardrobe | K::KitchenCabinet | K::WallCabinet | K::BathroomCabinet | K::KitchenSink | K::KitchenIsland => {
+        K::TvCabinet
+        | K::Nightstand
+        | K::Wardrobe
+        | K::KitchenCabinet
+        | K::WallCabinet
+        | K::BathroomCabinet
+        | K::KitchenSink
+        | K::KitchenIsland => {
             let is_kitchen = matches!(kind, K::KitchenCabinet | K::KitchenSink | K::KitchenIsland);
             let wall_hung = matches!(kind, K::WallCabinet | K::BathroomCabinet);
-            let plinth = if wall_hung { 0.0 } else if is_kitchen { (h * 0.11).min(0.1) } else { (h * 0.1).min(0.08) };
-            let top_t = if is_kitchen { 0.04_f64.min(h * 0.1) } else { 0.0 };
+            let plinth = if wall_hung {
+                0.0
+            } else if is_kitchen {
+                (h * 0.11).min(0.1)
+            } else {
+                (h * 0.1).min(0.08)
+            };
+            let top_t = if is_kitchen {
+                0.04_f64.min(h * 0.1)
+            } else {
+                0.0
+            };
             let front_t = 0.02_f64.min(d * 0.1);
-            let back_overhang = if kind == K::KitchenIsland && d > 0.8 { 0.25 } else { 0.0 };
+            let back_overhang = if kind == K::KitchenIsland && d > 0.8 {
+                0.25
+            } else {
+                0.0
+            };
             let body_front = hd - front_t - if is_kitchen { 0.02 } else { 0.0 };
             // Plinth (or legs for small furniture).
             if plinth > 0.0 {
                 if kind == K::TvCabinet || kind == K::Nightstand {
                     legs(&mut k, a, hw, hd, 0.03, 0.04, 0.0, plinth);
                 } else {
-                    k.hidden(|k| k.bx(DARK, -hw + 0.02, hw - 0.02, -hd + back_overhang + 0.02, body_front - 0.05, 0.0, plinth));
+                    k.hidden(|k| {
+                        k.bx(
+                            DARK,
+                            -hw + 0.02,
+                            hw - 0.02,
+                            -hd + back_overhang + 0.02,
+                            body_front - 0.05,
+                            0.0,
+                            plinth,
+                        )
+                    });
                 }
             }
             let body_top = h - top_t;
-            k.bx(m, -hw, hw, -hd + back_overhang, body_front, plinth, body_top);
+            k.bx(
+                m,
+                -hw,
+                hw,
+                -hd + back_overhang,
+                body_front,
+                plinth,
+                body_top,
+            );
             if top_t > 0.0 {
                 if kind == K::KitchenSink {
                     // Worktop around the basin.
-                    let (bw, bd) = ((w - 0.2).clamp(0.2, 0.8) * 0.5, (d - 0.2).clamp(0.15, 0.45) * 0.5);
+                    let (bw, bd) = (
+                        (w - 0.2).clamp(0.2, 0.8) * 0.5,
+                        (d - 0.2).clamp(0.15, 0.45) * 0.5,
+                    );
                     let cy = 0.0;
                     k.bx(a, -hw, hw, -hd, cy - bd, h - top_t, h);
                     k.bx(a, -hw, hw, cy + bd, hd, h - top_t, h);
@@ -375,14 +1140,31 @@ pub fn build(kind: FurnitureKind, size: DVec3) -> Kit {
                     // Basin and tap.
                     k.hidden(|k| {
                         k.bx(METAL, -bw, bw, cy - bd, cy + bd, h - 0.2, h - 0.19);
-                        for (x0, x1, y0, y1) in [(-bw, bw, cy - bd, cy - bd + 0.01), (-bw, bw, cy + bd - 0.01, cy + bd), (-bw, -bw + 0.01, cy - bd, cy + bd), (bw - 0.01, bw, cy - bd, cy + bd)] {
+                        for (x0, x1, y0, y1) in [
+                            (-bw, bw, cy - bd, cy - bd + 0.01),
+                            (-bw, bw, cy + bd - 0.01, cy + bd),
+                            (-bw, -bw + 0.01, cy - bd, cy + bd),
+                            (bw - 0.01, bw, cy - bd, cy + bd),
+                        ] {
                             k.bx(METAL, x0, x1, y0, y1, h - 0.2, h);
                         }
                     });
                     let ty = cy - bd - 0.05;
                     k.cyl(METAL, v2(0.0, ty), 0.02, h, h + 0.3);
-                    k.beam(METAL, v3(0.0, ty, h + 0.28), v3(0.0, ty + 0.2, h + 0.28), 0.03, 0.03);
-                    k.line(vec![v2(-bw, cy - bd), v2(bw, cy - bd), v2(bw, cy + bd), v2(-bw, cy + bd), v2(-bw, cy - bd)]);
+                    k.beam(
+                        METAL,
+                        v3(0.0, ty, h + 0.28),
+                        v3(0.0, ty + 0.2, h + 0.28),
+                        0.03,
+                        0.03,
+                    );
+                    k.line(vec![
+                        v2(-bw, cy - bd),
+                        v2(bw, cy - bd),
+                        v2(bw, cy + bd),
+                        v2(-bw, cy + bd),
+                        v2(-bw, cy - bd),
+                    ]);
                 } else {
                     k.bx(a, -hw, hw, -hd, hd, h - top_t, h);
                 }
@@ -393,18 +1175,44 @@ pub fn build(kind: FurnitureKind, size: DVec3) -> Kit {
                 K::BathroomCabinet => 1,
                 _ => ((w / 0.6).round() as usize).max(1),
             };
-            let front_slot = if kind == K::BathroomCabinet { MIRROR } else { m };
+            let front_slot = if kind == K::BathroomCabinet {
+                MIRROR
+            } else {
+                m
+            };
             let handle = match kind {
                 K::BathroomCabinet => None,
                 K::TvCabinet | K::Nightstand => Some(a),
                 K::Wardrobe | K::WallCabinet => Some(a),
                 _ => Some(METAL),
             };
-            fronts(&mut k, front_slot, handle, -hw, hw, body_front, hd - if is_kitchen { 0.02 } else { 0.0 }, plinth.max(0.0), body_top, n, kind == K::WallCabinet);
+            fronts(
+                &mut k,
+                front_slot,
+                handle,
+                -hw,
+                hw,
+                body_front,
+                hd - if is_kitchen { 0.02 } else { 0.0 },
+                plinth.max(0.0),
+                body_top,
+                n,
+                kind == K::WallCabinet,
+            );
         }
         K::Television => {
             k.bx(DARK, -hw, hw, -hd, hd, 0.0, h);
-            k.hidden(|k| k.bx(GLASS, -hw + 0.015, hw - 0.015, hd - 0.002, hd, 0.015, h - 0.015));
+            k.hidden(|k| {
+                k.bx(
+                    GLASS,
+                    -hw + 0.015,
+                    hw - 0.015,
+                    hd - 0.002,
+                    hd,
+                    0.015,
+                    h - 0.015,
+                )
+            });
         }
         K::Bookshelf => {
             let t = 0.02_f64.min(w * 0.1);
@@ -429,7 +1237,17 @@ pub fn build(kind: FurnitureKind, size: DVec3) -> Kit {
                     let bt = 0.025 + 0.012 * ((i * 3 + j * 5) % 4) as f64;
                     let bh = (gap - 0.03) * (0.7 + 0.08 * ((i + j * 2) % 4) as f64);
                     let x1 = (x + bt).min(hw - t - 0.005);
-                    k.hidden(|k| k.bx(a, x, x1, -hd + 0.03, hd - 0.03, z, (z + bh).min(z + gap - t - 0.01)));
+                    k.hidden(|k| {
+                        k.bx(
+                            a,
+                            x,
+                            x1,
+                            -hd + 0.03,
+                            hd - 0.03,
+                            z,
+                            (z + bh).min(z + gap - t - 0.01),
+                        )
+                    });
                     x = x1 + 0.003;
                     j += 1;
                 }
@@ -437,7 +1255,13 @@ pub fn build(kind: FurnitureKind, size: DVec3) -> Kit {
         }
         K::Rug => {
             k.bx(m, -hw, hw, -hd, hd, 0.0, h);
-            k.line(vec![v2(-hw + 0.08, -hd + 0.08), v2(hw - 0.08, -hd + 0.08), v2(hw - 0.08, hd - 0.08), v2(-hw + 0.08, hd - 0.08), v2(-hw + 0.08, -hd + 0.08)]);
+            k.line(vec![
+                v2(-hw + 0.08, -hd + 0.08),
+                v2(hw - 0.08, -hd + 0.08),
+                v2(hw - 0.08, hd - 0.08),
+                v2(-hw + 0.08, hd - 0.08),
+                v2(-hw + 0.08, -hd + 0.08),
+            ]);
         }
         K::Plant | K::Tree => {
             let r = hw.min(hd);
@@ -456,13 +1280,30 @@ pub fn build(kind: FurnitureKind, size: DVec3) -> Kit {
                 k.ball(m, v2(-(r - sr) * 0.7, (r - sr) * 0.4), h - fr * 1.4, sr);
             } else {
                 let trunk_h = h * 0.45;
-                k.hidden(|k| k.frustum(a, v2(0.0, 0.0), (r * 0.08).max(0.05), (r * 0.05).max(0.03), 0.0, trunk_h + r * 0.3));
+                k.hidden(|k| {
+                    k.frustum(
+                        a,
+                        v2(0.0, 0.0),
+                        (r * 0.08).max(0.05),
+                        (r * 0.05).max(0.03),
+                        0.0,
+                        trunk_h + r * 0.3,
+                    )
+                });
                 let cr = r.min(h * 0.32);
                 k.ball(m, v2(0.0, 0.0), h - cr, cr);
                 let sr = cr * 0.62;
-                for (i, (dx, dy)) in [(0.6, 0.2), (-0.55, 0.35), (0.05, -0.6)].into_iter().enumerate() {
+                for (i, (dx, dy)) in [(0.6, 0.2), (-0.55, 0.35), (0.05, -0.6)]
+                    .into_iter()
+                    .enumerate()
+                {
                     let off = (r - sr).max(0.0);
-                    k.ball(m, v2(dx * off, dy * off), h - cr * (1.25 + 0.1 * i as f64), sr);
+                    k.ball(
+                        m,
+                        v2(dx * off, dy * off),
+                        h - cr * (1.25 + 0.1 * i as f64),
+                        sr,
+                    );
                 }
             }
         }
@@ -487,12 +1328,28 @@ pub fn build(kind: FurnitureKind, size: DVec3) -> Kit {
             legs(&mut k, m, hw, hd, 0.02, 0.06, 0.0, leg);
             k.bx(m, -hw, hw, -hd, -hd + head_t, 0.0, h);
             k.bx(m, -hw, hw, -hd + head_t, hd, leg, frame_top);
-            k.bx(a, -hw + 0.03, hw - 0.03, -hd + head_t + 0.02, hd - 0.03, frame_top, mattress_top);
+            k.bx(
+                a,
+                -hw + 0.03,
+                hw - 0.03,
+                -hd + head_t + 0.02,
+                hd - 0.03,
+                frame_top,
+                mattress_top,
+            );
             let n = if w >= 1.3 { 2 } else { 1 };
             let pw = (w - 0.12) / n as f64;
             for i in 0..n {
                 let x0 = -hw + 0.06 + pw * i as f64;
-                k.bx(a, x0 + 0.03, x0 + pw - 0.03, -hd + head_t + 0.06, -hd + head_t + 0.06 + (d * 0.18).min(0.4), mattress_top, pillow_top);
+                k.bx(
+                    a,
+                    x0 + 0.03,
+                    x0 + pw - 0.03,
+                    -hd + head_t + 0.06,
+                    -hd + head_t + 0.06 + (d * 0.18).min(0.4),
+                    mattress_top,
+                    pillow_top,
+                );
             }
             // Folded duvet edge.
             let fold = -hd + d * 0.42;
@@ -506,9 +1363,29 @@ pub fn build(kind: FurnitureKind, size: DVec3) -> Kit {
             let mw = (w * 0.3).min(0.45);
             k.hidden(|k| {
                 k.bx(a, -mw - 0.02, mw + 0.02, -hd, -hd + 0.02, top, h);
-                k.bx(MIRROR, -mw, mw, -hd + 0.02, -hd + 0.025, top + 0.02, h - 0.02);
+                k.bx(
+                    MIRROR,
+                    -mw,
+                    mw,
+                    -hd + 0.02,
+                    -hd + 0.025,
+                    top + 0.02,
+                    h - 0.02,
+                );
             });
-            fronts(&mut k, m, Some(a), -hw + 0.02, hw - 0.02, hd - 0.02, hd, top - top_t - 0.16, top - top_t, 2, false);
+            fronts(
+                &mut k,
+                m,
+                Some(a),
+                -hw + 0.02,
+                hw - 0.02,
+                hd - 0.02,
+                hd,
+                top - top_t - 0.16,
+                top - top_t,
+                2,
+                false,
+            );
         }
         K::Chair | K::OutdoorChair => {
             let seat = (h * 0.5).min(0.46);
@@ -523,17 +1400,57 @@ pub fn build(kind: FurnitureKind, size: DVec3) -> Kit {
                 let arm_h = (seat + 0.22).min(h);
                 k.bx(m, -hw, -hw + arm, -hd + back_t, hd, arm_h - 0.03, arm_h);
                 k.bx(m, hw - arm, hw, -hd + back_t, hd, arm_h - 0.03, arm_h);
-                k.bx(a, -hw + arm + 0.01, hw - arm - 0.01, -hd + back_t, hd - 0.02, seat, seat + 0.06);
+                k.bx(
+                    a,
+                    -hw + arm + 0.01,
+                    hw - arm - 0.01,
+                    -hd + back_t,
+                    hd - 0.02,
+                    seat,
+                    seat + 0.06,
+                );
             }
         }
         K::Refrigerator => {
             k.bx(m, -hw, hw, -hd, hd - 0.03, 0.0, h);
             let split = h * 0.35;
             k.hidden(|k| {
-                k.bx(m, -hw + 0.005, hw - 0.005, hd - 0.03, hd - 0.012, 0.01, split - 0.005);
-                k.bx(m, -hw + 0.005, hw - 0.005, hd - 0.03, hd - 0.012, split + 0.005, h - 0.01);
-                k.bx(a, hw - 0.07, hw - 0.05, hd - 0.012, hd, split + 0.05, split + 0.45);
-                k.bx(a, hw - 0.07, hw - 0.05, hd - 0.012, hd, split - 0.3, split - 0.05);
+                k.bx(
+                    m,
+                    -hw + 0.005,
+                    hw - 0.005,
+                    hd - 0.03,
+                    hd - 0.012,
+                    0.01,
+                    split - 0.005,
+                );
+                k.bx(
+                    m,
+                    -hw + 0.005,
+                    hw - 0.005,
+                    hd - 0.03,
+                    hd - 0.012,
+                    split + 0.005,
+                    h - 0.01,
+                );
+                k.bx(
+                    a,
+                    hw - 0.07,
+                    hw - 0.05,
+                    hd - 0.012,
+                    hd,
+                    split + 0.05,
+                    split + 0.45,
+                );
+                k.bx(
+                    a,
+                    hw - 0.07,
+                    hw - 0.05,
+                    hd - 0.012,
+                    hd,
+                    split - 0.3,
+                    split - 0.05,
+                );
             });
         }
         K::Stove | K::Oven => {
@@ -541,14 +1458,36 @@ pub fn build(kind: FurnitureKind, size: DVec3) -> Kit {
             k.bx(a, -hw, hw, -hd, hd - 0.02, h - 0.03, h - 0.01);
             if kind == K::Stove {
                 for (x, y) in [(-0.25, -0.25), (0.25, -0.25), (0.25, 0.22), (-0.25, 0.22)] {
-                    k.cyl(METAL, v2(x * w, y * d), (w.min(d) * 0.12).min(0.09), h - 0.01, h);
+                    k.cyl(
+                        METAL,
+                        v2(x * w, y * d),
+                        (w.min(d) * 0.12).min(0.09),
+                        h - 0.01,
+                        h,
+                    );
                 }
             } else {
                 k.hidden(|k| k.bx(a, -hw, hw, -hd, -hd + 0.06, h - 0.01, h));
             }
             k.hidden(|k| {
-                k.bx(a, -hw + 0.03, hw - 0.03, hd - 0.02, hd - 0.005, 0.12, h - 0.2);
-                k.bx(METAL, -hw + 0.08, hw - 0.08, hd - 0.005, hd, h - 0.24, h - 0.21);
+                k.bx(
+                    a,
+                    -hw + 0.03,
+                    hw - 0.03,
+                    hd - 0.02,
+                    hd - 0.005,
+                    0.12,
+                    h - 0.2,
+                );
+                k.bx(
+                    METAL,
+                    -hw + 0.08,
+                    hw - 0.08,
+                    hd - 0.005,
+                    hd,
+                    h - 0.24,
+                    h - 0.21,
+                );
             });
         }
         K::Toilet => {
@@ -557,9 +1496,23 @@ pub fn build(kind: FurnitureKind, size: DVec3) -> Kit {
             k.bx(m, -hw, hw, -hd, -hd + tank_d, seat_h - 0.05, h);
             let bowl_ry = (d - tank_d) * 0.5;
             let cy = -hd + tank_d + bowl_ry;
-            k.hidden(|k| k.ecyl(m, v2(0.0, cy - bowl_ry * 0.2), hw * 0.55, bowl_ry * 0.6, 0.0, seat_h - 0.06));
+            k.hidden(|k| {
+                k.ecyl(
+                    m,
+                    v2(0.0, cy - bowl_ry * 0.2),
+                    hw * 0.55,
+                    bowl_ry * 0.6,
+                    0.0,
+                    seat_h - 0.06,
+                )
+            });
             k.ecyl(m, v2(0.0, cy), hw * 0.95, bowl_ry, seat_h - 0.06, seat_h);
-            k.line(ellipse(v2(0.0, cy + bowl_ry * 0.1), hw * 0.6, bowl_ry * 0.65, 16).into_iter().chain(std::iter::once(v2(hw * 0.6, cy + bowl_ry * 0.1))).collect());
+            k.line(
+                ellipse(v2(0.0, cy + bowl_ry * 0.1), hw * 0.6, bowl_ry * 0.65, 16)
+                    .into_iter()
+                    .chain(std::iter::once(v2(hw * 0.6, cy + bowl_ry * 0.1)))
+                    .collect(),
+            );
         }
         K::Shower => {
             let tray = 0.05_f64.min(h * 0.1);
@@ -569,9 +1522,27 @@ pub fn build(kind: FurnitureKind, size: DVec3) -> Kit {
                 k.bx(GLASS, hw - 0.01, hw, -hd, hd, tray, h - 0.1);
                 k.bx(a, -hw, hw, hd - 0.015, hd, h - 0.1, h - 0.08);
                 k.bx(a, hw - 0.015, hw, -hd, hd, h - 0.1, h - 0.08);
-                k.cyl(a, v2(-hw + 0.08, -hd + 0.08), 0.012, 1.0_f64.min(h * 0.5), h - 0.05);
-                k.beam(a, v3(-hw + 0.08, -hd + 0.08, h - 0.05), v3(-hw + 0.08, -hd + 0.25, h - 0.05), 0.02, 0.02);
-                k.cyl(a, v2(-hw + 0.08, -hd + 0.27), 0.07_f64.min(hw * 0.4), h - 0.07, h - 0.04);
+                k.cyl(
+                    a,
+                    v2(-hw + 0.08, -hd + 0.08),
+                    0.012,
+                    1.0_f64.min(h * 0.5),
+                    h - 0.05,
+                );
+                k.beam(
+                    a,
+                    v3(-hw + 0.08, -hd + 0.08, h - 0.05),
+                    v3(-hw + 0.08, -hd + 0.25, h - 0.05),
+                    0.02,
+                    0.02,
+                );
+                k.cyl(
+                    a,
+                    v2(-hw + 0.08, -hd + 0.27),
+                    0.07_f64.min(hw * 0.4),
+                    h - 0.07,
+                    h - 0.04,
+                );
             });
             k.line(vec![v2(-hw, -hd), v2(hw, hd)]);
             k.line(vec![v2(-hw, hd), v2(hw, -hd)]);
@@ -584,30 +1555,80 @@ pub fn build(kind: FurnitureKind, size: DVec3) -> Kit {
             k.bx(m, -hw, -hw + t, -hd + t, hd - t, 0.0, h);
             k.bx(m, hw - t, hw, -hd + t, hd - t, 0.0, h);
             k.hidden(|k| {
-                k.bx(m, -hw + t, hw - t, -hd + t, hd - t, 0.0, 0.12_f64.min(h * 0.3));
+                k.bx(
+                    m,
+                    -hw + t,
+                    hw - t,
+                    -hd + t,
+                    hd - t,
+                    0.0,
+                    0.12_f64.min(h * 0.3),
+                );
                 k.bx(a, -hw + t * 0.25, -hw + t * 0.75, -0.03, 0.03, h - 0.001, h);
             });
-            k.line(ellipse(v2(0.0, 0.0), hw - t - 0.05, hd - t - 0.03, 20).into_iter().chain(std::iter::once(v2(hw - t - 0.05, 0.0))).collect());
+            k.line(
+                ellipse(v2(0.0, 0.0), hw - t - 0.05, hd - t - 0.03, 20)
+                    .into_iter()
+                    .chain(std::iter::once(v2(hw - t - 0.05, 0.0)))
+                    .collect(),
+            );
         }
         K::Washbasin => {
             let rim = h - 0.12;
-            k.hidden(|k| k.frustum(m, v2(0.0, -hd * 0.3), hw.min(hd) * 0.45, hw.min(hd) * 0.65, 0.0, rim - 0.15));
+            k.hidden(|k| {
+                k.frustum(
+                    m,
+                    v2(0.0, -hd * 0.3),
+                    hw.min(hd) * 0.45,
+                    hw.min(hd) * 0.65,
+                    0.0,
+                    rim - 0.15,
+                )
+            });
             k.ecyl(m, v2(0.0, 0.0), hw, hd, rim - 0.15, rim);
             k.hidden(|k| {
                 k.cyl(a, v2(0.0, -hd + 0.05), 0.02, rim, h);
-                k.beam(a, v3(0.0, -hd + 0.05, h - 0.02), v3(0.0, -hd + 0.16, h - 0.02), 0.025, 0.025);
+                k.beam(
+                    a,
+                    v3(0.0, -hd + 0.05, h - 0.02),
+                    v3(0.0, -hd + 0.16, h - 0.02),
+                    0.025,
+                    0.025,
+                );
             });
-            k.line(ellipse(v2(0.0, hd * 0.1), hw * 0.7, hd * 0.6, 16).into_iter().chain(std::iter::once(v2(hw * 0.7, hd * 0.1))).collect());
+            k.line(
+                ellipse(v2(0.0, hd * 0.1), hw * 0.7, hd * 0.6, 16)
+                    .into_iter()
+                    .chain(std::iter::once(v2(hw * 0.7, hd * 0.1)))
+                    .collect(),
+            );
         }
         K::Mirror | K::WallArt => {
             let frame = 0.025_f64.min(w * 0.1).min(h * 0.1);
             k.bx(m, -hw, hw, -hd, hd - 0.004, 0.0, h);
             let face = if kind == K::Mirror { MIRROR } else { a };
-            k.hidden(|k| k.bx(face, -hw + frame, hw - frame, hd - 0.004, hd, frame, h - frame));
+            k.hidden(|k| {
+                k.bx(
+                    face,
+                    -hw + frame,
+                    hw - frame,
+                    hd - 0.004,
+                    hd,
+                    frame,
+                    h - frame,
+                )
+            });
         }
         K::CeilingLamp => {
             k.cyl(m, v2(0.0, 0.0), hw.min(hd) * 0.5, h - 0.02, h);
-            k.frustum(GLOW, v2(0.0, 0.0), hw.min(hd), hw.min(hd) * 0.85, 0.0, h - 0.02);
+            k.frustum(
+                GLOW,
+                v2(0.0, 0.0),
+                hw.min(hd),
+                hw.min(hd) * 0.85,
+                0.0,
+                h - 0.02,
+            );
         }
         K::PendantLamp => {
             let r = hw.min(hd);
@@ -618,24 +1639,57 @@ pub fn build(kind: FurnitureKind, size: DVec3) -> Kit {
         K::WallLamp => {
             let r = globe_radius(size);
             k.bx(m, -hw, hw, -hd, -hd + 0.02, 0.0, h);
-            k.hidden(|k| k.beam(m, v3(0.0, -hd + 0.02, h * 0.5), v3(0.0, hd - r, h * 0.5), 0.02, 0.02));
+            k.hidden(|k| {
+                k.beam(
+                    m,
+                    v3(0.0, -hd + 0.02, h * 0.5),
+                    v3(0.0, hd - r, h * 0.5),
+                    0.02,
+                    0.02,
+                )
+            });
             k.ball(GLOW, v2(0.0, hd - r), h * 0.5, r);
         }
         K::CeilingFan => {
             let r = hw.min(hd);
             k.hidden(|k| k.cyl(METAL, v2(0.0, 0.0), 0.015, h * 0.55, h));
             k.cyl(m, v2(0.0, 0.0), 0.1_f64.min(r * 0.3), h * 0.35, h * 0.55);
-            k.frustum(GLOW, v2(0.0, 0.0), 0.06_f64.min(r * 0.2), 0.09_f64.min(r * 0.28), 0.0, h * 0.35);
+            k.frustum(
+                GLOW,
+                v2(0.0, 0.0),
+                0.06_f64.min(r * 0.2),
+                0.09_f64.min(r * 0.28),
+                0.0,
+                h * 0.35,
+            );
             for i in 0..5 {
                 let t = i as f64 / 5.0 * std::f64::consts::TAU;
                 let dir = v2(t.cos(), t.sin());
                 let (r0, r1) = (0.1_f64.min(r * 0.3), r);
-                k.obox(a, dir * ((r0 + r1) * 0.5 - 0.0), dir, (r1 - r0) * 0.5 - 0.06, 0.06_f64.min(r * 0.15), h * 0.42, h * 0.44);
+                k.obox(
+                    a,
+                    dir * ((r0 + r1) * 0.5 - 0.0),
+                    dir,
+                    (r1 - r0) * 0.5 - 0.06,
+                    0.06_f64.min(r * 0.15),
+                    h * 0.42,
+                    h * 0.44,
+                );
             }
         }
         K::AirConditioner => {
             k.bx(m, -hw, hw, -hd, hd - 0.005, 0.0, h);
-            k.hidden(|k| k.bx(DARK, -hw + 0.04, hw - 0.04, hd - 0.005, hd, 0.03, 0.08_f64.min(h * 0.4)));
+            k.hidden(|k| {
+                k.bx(
+                    DARK,
+                    -hw + 0.04,
+                    hw - 0.04,
+                    hd - 0.005,
+                    hd,
+                    0.03,
+                    0.08_f64.min(h * 0.4),
+                )
+            });
         }
         K::Vase => {
             let r = hw.min(hd);
@@ -654,18 +1708,51 @@ pub fn build(kind: FurnitureKind, size: DVec3) -> Kit {
             let back_len = (d * 0.35).min(0.7);
             legs(&mut k, m, hw, hd, 0.03, 0.05, 0.0, bed - 0.05);
             k.bx(m, -hw, hw, -hd + back_len, hd, bed - 0.05, bed);
-            k.bx(a, -hw + 0.03, hw - 0.03, -hd + back_len, hd - 0.03, bed, bed + 0.05);
+            k.bx(
+                a,
+                -hw + 0.03,
+                hw - 0.03,
+                -hd + back_len,
+                hd - 0.03,
+                bed,
+                bed + 0.05,
+            );
             // Inclined back rest rising towards the head end.
             let y0 = -hd + back_len;
             let rise = h - bed;
             let run = {
                 let r = (back_len * back_len - rise * rise).max(0.0).sqrt();
-                if r > back_len * 0.4 { r } else { back_len * 0.4 }
+                if r > back_len * 0.4 {
+                    r
+                } else {
+                    back_len * 0.4
+                }
             };
-            k.quad_slab(a, [v3(-hw + 0.03, y0, bed), v3(hw - 0.03, y0, bed), v3(hw - 0.03, y0 - run, h - 0.05), v3(-hw + 0.03, y0 - run, h - 0.05)], 0.05);
+            k.quad_slab(
+                a,
+                [
+                    v3(-hw + 0.03, y0, bed),
+                    v3(hw - 0.03, y0, bed),
+                    v3(hw - 0.03, y0 - run, h - 0.05),
+                    v3(-hw + 0.03, y0 - run, h - 0.05),
+                ],
+                0.05,
+            );
             k.hidden(|k| {
-                k.beam(m, v3(-hw + 0.02, y0, bed - 0.03), v3(-hw + 0.02, y0 - run, h - 0.06), 0.03, 0.03);
-                k.beam(m, v3(hw - 0.02, y0, bed - 0.03), v3(hw - 0.02, y0 - run, h - 0.06), 0.03, 0.03);
+                k.beam(
+                    m,
+                    v3(-hw + 0.02, y0, bed - 0.03),
+                    v3(-hw + 0.02, y0 - run, h - 0.06),
+                    0.03,
+                    0.03,
+                );
+                k.beam(
+                    m,
+                    v3(hw - 0.02, y0, bed - 0.03),
+                    v3(hw - 0.02, y0 - run, h - 0.06),
+                    0.03,
+                    0.03,
+                );
             });
         }
         K::Umbrella => {
@@ -687,6 +1774,11 @@ pub fn build(kind: FurnitureKind, size: DVec3) -> Kit {
             k.cyl(m, v2(0.0, 0.0), r, 0.0, h - 0.15);
             k.hidden(|k| k.cyl(GLOW, v2(0.0, 0.0), r * 0.85, h - 0.15, h - 0.03));
             k.cyl(m, v2(0.0, 0.0), r, h - 0.03, h);
+        }
+        K::Imported => {
+            // Only used when the asset's data is missing: an outline on the
+            // plan and nothing in 3D.
+            k.symbol.closed.push(rect(-hw, hw, -hd, hd));
         }
     }
     k
@@ -715,7 +1807,15 @@ mod tests {
         kinds.dedup();
         assert_eq!(kinds.len(), CATALOG.len(), "duplicate catalog entries");
         // Every category from the brief has items.
-        for c in [C::Living, C::Bedroom, C::Kitchen, C::Bathroom, C::Lighting, C::Decor, C::Outdoor] {
+        for c in [
+            C::Living,
+            C::Bedroom,
+            C::Kitchen,
+            C::Bathroom,
+            C::Lighting,
+            C::Decor,
+            C::Outdoor,
+        ] {
             assert!(CATALOG.iter().any(|s| s.category == c), "{c:?} is empty");
         }
         // Lamps define where their light comes from.
@@ -723,7 +1823,12 @@ mod tests {
             if is_round(s.kind) {
                 assert_eq!(s.size[0], s.size[1], "{:?} is round", s.kind);
             }
-            assert_eq!(s.light.is_some(), light_emitter(s.kind, DVec3::from(s.size)).is_some(), "{:?}", s.kind);
+            assert_eq!(
+                s.light.is_some(),
+                light_emitter(s.kind, DVec3::from(s.size)).is_some(),
+                "{:?}",
+                s.kind
+            );
         }
     }
 
@@ -733,9 +1838,17 @@ mod tests {
     fn every_item_fits_its_size_at_any_size() {
         for s in CATALOG {
             let scales = if is_round(s.kind) {
-                [DVec3::ONE, DVec3::new(1.5, 1.5, 1.2), DVec3::new(0.7, 0.7, 0.9)]
+                [
+                    DVec3::ONE,
+                    DVec3::new(1.5, 1.5, 1.2),
+                    DVec3::new(0.7, 0.7, 0.9),
+                ]
             } else {
-                [DVec3::ONE, DVec3::new(1.5, 0.8, 1.2), DVec3::new(0.7, 1.3, 0.9)]
+                [
+                    DVec3::ONE,
+                    DVec3::new(1.5, 0.8, 1.2),
+                    DVec3::new(0.7, 1.3, 0.9),
+                ]
             };
             for scale in scales {
                 let size = DVec3::from(s.size) * scale;
@@ -745,14 +1858,32 @@ mod tests {
                 let (lo, hi) = (DVec3::new(lo.x, lo.z, lo.y), DVec3::new(hi.x, hi.z, hi.y));
                 let extent = DVec3::new(size.x * 0.5, size.y * 0.5, size.z + extra_height(s.kind));
                 let tol = 1e-3;
-                assert!(lo.x >= -extent.x - tol && hi.x <= extent.x + tol, "{:?} x {lo} {hi} size {size}", s.kind);
-                assert!(lo.y >= -extent.y - tol && hi.y <= extent.y + tol, "{:?} y {lo} {hi} size {size}", s.kind);
-                assert!(lo.z >= -tol && hi.z <= extent.z + tol, "{:?} z {lo} {hi} size {size}", s.kind);
+                assert!(
+                    lo.x >= -extent.x - tol && hi.x <= extent.x + tol,
+                    "{:?} x {lo} {hi} size {size}",
+                    s.kind
+                );
+                assert!(
+                    lo.y >= -extent.y - tol && hi.y <= extent.y + tol,
+                    "{:?} y {lo} {hi} size {size}",
+                    s.kind
+                );
+                assert!(
+                    lo.z >= -tol && hi.z <= extent.z + tol,
+                    "{:?} z {lo} {hi} size {size}",
+                    s.kind
+                );
                 // And it really uses the space it claims (round items fill the
                 // inscribed circle, so allow some slack on the footprint).
                 assert!(hi.x - lo.x >= size.x * 0.75, "{:?} too narrow", s.kind);
                 assert!(hi.y - lo.y >= size.y * 0.75, "{:?} too shallow", s.kind);
-                assert!(hi.z >= size.z * 0.95, "{:?} too low: {} of {}", s.kind, hi.z, size.z);
+                assert!(
+                    hi.z >= size.z * 0.95,
+                    "{:?} too low: {} of {}",
+                    s.kind,
+                    hi.z,
+                    size.z
+                );
             }
         }
     }
@@ -769,7 +1900,10 @@ mod tests {
                 kit.parts.iter().any(|q| {
                     p.z >= q.z0 - 1e-3 && p.z <= q.z1 + 1e-3 && {
                         let n = q.hull.len();
-                        (0..n).all(|i| (q.hull[(i + 1) % n] - q.hull[i]).perp_dot(p.truncate() - q.hull[i]) >= -1e-3 * (q.hull[(i + 1) % n] - q.hull[i]).length())
+                        (0..n).all(|i| {
+                            (q.hull[(i + 1) % n] - q.hull[i]).perp_dot(p.truncate() - q.hull[i])
+                                >= -1e-3 * (q.hull[(i + 1) % n] - q.hull[i]).length()
+                        })
                     }
                 })
             };
@@ -780,9 +1914,17 @@ mod tests {
                 }
             }
             for q in &kit.parts {
-                assert!(q.z0 >= -1e-3 && q.z1 <= size.z + extra_height(s.kind) + 1e-3, "{:?} part height", s.kind);
+                assert!(
+                    q.z0 >= -1e-3 && q.z1 <= size.z + extra_height(s.kind) + 1e-3,
+                    "{:?} part height",
+                    s.kind
+                );
                 for p in &q.hull {
-                    assert!(p.x.abs() <= size.x * 0.5 + 1e-3 && p.y.abs() <= size.y * 0.5 + 1e-3, "{:?} part outside footprint", s.kind);
+                    assert!(
+                        p.x.abs() <= size.x * 0.5 + 1e-3 && p.y.abs() <= size.y * 0.5 + 1e-3,
+                        "{:?} part outside footprint",
+                        s.kind
+                    );
                 }
             }
         }
@@ -794,10 +1936,18 @@ mod tests {
             let kit = build(s.kind, DVec3::from(s.size));
             let vol: f64 = kit.meshes.iter().map(|m| m.volume()).sum();
             assert!(vol > 0.0, "{:?} volume {vol}", s.kind);
-            assert!(!kit.symbol.closed.is_empty(), "{:?} has no plan symbol", s.kind);
+            assert!(
+                !kit.symbol.closed.is_empty(),
+                "{:?} has no plan symbol",
+                s.kind
+            );
             for poly in &kit.symbol.closed {
                 for p in poly {
-                    assert!(p.x.abs() <= s.size[0] * 0.5 + 1e-3 && p.y.abs() <= s.size[1] * 0.5 + 1e-3, "{:?} symbol outside footprint", s.kind);
+                    assert!(
+                        p.x.abs() <= s.size[0] * 0.5 + 1e-3 && p.y.abs() <= s.size[1] * 0.5 + 1e-3,
+                        "{:?} symbol outside footprint",
+                        s.kind
+                    );
                 }
             }
         }
@@ -808,9 +1958,20 @@ mod tests {
         for s in CATALOG.iter().filter(|s| s.light.is_some()) {
             let size = DVec3::from(s.size);
             let kit = build(s.kind, size);
-            assert!(!kit.meshes[GLOW].is_empty(), "{:?} has no glowing part", s.kind);
+            assert!(
+                !kit.meshes[GLOW].is_empty(),
+                "{:?} has no glowing part",
+                s.kind
+            );
             let e = light_emitter(s.kind, size).unwrap();
-            assert!(e.x.abs() <= size.x * 0.5 && e.y.abs() <= size.y * 0.5 && e.z >= 0.0 && e.z <= size.z, "{:?}", s.kind);
+            assert!(
+                e.x.abs() <= size.x * 0.5
+                    && e.y.abs() <= size.y * 0.5
+                    && e.z >= 0.0
+                    && e.z <= size.z,
+                "{:?}",
+                s.kind
+            );
         }
     }
 

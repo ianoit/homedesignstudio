@@ -85,7 +85,10 @@ impl Plane {
         let n = (f[1] - f[0]).cross(f[2] - f[0]);
         // n·(q - f0) = 0  =>  h = f0.z - (n.x (x - f0.x) + n.y (y - f0.y)) / n.z
         let a = DVec2::new(-n.x / n.z, -n.y / n.z);
-        Plane { a, c: f[0].z - a.dot(f[0].truncate()) }
+        Plane {
+            a,
+            c: f[0].z - a.dot(f[0].truncate()),
+        }
     }
     fn at(&self, p: DVec2) -> f64 {
         self.a.dot(p) + self.c
@@ -110,12 +113,19 @@ fn hip_faces(a: f64, b: f64, h0: f64, k: f64) -> Vec<Face> {
 
 /// Swap x/y of faces.
 fn swap_xy(faces: Vec<Face>) -> Vec<Face> {
-    faces.into_iter().map(|f| f.into_iter().map(|p| v(p.y, p.x, p.z)).collect()).collect()
+    faces
+        .into_iter()
+        .map(|f| f.into_iter().map(|p| v(p.y, p.x, p.z)).collect())
+        .collect()
 }
 
 /// Hip faces for any proportions.
 fn hip_any(a: f64, b: f64, h0: f64, k: f64) -> Vec<Face> {
-    if a >= b { hip_faces(a, b, h0, k) } else { swap_xy(hip_faces(b, a, h0, k)) }
+    if a >= b {
+        hip_faces(a, b, h0, k)
+    } else {
+        swap_xy(hip_faces(b, a, h0, k))
+    }
 }
 
 /// One rectangle of the outline: centre, half extents to the wall faces and
@@ -137,11 +147,25 @@ fn rect_faces(shape: RoofShape, r: &Rect, o: f64, k: f64) -> Vec<Face> {
             let gable = |a: f64, b: f64| {
                 let top = eave + b * k;
                 vec![
-                    vec![v(-a, -b, eave), v(a, -b, eave), v(a, 0.0, top), v(-a, 0.0, top)],
-                    vec![v(a, b, eave), v(-a, b, eave), v(-a, 0.0, top), v(a, 0.0, top)],
+                    vec![
+                        v(-a, -b, eave),
+                        v(a, -b, eave),
+                        v(a, 0.0, top),
+                        v(-a, 0.0, top),
+                    ],
+                    vec![
+                        v(a, b, eave),
+                        v(-a, b, eave),
+                        v(-a, 0.0, top),
+                        v(a, 0.0, top),
+                    ],
                 ]
             };
-            if r.ridge_x { gable(a, b) } else { swap_xy(gable(b, a)) }
+            if r.ridge_x {
+                gable(a, b)
+            } else {
+                swap_xy(gable(b, a))
+            }
         }
         RoofShape::Hip => hip_any(a, b, eave, k),
         RoofShape::Pyramid => {
@@ -161,15 +185,37 @@ fn rect_faces(shape: RoofShape, r: &Rect, o: f64, k: f64) -> Vec<Face> {
             let hb = lower_eave + d * ks;
             let (ia, ib) = (a - d, b - d);
             let mut f = vec![
-                vec![v(-a, -b, lower_eave), v(a, -b, lower_eave), v(ia, -ib, hb), v(-ia, -ib, hb)],
-                vec![v(a, -b, lower_eave), v(a, b, lower_eave), v(ia, ib, hb), v(ia, -ib, hb)],
-                vec![v(a, b, lower_eave), v(-a, b, lower_eave), v(-ia, ib, hb), v(ia, ib, hb)],
-                vec![v(-a, b, lower_eave), v(-a, -b, lower_eave), v(-ia, -ib, hb), v(-ia, ib, hb)],
+                vec![
+                    v(-a, -b, lower_eave),
+                    v(a, -b, lower_eave),
+                    v(ia, -ib, hb),
+                    v(-ia, -ib, hb),
+                ],
+                vec![
+                    v(a, -b, lower_eave),
+                    v(a, b, lower_eave),
+                    v(ia, ib, hb),
+                    v(ia, -ib, hb),
+                ],
+                vec![
+                    v(a, b, lower_eave),
+                    v(-a, b, lower_eave),
+                    v(-ia, ib, hb),
+                    v(ia, ib, hb),
+                ],
+                vec![
+                    v(-a, b, lower_eave),
+                    v(-a, -b, lower_eave),
+                    v(-ia, -ib, hb),
+                    v(-ia, ib, hb),
+                ],
             ];
             f.extend(hip_any(ia, ib, hb, k));
             f
         }
-        RoofShape::Flat | RoofShape::Shed => unreachable!("single-plane shapes are built separately"),
+        RoofShape::Flat | RoofShape::Shed => {
+            unreachable!("single-plane shapes are built separately")
+        }
     }
 }
 
@@ -195,7 +241,16 @@ fn maximal_rects(poly: &[DVec2]) -> Vec<(DVec2, DVec2)> {
     let ys = uniq(poly.iter().map(|p| p.y).collect());
     let (nx, ny) = (xs.len() - 1, ys.len() - 1);
     let inside: Vec<Vec<bool>> = (0..nx)
-        .map(|i| (0..ny).map(|j| polygon::contains_point(poly, DVec2::new((xs[i] + xs[i + 1]) * 0.5, (ys[j] + ys[j + 1]) * 0.5))).collect())
+        .map(|i| {
+            (0..ny)
+                .map(|j| {
+                    polygon::contains_point(
+                        poly,
+                        DVec2::new((xs[i] + xs[i + 1]) * 0.5, (ys[j] + ys[j + 1]) * 0.5),
+                    )
+                })
+                .collect()
+        })
         .collect();
     // Prefix sums of inside cells for O(1) "all inside" queries.
     let mut ps = vec![vec![0i32; ny + 1]; nx + 1];
@@ -254,7 +309,10 @@ fn envelope(groups: &[(Vec<DVec2>, Vec<Face>)]) -> Vec<Piece> {
     // Each rectangle's roof surface is the minimum of its planes over its
     // eave rectangle (all shapes here are convex roofs).
     const TIE: f64 = 1e-7;
-    let planes: Vec<Vec<Plane>> = groups.iter().map(|(_, fs)| fs.iter().map(|f| Plane::of(f)).collect()).collect();
+    let planes: Vec<Vec<Plane>> = groups
+        .iter()
+        .map(|(_, fs)| fs.iter().map(|f| Plane::of(f)).collect())
+        .collect();
     let mut pieces = Vec::new();
     for (r, (_, faces)) in groups.iter().enumerate() {
         for (fi, face) in faces.iter().enumerate() {
@@ -279,8 +337,17 @@ fn envelope(groups: &[(Vec<DVec2>, Vec<Face>)]) -> Vec<Piece> {
                     cuts.push(h);
                 }
             }
-            let visible = if cuts.is_empty() { vec![poly] } else { polygon::subtract_polygons(&poly, &cuts) };
-            pieces.extend(visible.into_iter().filter(|p| p.len() >= 3 && polygon::area(p) > 1e-10).map(|poly| Piece { poly, plane: pf }));
+            let visible = if cuts.is_empty() {
+                vec![poly]
+            } else {
+                polygon::subtract_polygons(&poly, &cuts)
+            };
+            pieces.extend(
+                visible
+                    .into_iter()
+                    .filter(|p| p.len() >= 3 && polygon::area(p) > 1e-10)
+                    .map(|poly| Piece { poly, plane: pf }),
+            );
         }
     }
     pieces
@@ -305,12 +372,16 @@ pub fn build_roof(p: &RoofParams, outline: Option<&[DVec2]>) -> RoofMeshes {
         wall.reverse();
     }
     let o = p.overhang.max(0.0);
-    let eave = polygon::offset_per_edge(&wall, &vec![o; wall.len()]).unwrap_or_else(|| wall.clone());
+    let eave =
+        polygon::offset_per_edge(&wall, &vec![o; wall.len()]).unwrap_or_else(|| wall.clone());
     let drop = p.thickness / p.pitch.clamp(0.0, 80.0).to_radians().cos();
     let tw = p.wall_thickness.max(0.05);
     let mut cover = Mesh::default();
     let mut gables = Mesh::default();
-    let mut plan = RoofPlan { eave: eave.clone(), ..Default::default() };
+    let mut plan = RoofPlan {
+        eave: eave.clone(),
+        ..Default::default()
+    };
 
     let pieces: Vec<Piece>;
     let inside_eave: Box<dyn Fn(DVec2) -> bool>;
@@ -318,13 +389,25 @@ pub fn build_roof(p: &RoofParams, outline: Option<&[DVec2]>) -> RoofMeshes {
         RoofShape::Flat | RoofShape::Shed => {
             // One plane over the whole outline.
             let plane = if p.shape == RoofShape::Flat {
-                Plane { a: DVec2::ZERO, c: 0.0 }
+                Plane {
+                    a: DVec2::ZERO,
+                    c: 0.0,
+                }
             } else {
                 let y_low = wall.iter().map(|q| q.y).fold(f64::INFINITY, f64::min);
-                Plane { a: DVec2::new(0.0, k), c: -k * y_low }
+                Plane {
+                    a: DVec2::new(0.0, k),
+                    c: -k * y_low,
+                }
             };
             let tri = crate::triangulate::triangulate(&eave);
-            pieces = tri.chunks(3).map(|t| Piece { poly: t.iter().map(|&i| eave[i as usize]).collect(), plane }).collect();
+            pieces = tri
+                .chunks(3)
+                .map(|t| Piece {
+                    poly: t.iter().map(|&i| eave[i as usize]).collect(),
+                    plane,
+                })
+                .collect();
             if p.shape == RoofShape::Shed {
                 // Infill between the wall tops and the roof underside.
                 for i in 0..wall.len() {
@@ -343,13 +426,23 @@ pub fn build_roof(p: &RoofParams, outline: Option<&[DVec2]>) -> RoofMeshes {
             let rects: Vec<Rect> = if outline.is_none() || wall.len() == 4 {
                 let (min, max) = polygon::bbox(&wall);
                 // A plain rectangle keeps the user's ridge direction (along x).
-                vec![Rect { c: (min + max) * 0.5, hl: (max.x - min.x) * 0.5, hw: (max.y - min.y) * 0.5, ridge_x: true }]
+                vec![Rect {
+                    c: (min + max) * 0.5,
+                    hl: (max.x - min.x) * 0.5,
+                    hw: (max.y - min.y) * 0.5,
+                    ridge_x: true,
+                }]
             } else {
                 maximal_rects(&wall)
                     .into_iter()
                     .map(|(min, max)| {
                         let (hl, hw) = ((max.x - min.x) * 0.5, (max.y - min.y) * 0.5);
-                        Rect { c: (min + max) * 0.5, hl, hw, ridge_x: hl >= hw }
+                        Rect {
+                            c: (min + max) * 0.5,
+                            hl,
+                            hw,
+                            ridge_x: hl >= hw,
+                        }
                     })
                     .collect()
             };
@@ -357,19 +450,44 @@ pub fn build_roof(p: &RoofParams, outline: Option<&[DVec2]>) -> RoofMeshes {
                 .iter()
                 .map(|r| {
                     let off = r.c.extend(0.0);
-                    let eave_rect = rect_poly(r.c - DVec2::new(r.hl + o, r.hw + o), r.c + DVec2::new(r.hl + o, r.hw + o));
-                    (eave_rect, rect_faces(p.shape, r, o, k).into_iter().map(|f| f.into_iter().map(|q| q + off).collect()).collect())
+                    let eave_rect = rect_poly(
+                        r.c - DVec2::new(r.hl + o, r.hw + o),
+                        r.c + DVec2::new(r.hl + o, r.hw + o),
+                    );
+                    (
+                        eave_rect,
+                        rect_faces(p.shape, r, o, k)
+                            .into_iter()
+                            .map(|f| f.into_iter().map(|q| q + off).collect())
+                            .collect(),
+                    )
                 })
                 .collect();
             pieces = envelope(&groups);
             if p.shape == RoofShape::Gable {
                 for r in &rects {
                     // Triangle under the roof underside at both ridge ends.
-                    let (along, across) = if r.ridge_x { (DVec2::X, DVec2::Y) } else { (DVec2::Y, DVec2::X) };
-                    let (half_len, half_w) = if r.ridge_x { (r.hl, r.hw) } else { (r.hw, r.hl) };
+                    let (along, across) = if r.ridge_x {
+                        (DVec2::X, DVec2::Y)
+                    } else {
+                        (DVec2::Y, DVec2::X)
+                    };
+                    let (half_len, half_w) = if r.ridge_x {
+                        (r.hl, r.hw)
+                    } else {
+                        (r.hw, r.hl)
+                    };
                     for s in [-1.0, 1.0] {
                         let base = r.c + along * (half_len * s);
-                        add_gable_end(&mut gables, base, across, half_w, half_w * k, -along * s, tw);
+                        add_gable_end(
+                            &mut gables,
+                            base,
+                            across,
+                            half_w,
+                            half_w * k,
+                            -along * s,
+                            tw,
+                        );
                     }
                 }
             }
@@ -380,7 +498,11 @@ pub fn build_roof(p: &RoofParams, outline: Option<&[DVec2]>) -> RoofMeshes {
 
     let mut ridge_height = f64::MIN;
     for piece in &pieces {
-        let under: Vec<DVec3> = piece.poly.iter().map(|q| q.extend(piece.plane.at(*q))).collect();
+        let under: Vec<DVec3> = piece
+            .poly
+            .iter()
+            .map(|q| q.extend(piece.plane.at(*q)))
+            .collect();
         ridge_height = ridge_height.max(under.iter().map(|q| q.z + drop).fold(f64::MIN, f64::max));
         add_thick_piece(&mut cover, &under, piece.plane, drop, &*inside_eave);
     }
@@ -389,27 +511,53 @@ pub fn build_roof(p: &RoofParams, outline: Option<&[DVec2]>) -> RoofMeshes {
     }
     swap_yz(&mut cover);
     swap_yz(&mut gables);
-    RoofMeshes { cover, gables, ridge_height: if ridge_height == f64::MIN { 0.0 } else { ridge_height }, plan }
+    RoofMeshes {
+        cover,
+        gables,
+        ridge_height: if ridge_height == f64::MIN {
+            0.0
+        } else {
+            ridge_height
+        },
+        plan,
+    }
 }
 
 /// Outward unit normal of edge `a-b` of a convex polygon with centroid `c`.
 fn outward(a: DVec2, b: DVec2, c: DVec2) -> DVec2 {
     let d = (b - a).normalize_or_zero();
     let n = DVec2::new(d.y, -d.x);
-    if n.dot((a + b) * 0.5 - c) < 0.0 { -n } else { n }
+    if n.dot((a + b) * 0.5 - c) < 0.0 {
+        -n
+    } else {
+        n
+    }
 }
 
 /// Roof piece with thickness: underside, top raised by `drop`, and fascia
 /// boards where the piece ends at the eave/verge.
-fn add_thick_piece(m: &mut Mesh, under: &[DVec3], plane: Plane, drop: f64, inside_eave: &dyn Fn(DVec2) -> bool) {
+fn add_thick_piece(
+    m: &mut Mesh,
+    under: &[DVec3],
+    plane: Plane,
+    drop: f64,
+    inside_eave: &dyn Fn(DVec2) -> bool,
+) {
     let n = DVec3::new(-plane.a.x, -plane.a.y, 1.0).normalize();
     let top: Vec<DVec3> = under.iter().map(|q| *q + DVec3::Z * drop).collect();
     // UV: along the slope's horizontal contour and up the slope (metres).
     let up_slope = DVec3::new(-n.x, -n.y, 0.0).normalize_or_zero();
     let along = DVec3::Z.cross(up_slope).normalize_or_zero();
-    let along = if along == DVec3::ZERO { DVec3::X } else { along };
+    let along = if along == DVec3::ZERO {
+        DVec3::X
+    } else {
+        along
+    };
     let slope_dir = n.cross(along).normalize_or_zero();
-    let uv: Vec<DVec2> = top.iter().map(|q| DVec2::new(q.dot(along), q.dot(slope_dir))).collect();
+    let uv: Vec<DVec2> = top
+        .iter()
+        .map(|q| DVec2::new(q.dot(along), q.dot(slope_dir)))
+        .collect();
     m.add_polygon_3d(&top, n, &uv);
     m.add_polygon_3d(under, -n, &uv);
     let flat: Vec<DVec2> = under.iter().map(|q| q.truncate()).collect();
@@ -422,7 +570,16 @@ fn add_thick_piece(m: &mut Mesh, under: &[DVec3], plane: Plane, drop: f64, insid
             continue;
         }
         let len = a.distance(b);
-        m.add_quad([top[i], top[j], under[j], under[i]], out.extend(0.0), [DVec2::ZERO, DVec2::new(len, 0.0), DVec2::new(len, drop), DVec2::new(0.0, drop)]);
+        m.add_quad(
+            [top[i], top[j], under[j], under[i]],
+            out.extend(0.0),
+            [
+                DVec2::ZERO,
+                DVec2::new(len, 0.0),
+                DVec2::new(len, drop),
+                DVec2::new(0.0, drop),
+            ],
+        );
     }
 }
 
@@ -454,7 +611,10 @@ fn crease_lines(pieces: &[Piece], inside_eave: &dyn Fn(DVec2) -> bool) -> Vec<(D
                 if !inside_eave(probe) {
                     continue;
                 }
-                let other = pieces.iter().enumerate().find(|(k, q)| *k != pi && polygon::contains_point(&q.poly, probe));
+                let other = pieces
+                    .iter()
+                    .enumerate()
+                    .find(|(k, q)| *k != pi && polygon::contains_point(&q.poly, probe));
                 if let Some((k, q)) = other {
                     // Each crease is seen from both sides; emit it once.
                     if k > pi && !q.plane.same(&piece.plane) {
@@ -477,16 +637,26 @@ fn merge_collinear(mut lines: Vec<(DVec2, DVec2)>) -> Vec<(DVec2, DVec2)> {
                 let (a, b) = lines[i];
                 let (c, d) = lines[j];
                 let dir = (b - a).normalize_or_zero();
-                let collinear = crate::segment::cross(dir, (d - c).normalize_or_zero()).abs() < 1e-9 && crate::segment::cross(dir, c - a).abs() < 1e-7;
+                let collinear = crate::segment::cross(dir, (d - c).normalize_or_zero()).abs()
+                    < 1e-9
+                    && crate::segment::cross(dir, c - a).abs() < 1e-7;
                 if !collinear {
                     continue;
                 }
-                let joined = [(b, c), (b, d), (a, c), (a, d)].iter().any(|(p, q)| p.distance(*q) < 1e-6);
+                let joined = [(b, c), (b, d), (a, c), (a, d)]
+                    .iter()
+                    .any(|(p, q)| p.distance(*q) < 1e-6);
                 if joined {
                     let pts = [a, b, c, d];
                     let t = |p: DVec2| (p - a).dot(dir);
-                    let lo = *pts.iter().min_by(|x, y| t(**x).partial_cmp(&t(**y)).unwrap()).unwrap();
-                    let hi = *pts.iter().max_by(|x, y| t(**x).partial_cmp(&t(**y)).unwrap()).unwrap();
+                    let lo = *pts
+                        .iter()
+                        .min_by(|x, y| t(**x).partial_cmp(&t(**y)).unwrap())
+                        .unwrap();
+                    let hi = *pts
+                        .iter()
+                        .max_by(|x, y| t(**x).partial_cmp(&t(**y)).unwrap())
+                        .unwrap();
                     lines[i] = (lo, hi);
                     lines.swap_remove(j);
                     merged = true;
@@ -506,21 +676,45 @@ fn add_infill(m: &mut Mesh, a: DVec2, b: DVec2, ha: f64, hb: f64, tw: f64) {
     }
     let d = (b - a).normalize();
     let inward = DVec2::new(-d.y, d.x);
-    let profile = [DVec2::new(0.0, 0.0), DVec2::new(a.distance(b), 0.0), DVec2::new(a.distance(b), hb), DVec2::new(0.0, ha)];
+    let profile = [
+        DVec2::new(0.0, 0.0),
+        DVec2::new(a.distance(b), 0.0),
+        DVec2::new(a.distance(b), hb),
+        DVec2::new(0.0, ha),
+    ];
     add_vertical_prism(m, a, d, &profile, inward, tw);
 }
 
 /// Gable-end triangle standing on the wall line through `base` (its centre),
 /// spanning ±`half_w` along `across` up to `rise`, `tw` thick towards `inward`.
-fn add_gable_end(m: &mut Mesh, base: DVec2, across: DVec2, half_w: f64, rise: f64, inward: DVec2, tw: f64) {
+fn add_gable_end(
+    m: &mut Mesh,
+    base: DVec2,
+    across: DVec2,
+    half_w: f64,
+    rise: f64,
+    inward: DVec2,
+    tw: f64,
+) {
     let start = base - across * half_w;
-    let profile = [DVec2::new(0.0, 0.0), DVec2::new(2.0 * half_w, 0.0), DVec2::new(half_w, rise)];
+    let profile = [
+        DVec2::new(0.0, 0.0),
+        DVec2::new(2.0 * half_w, 0.0),
+        DVec2::new(half_w, rise),
+    ];
     add_vertical_prism(m, start, across, &profile, inward, tw);
 }
 
 /// Extrude a convex vertical profile (s along `dir` from `origin`, h up) by
 /// `depth` towards `inward`. Built in (x, y, h).
-fn add_vertical_prism(m: &mut Mesh, origin: DVec2, dir: DVec2, profile: &[DVec2], inward: DVec2, depth: f64) {
+fn add_vertical_prism(
+    m: &mut Mesh,
+    origin: DVec2,
+    dir: DVec2,
+    profile: &[DVec2],
+    inward: DVec2,
+    depth: f64,
+) {
     let pt = |q: DVec2, o: f64| (origin + dir * q.x + inward * o).extend(q.y);
     let front: Vec<DVec3> = profile.iter().map(|q| pt(*q, 0.0)).collect();
     let back: Vec<DVec3> = profile.iter().map(|q| pt(*q, depth)).collect();
@@ -540,7 +734,16 @@ fn add_vertical_prism(m: &mut Mesh, origin: DVec2, dir: DVec2, profile: &[DVec2]
         }
         let n3 = (dir * n2.x).extend(n2.y);
         let len = e.length();
-        m.add_quad([front[i], front[j], back[j], back[i]], n3, [DVec2::ZERO, DVec2::new(len, 0.0), DVec2::new(len, depth), DVec2::new(0.0, depth)]);
+        m.add_quad(
+            [front[i], front[j], back[j], back[i]],
+            n3,
+            [
+                DVec2::ZERO,
+                DVec2::new(len, 0.0),
+                DVec2::new(len, depth),
+                DVec2::new(0.0, depth),
+            ],
+        );
     }
 }
 
@@ -562,9 +765,16 @@ fn swap_yz(m: &mut Mesh) {
 pub fn mesh_volume(m: &Mesh) -> f64 {
     let p = |i: u32| {
         let i = i as usize * 3;
-        DVec3::new(m.positions[i] as f64, m.positions[i + 1] as f64, m.positions[i + 2] as f64)
+        DVec3::new(
+            m.positions[i] as f64,
+            m.positions[i + 1] as f64,
+            m.positions[i + 2] as f64,
+        )
     };
-    m.indices.chunks(3).map(|t| p(t[0]).dot(p(t[1]).cross(p(t[2]))) / 6.0).sum()
+    m.indices
+        .chunks(3)
+        .map(|t| p(t[0]).dot(p(t[1]).cross(p(t[2]))) / 6.0)
+        .sum()
 }
 
 #[cfg(test)]
@@ -572,24 +782,50 @@ mod tests {
     use super::*;
 
     fn params(shape: RoofShape) -> RoofParams {
-        RoofParams { shape, length: 10.0, width: 6.0, pitch: 30.0, overhang: 0.5, thickness: 0.1, wall_thickness: 0.15 }
+        RoofParams {
+            shape,
+            length: 10.0,
+            width: 6.0,
+            pitch: 30.0,
+            overhang: 0.5,
+            thickness: 0.1,
+            wall_thickness: 0.15,
+        }
     }
 
     fn l_shape() -> Vec<DVec2> {
-        [(0.0, 0.0), (10.0, 0.0), (10.0, 4.0), (4.0, 4.0), (4.0, 10.0), (0.0, 10.0)].iter().map(|&(x, y)| DVec2::new(x, y)).collect()
+        [
+            (0.0, 0.0),
+            (10.0, 0.0),
+            (10.0, 4.0),
+            (4.0, 4.0),
+            (4.0, 10.0),
+            (0.0, 10.0),
+        ]
+        .iter()
+        .map(|&(x, y)| DVec2::new(x, y))
+        .collect()
     }
 
     /// Highest roof underside above plan point `q` (from the mesh).
     fn top_at(m: &Mesh, q: DVec2) -> Option<f64> {
         let p = |i: u32| {
             let i = i as usize * 3;
-            DVec3::new(m.positions[i] as f64, m.positions[i + 1] as f64, m.positions[i + 2] as f64)
+            DVec3::new(
+                m.positions[i] as f64,
+                m.positions[i + 1] as f64,
+                m.positions[i + 2] as f64,
+            )
         };
         let mut best: Option<f64> = None;
         for t in m.indices.chunks(3) {
             let (a, b, c) = (p(t[0]), p(t[1]), p(t[2]));
             // Renderer frame: plan (x, y) = (x, z).
-            let (a2, b2, c2) = (DVec2::new(a.x, a.z), DVec2::new(b.x, b.z), DVec2::new(c.x, c.z));
+            let (a2, b2, c2) = (
+                DVec2::new(a.x, a.z),
+                DVec2::new(b.x, b.z),
+                DVec2::new(c.x, c.z),
+            );
             let area = crate::segment::cross(b2 - a2, c2 - a2);
             if area.abs() < 1e-12 {
                 continue;
@@ -614,17 +850,32 @@ mod tests {
         assert!((r.ridge_height - (3.0 * k + drop)).abs() < 1e-9);
         assert!(mesh_volume(&r.cover) > 0.0, "{}", mesh_volume(&r.cover));
         // Two triangular gables: 2 * (0.5 * 6 * 3k) * 0.15
-        assert!((mesh_volume(&r.gables) - 2.0 * 0.5 * 6.0 * 3.0 * k * 0.15).abs() < 1e-4, "{}", mesh_volume(&r.gables));
+        assert!(
+            (mesh_volume(&r.gables) - 2.0 * 0.5 * 6.0 * 3.0 * k * 0.15).abs() < 1e-4,
+            "{}",
+            mesh_volume(&r.gables)
+        );
         assert_eq!(r.plan.lines.len(), 1, "one ridge line: {:?}", r.plan.lines);
     }
 
     #[test]
     fn every_shape_builds_outward_facing_volume() {
-        for s in [RoofShape::Flat, RoofShape::Shed, RoofShape::Gable, RoofShape::Hip, RoofShape::Pyramid, RoofShape::Mansard] {
+        for s in [
+            RoofShape::Flat,
+            RoofShape::Shed,
+            RoofShape::Gable,
+            RoofShape::Hip,
+            RoofShape::Pyramid,
+            RoofShape::Mansard,
+        ] {
             for outline in [None, Some(l_shape())] {
                 let r = build_roof(&params(s), outline.as_deref());
                 assert!(!r.cover.is_empty(), "{s:?}");
-                assert!(mesh_volume(&r.cover) > 0.0, "{s:?} volume {}", mesh_volume(&r.cover));
+                assert!(
+                    mesh_volume(&r.cover) > 0.0,
+                    "{s:?} volume {}",
+                    mesh_volume(&r.cover)
+                );
                 if !r.gables.is_empty() {
                     assert!(mesh_volume(&r.gables) > 0.0, "{s:?} gables");
                 }
@@ -648,22 +899,45 @@ mod tests {
     #[test]
     fn maximal_rectangles_of_l_and_u() {
         assert_eq!(maximal_rects(&l_shape()).len(), 2);
-        let u: Vec<DVec2> = [(0.0, 0.0), (9.0, 0.0), (9.0, 8.0), (6.0, 8.0), (6.0, 3.0), (3.0, 3.0), (3.0, 8.0), (0.0, 8.0)]
-            .iter().map(|&(x, y)| DVec2::new(x, y)).collect();
+        let u: Vec<DVec2> = [
+            (0.0, 0.0),
+            (9.0, 0.0),
+            (9.0, 8.0),
+            (6.0, 8.0),
+            (6.0, 3.0),
+            (3.0, 3.0),
+            (3.0, 8.0),
+            (0.0, 8.0),
+        ]
+        .iter()
+        .map(|&(x, y)| DVec2::new(x, y))
+        .collect();
         assert_eq!(maximal_rects(&u).len(), 3);
     }
 
     #[test]
     fn l_shaped_hip_roof_has_a_valley_at_the_inner_corner() {
-        let p = RoofParams { overhang: 0.0, thickness: 0.1, ..params(RoofShape::Hip) };
+        let p = RoofParams {
+            overhang: 0.0,
+            thickness: 0.1,
+            ..params(RoofShape::Hip)
+        };
         let r = build_roof(&p, Some(&l_shape()));
         let k = 30f64.to_radians().tan();
         let drop = 0.1 / 30f64.to_radians().cos();
         // The roof height equals the straight-skeleton roof of the L:
         // (3, 3.8) is above the valley's left side, governed by the wall x = 4.
         let h = |x, y| top_at(&r.cover, DVec2::new(x, y)).unwrap();
-        assert!((h(3.0, 3.8) - (1.0 * k + drop)).abs() < 1e-6, "{}", h(3.0, 3.8));
-        assert!((h(3.8, 3.0) - (1.0 * k + drop)).abs() < 1e-6, "{}", h(3.8, 3.0));
+        assert!(
+            (h(3.0, 3.8) - (1.0 * k + drop)).abs() < 1e-6,
+            "{}",
+            h(3.0, 3.8)
+        );
+        assert!(
+            (h(3.8, 3.0) - (1.0 * k + drop)).abs() < 1e-6,
+            "{}",
+            h(3.8, 3.0)
+        );
         // On the valley line itself both wings meet.
         assert!((h(3.5, 3.5) - (0.5 * k + drop)).abs() < 1e-6);
         // Wings far from the corner are plain hips 2 m to the ridge.
@@ -681,12 +955,27 @@ mod tests {
         let plan_area = 10.0 * 4.0 + 4.0 * 6.0;
         let top_area: f64 = {
             let m = &r.cover;
-            let q = |i: u32| { let i = i as usize * 3; DVec3::new(m.positions[i] as f64, m.positions[i + 1] as f64, m.positions[i + 2] as f64) };
-            m.indices.chunks(3).filter(|t| m.normals[t[0] as usize * 3 + 1] > 0.5).map(|t| {
-                let (a, b, c) = (q(t[0]), q(t[1]), q(t[2]));
-                let (a, b, c) = (DVec2::new(a.x, a.z), DVec2::new(b.x, b.z), DVec2::new(c.x, c.z));
-                crate::segment::cross(b - a, c - a).abs() * 0.5
-            }).sum()
+            let q = |i: u32| {
+                let i = i as usize * 3;
+                DVec3::new(
+                    m.positions[i] as f64,
+                    m.positions[i + 1] as f64,
+                    m.positions[i + 2] as f64,
+                )
+            };
+            m.indices
+                .chunks(3)
+                .filter(|t| m.normals[t[0] as usize * 3 + 1] > 0.5)
+                .map(|t| {
+                    let (a, b, c) = (q(t[0]), q(t[1]), q(t[2]));
+                    let (a, b, c) = (
+                        DVec2::new(a.x, a.z),
+                        DVec2::new(b.x, b.z),
+                        DVec2::new(c.x, c.z),
+                    );
+                    crate::segment::cross(b - a, c - a).abs() * 0.5
+                })
+                .sum()
         };
         assert!((top_area - plan_area).abs() < 1e-6, "{top_area}");
     }
@@ -704,19 +993,29 @@ mod tests {
 
     #[test]
     fn shed_over_l_has_one_plane_and_infill_walls() {
-        let p = RoofParams { pitch: 10.0, ..params(RoofShape::Shed) };
+        let p = RoofParams {
+            pitch: 10.0,
+            ..params(RoofShape::Shed)
+        };
         let r = build_roof(&p, Some(&l_shape()));
         assert!(r.plan.lines.is_empty());
         assert!(r.plan.arrow.is_some());
         let k = 10f64.to_radians().tan();
         // Highest point is above the far wall (y = 10) plus the overhang slope.
-        assert!((r.ridge_height - (10.5 * k + 0.1 / 10f64.to_radians().cos())).abs() < 1e-9, "{}", r.ridge_height);
+        assert!(
+            (r.ridge_height - (10.5 * k + 0.1 / 10f64.to_radians().cos())).abs() < 1e-9,
+            "{}",
+            r.ridge_height
+        );
         assert!(mesh_volume(&r.gables) > 0.0);
     }
 
     #[test]
     fn non_orthogonal_outline_uses_bounding_rectangle() {
-        let tri: Vec<DVec2> = [(0.0, 0.0), (6.0, 0.0), (0.0, 4.0)].iter().map(|&(x, y)| DVec2::new(x, y)).collect();
+        let tri: Vec<DVec2> = [(0.0, 0.0), (6.0, 0.0), (0.0, 4.0)]
+            .iter()
+            .map(|&(x, y)| DVec2::new(x, y))
+            .collect();
         let r = build_roof(&params(RoofShape::Hip), Some(&tri));
         let (min, max) = r.cover.bounds().unwrap();
         assert!((max.x - min.x - 7.0).abs() < 1e-6 && (max.z - min.z - 5.0).abs() < 1e-6);

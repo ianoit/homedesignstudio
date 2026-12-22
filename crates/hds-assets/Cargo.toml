@@ -1,0 +1,23 @@
+[package]
+name = "hds-assets"
+description = "3D asset import (glTF/GLB, OBJ, STL, COLLADA/DAE, KMZ/ZIP, converters), normalisation, thumbnails and the local asset library."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+hds-geometry.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+glam.workspace = true
+zip.workspace = true
+ts-rs.workspace = true
+gltf = { version = "1.4", default-features = false, features = ["utils", "names"] }
+tobj = { version = "4", default-features = false }
+roxmltree = "0.21"
+sha2 = "0.10"
+base64 = "0.22"
+png = "0.18"
+zune-jpeg = "0.5"

@@ -12,7 +12,8 @@ use crate::scene::{build_all, level_specs, ScenePatch};
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
-    #[ts(type = "number")] pub revision: u64,
+    #[ts(type = "number")]
+    pub revision: u64,
     pub document: Document,
     pub rooms: Vec<Room>,
     pub stairs: Vec<crate::stairs::StairInfo>,
@@ -21,6 +22,8 @@ pub struct Snapshot {
     pub items: Vec<crate::furnishing::PlanItem>,
     /// Lamps that are switched on.
     pub lights: Vec<crate::furnishing::LightInfo>,
+    /// Imported models whose data is missing (items show as outlines).
+    pub missing_assets: Vec<String>,
     pub can_undo: bool,
     pub can_redo: bool,
     pub undo_label: Option<String>,
@@ -46,6 +49,8 @@ pub struct Engine {
     rooms: BTreeMap<LevelId, Vec<Room>>,
     /// Last emitted spec groups by group key.
     emitted: HashMap<String, Emitted>,
+    /// Imported model data (by asset id) for `document.assets`.
+    assets: crate::Assets,
 }
 
 impl Engine {
@@ -58,9 +63,35 @@ impl Engine {
             path,
             rooms: BTreeMap::new(),
             emitted: HashMap::new(),
+            assets: crate::Assets::new(),
         };
         e.recompute_rooms(None);
         e
+    }
+
+    /// Open a document together with its imported model data.
+    pub fn with_assets(doc: Document, path: Option<PathBuf>, assets: crate::Assets) -> Self {
+        let mut e = Self::new(doc, path);
+        e.assets = assets;
+        e
+    }
+
+    /// Make model data available (before placing it, or after loading).
+    /// Items already using it are rebuilt on the next scene patch.
+    pub fn insert_asset(&mut self, id: String, model: std::sync::Arc<hds_assets::Model>) {
+        self.assets.insert(id, model);
+    }
+    pub fn assets(&self) -> &crate::Assets {
+        &self.assets
+    }
+    /// Ids in `document.assets` whose model data is not loaded.
+    pub fn missing_assets(&self) -> Vec<String> {
+        self.doc
+            .assets
+            .keys()
+            .filter(|k| !self.assets.contains_key(*k))
+            .cloned()
+            .collect()
     }
 
     pub fn document(&self) -> &Document {
@@ -86,9 +117,15 @@ impl Engine {
             document: self.doc.clone(),
             rooms: self.rooms().cloned().collect(),
             stairs: crate::stairs::all_stairs(&self.doc),
-            roofs: self.doc.roofs.values().map(|r| crate::scene::roof_info(&self.doc, r)).collect(),
-            items: crate::furnishing::plan_items(&self.doc),
+            roofs: self
+                .doc
+                .roofs
+                .values()
+                .map(|r| crate::scene::roof_info(&self.doc, r))
+                .collect(),
+            items: crate::furnishing::plan_items(&self.doc, &self.assets),
             lights: crate::furnishing::lights(&self.doc),
+            missing_assets: self.missing_assets(),
             can_undo: self.history.can_undo(),
             can_redo: self.history.can_redo(),
             undo_label: self.history.undo_label().map(Into::into),
@@ -129,7 +166,10 @@ impl Engine {
         self.dirty = true;
         self.recompute_rooms(affected.as_ref());
         let scene = self.scene_patch(affected.as_ref());
-        Update { snapshot: self.snapshot(), scene }
+        Update {
+            snapshot: self.snapshot(),
+            scene,
+        }
     }
 
     fn recompute_rooms(&mut self, levels: Option<&BTreeSet<LevelId>>) {
@@ -155,7 +195,7 @@ impl Engine {
         let mut specs = Vec::new();
         for level in self.doc.levels.iter().filter(|l| in_scope(&l.id)) {
             let rooms = self.rooms.get(&level.id).map(Vec::as_slice).unwrap_or(&[]);
-            specs.extend(level_specs(&self.doc, level, rooms));
+            specs.extend(level_specs(&self.doc, level, rooms, &self.assets));
         }
         let mut present = std::collections::HashSet::new();
         let mut changed = Vec::new();
@@ -170,7 +210,9 @@ impl Engine {
         let gone: Vec<String> = self
             .emitted
             .iter()
-            .filter(|(k, e)| (!level_ids.contains(&e.level) || in_scope(&e.level)) && !present.contains(*k))
+            .filter(|(k, e)| {
+                (!level_ids.contains(&e.level) || in_scope(&e.level)) && !present.contains(*k)
+            })
             .map(|(k, _)| k.clone())
             .collect();
         let mut removed: Vec<String> = Vec::new();
@@ -183,7 +225,11 @@ impl Engine {
         let built = build_all(&refs);
         let mut upserts = Vec::new();
         for ((spec, hash), elements) in changed.into_iter().zip(built) {
-            let previous = self.emitted.remove(&spec.key).map(|e| e.outputs).unwrap_or_default();
+            let previous = self
+                .emitted
+                .remove(&spec.key)
+                .map(|e| e.outputs)
+                .unwrap_or_default();
             let mut outputs = Vec::new();
             for el in elements {
                 if el.mesh.is_empty() {
@@ -194,9 +240,20 @@ impl Engine {
             }
             // Outputs that existed before but are empty now must be removed.
             removed.extend(previous.into_iter().filter(|k| !outputs.contains(k)));
-            self.emitted.insert(spec.key.clone(), Emitted { level: spec.level, hash, outputs });
+            self.emitted.insert(
+                spec.key.clone(),
+                Emitted {
+                    level: spec.level,
+                    hash,
+                    outputs,
+                },
+            );
         }
-        ScenePatch { full: false, upserts, removed }
+        ScenePatch {
+            full: false,
+            upserts,
+            removed,
+        }
     }
 }
 
@@ -212,7 +269,9 @@ mod tests {
     use super::*;
     use hds_core::{DVec2, OpeningKind, WallKind};
 
-    fn v(x: f64, y: f64) -> DVec2 { DVec2::new(x, y) }
+    fn v(x: f64, y: f64) -> DVec2 {
+        DVec2::new(x, y)
+    }
 
     fn house() -> (Engine, LevelId) {
         let doc = Document::new("Test");
@@ -220,12 +279,21 @@ mod tests {
         let mut e = Engine::new(doc, None);
         e.full_scene();
         e.execute(Command::AddWalls {
-            level: l, points: vec![v(0.0, 0.0), v(8.0, 0.0), v(8.0, 6.0), v(0.0, 6.0)], closed: true,
-            kind: WallKind::Exterior, thickness: None,
-        }).unwrap();
+            level: l,
+            points: vec![v(0.0, 0.0), v(8.0, 0.0), v(8.0, 6.0), v(0.0, 6.0)],
+            closed: true,
+            kind: WallKind::Exterior,
+            thickness: None,
+        })
+        .unwrap();
         e.execute(Command::AddWalls {
-            level: l, points: vec![v(4.0, 0.0), v(4.0, 6.0)], closed: false, kind: WallKind::Interior, thickness: None,
-        }).unwrap();
+            level: l,
+            points: vec![v(4.0, 0.0), v(4.0, 6.0)],
+            closed: false,
+            kind: WallKind::Interior,
+            thickness: None,
+        })
+        .unwrap();
         (e, l)
     }
 
@@ -235,25 +303,64 @@ mod tests {
         let snap = e.snapshot();
         assert_eq!(snap.rooms.len(), 2);
         let scene = e.full_scene();
-        let walls = scene.upserts.iter().filter(|x| x.key.starts_with("wall:") && !x.key.contains(":left") && !x.key.contains(":right")).count();
-        let floors = scene.upserts.iter().filter(|x| x.key.starts_with("floor:")).count();
+        let walls = scene
+            .upserts
+            .iter()
+            .filter(|x| {
+                x.key.starts_with("wall:") && !x.key.contains(":left") && !x.key.contains(":right")
+            })
+            .count();
+        let floors = scene
+            .upserts
+            .iter()
+            .filter(|x| x.key.starts_with("floor:"))
+            .count();
         assert_eq!(walls, 5);
         assert_eq!(floors, 2);
         // Walls are 3 m tall by default.
-        let (_, max) = scene.upserts.iter().find(|x| x.key.starts_with("wall:")).unwrap().mesh.bounds().unwrap();
+        let (_, max) = scene
+            .upserts
+            .iter()
+            .find(|x| x.key.starts_with("wall:"))
+            .unwrap()
+            .mesh
+            .bounds()
+            .unwrap();
         assert!((max.y - 3.0).abs() < 1e-5);
     }
 
     #[test]
     fn adding_a_window_only_updates_its_wall() {
         let (mut e, _) = house();
-        let wall = e.document().walls.values().find(|w| w.kind == WallKind::Exterior && w.start.y == 0.0 && w.end.y == 0.0).unwrap().id;
-        let up = e.execute(Command::AddOpening { wall, kind: OpeningKind::Window, offset: 1.0, width: None, height: None, sill: None }).unwrap();
+        let wall = e
+            .document()
+            .walls
+            .values()
+            .find(|w| w.kind == WallKind::Exterior && w.start.y == 0.0 && w.end.y == 0.0)
+            .unwrap()
+            .id;
+        let up = e
+            .execute(Command::AddOpening {
+                wall,
+                kind: OpeningKind::Window,
+                offset: 1.0,
+                width: None,
+                height: None,
+                sill: None,
+            })
+            .unwrap();
         let keys: Vec<&str> = up.scene.upserts.iter().map(|x| x.key.as_str()).collect();
         assert!(keys.contains(&format!("wall:{wall}").as_str()));
         // Core + two faces of that one wall, nothing else.
-        assert_eq!(keys.iter().filter(|k| k.starts_with("wall:")).count(), 3, "{keys:?}");
-        assert!(keys.iter().filter(|k| k.starts_with("wall:")).all(|k| k.contains(&wall.to_string())));
+        assert_eq!(
+            keys.iter().filter(|k| k.starts_with("wall:")).count(),
+            3,
+            "{keys:?}"
+        );
+        assert!(keys
+            .iter()
+            .filter(|k| k.starts_with("wall:"))
+            .all(|k| k.contains(&wall.to_string())));
         assert!(keys.iter().any(|k| k.ends_with(":glass")));
         assert!(up.scene.removed.is_empty());
     }
@@ -264,13 +371,27 @@ mod tests {
         let up = e.undo().unwrap(); // remove interior wall
         assert_eq!(up.snapshot.rooms.len(), 1);
         assert!(up.scene.removed.iter().any(|k| k.starts_with("wall:")));
-        assert!(up.scene.removed.iter().filter(|k| k.starts_with("floor:")).count() >= 1);
+        assert!(
+            up.scene
+                .removed
+                .iter()
+                .filter(|k| k.starts_with("floor:"))
+                .count()
+                >= 1
+        );
     }
 
     #[test]
     fn column_generates_prism_of_level_height() {
         let (mut e, l) = house();
-        let up = e.execute(Command::AddColumn { level: l, position: v(2.0, 2.0), size: None, shape: hds_core::ColumnShape::Rectangular }).unwrap();
+        let up = e
+            .execute(Command::AddColumn {
+                level: l,
+                position: v(2.0, 2.0),
+                size: None,
+                shape: hds_core::ColumnShape::Rectangular,
+            })
+            .unwrap();
         assert_eq!(up.scene.upserts.len(), 1);
         let (min, max) = up.scene.upserts[0].mesh.bounds().unwrap();
         assert!((max.y - 3.0).abs() < 1e-5 && min.y.abs() < 1e-5);
@@ -283,37 +404,84 @@ mod tests {
         let s = e.full_scene();
         let doc = e.document();
         // South exterior wall runs (0,0)->(8,0) or reversed; one face is inside.
-        let ext = doc.walls.values().find(|w| w.kind == WallKind::Exterior && w.start.y == 0.0 && w.end.y == 0.0).unwrap();
-        let faces: Vec<&str> = s.upserts.iter()
+        let ext = doc
+            .walls
+            .values()
+            .find(|w| w.kind == WallKind::Exterior && w.start.y == 0.0 && w.end.y == 0.0)
+            .unwrap();
+        let faces: Vec<&str> = s
+            .upserts
+            .iter()
             .filter(|x| x.key.starts_with(&format!("wall:{}:", ext.id)))
-            .map(|x| x.material.as_str()).collect();
+            .map(|x| x.material.as_str())
+            .collect();
         assert_eq!(faces.len(), 2);
-        assert!(faces.contains(&"plaster-exterior") && faces.contains(&"paint-white"), "{faces:?}");
+        assert!(
+            faces.contains(&"plaster-exterior") && faces.contains(&"paint-white"),
+            "{faces:?}"
+        );
         // Interior partition: both faces see rooms.
-        let int = doc.walls.values().find(|w| w.kind == WallKind::Interior).unwrap();
-        assert!(s.upserts.iter().filter(|x| x.key.starts_with(&format!("wall:{}:", int.id))).all(|x| x.material == "paint-white"));
+        let int = doc
+            .walls
+            .values()
+            .find(|w| w.kind == WallKind::Interior)
+            .unwrap();
+        assert!(s
+            .upserts
+            .iter()
+            .filter(|x| x.key.starts_with(&format!("wall:{}:", int.id)))
+            .all(|x| x.material == "paint-white"));
     }
 
     #[test]
     fn stair_cuts_opening_in_floor_above() {
         let (mut e, l) = house();
-        e.execute(Command::AddLevel { name: None, copy_from: Some(l) }).unwrap();
+        e.execute(Command::AddLevel {
+            name: None,
+            copy_from: Some(l),
+        })
+        .unwrap();
         let up = e.document().levels[1].id;
         let floor_area = |e: &mut Engine| -> f64 {
             let s = e.full_scene();
-            s.upserts.iter().filter(|x| x.level == up && x.key.starts_with("floor:")).map(|x| {
-                let m = &x.mesh;
-                let p = |i: u32| { let i = i as usize * 3; hds_geometry::DVec3::new(m.positions[i] as f64, m.positions[i+1] as f64, m.positions[i+2] as f64) };
-                // Top faces only (normal +Y).
-                m.indices.chunks(3).filter(|t| m.normals[t[0] as usize * 3 + 1] > 0.9)
-                    .map(|t| (p(t[1]) - p(t[0])).cross(p(t[2]) - p(t[0])).length() * 0.5).sum::<f64>()
-
-            }).sum()
+            s.upserts
+                .iter()
+                .filter(|x| x.level == up && x.key.starts_with("floor:"))
+                .map(|x| {
+                    let m = &x.mesh;
+                    let p = |i: u32| {
+                        let i = i as usize * 3;
+                        hds_geometry::DVec3::new(
+                            m.positions[i] as f64,
+                            m.positions[i + 1] as f64,
+                            m.positions[i + 2] as f64,
+                        )
+                    };
+                    // Top faces only (normal +Y).
+                    m.indices
+                        .chunks(3)
+                        .filter(|t| m.normals[t[0] as usize * 3 + 1] > 0.9)
+                        .map(|t| (p(t[1]) - p(t[0])).cross(p(t[2]) - p(t[0])).length() * 0.5)
+                        .sum::<f64>()
+                })
+                .sum()
         };
         let before = floor_area(&mut e);
         // Stair inside the left room (x 0..4, y 0..6): 1 m wide, 4.5 m long.
-        let up_patch = e.execute(Command::AddStair { level: l, position: DVec2::new(1.0, 0.8), direction: 90.0, run: 4.5, width: Some(1.0) }).unwrap();
-        assert!(up_patch.scene.upserts.iter().any(|x| x.key.starts_with("stair:")));
+        let up_patch = e
+            .execute(Command::AddStair {
+                level: l,
+                position: DVec2::new(1.0, 0.8),
+                direction: 90.0,
+                run: 4.5,
+                width: Some(1.0),
+            })
+            .unwrap();
+        assert!(up_patch
+            .scene
+            .upserts
+            .iter()
+            .any(|x| x.key.starts_with("stair:")));
         assert_eq!(up_patch.snapshot.stairs.len(), 1);
         let after = floor_area(&mut e);
         assert!((before - after - 4.5).abs() < 1e-3, "{before} -> {after}");
@@ -322,10 +490,21 @@ mod tests {
     #[test]
     fn multi_level_elevation() {
         let (mut e, l) = house();
-        e.execute(Command::AddLevel { name: None, copy_from: Some(l) }).unwrap();
+        e.execute(Command::AddLevel {
+            name: None,
+            copy_from: Some(l),
+        })
+        .unwrap();
         let s = e.full_scene();
         let upper = e.document().levels[1].id;
-        let (min, _) = s.upserts.iter().find(|x| x.level == upper && x.key.starts_with("wall:")).unwrap().mesh.bounds().unwrap();
+        let (min, _) = s
+            .upserts
+            .iter()
+            .find(|x| x.level == upper && x.key.starts_with("wall:"))
+            .unwrap()
+            .mesh
+            .bounds()
+            .unwrap();
         assert!((min.y - 3.12).abs() < 1e-4, "{}", min.y);
         assert_eq!(e.snapshot().rooms.len(), 4);
     }
@@ -333,18 +512,36 @@ mod tests {
     #[test]
     fn auto_roof_sits_on_walls_and_covers_footprint() {
         let (mut e, l) = house();
-        let up = e.execute(Command::AutoRoof { level: l, shape: hds_core::RoofShape::Gable }).unwrap();
-        let cover = up.scene.upserts.iter().find(|x| x.key.starts_with("roof:") && !x.key.ends_with(":gables")).unwrap();
+        let up = e
+            .execute(Command::AutoRoof {
+                level: l,
+                shape: hds_core::RoofShape::Gable,
+            })
+            .unwrap();
+        let cover = up
+            .scene
+            .upserts
+            .iter()
+            .find(|x| x.key.starts_with("roof:") && !x.key.ends_with(":gables"))
+            .unwrap();
         let (min, max) = cover.mesh.bounds().unwrap();
         // 8.15 x 6.15 outer faces + 0.5 overhang each side.
-        assert!((max.x - min.x - 9.15).abs() < 1e-4 && (max.z - min.z - 7.15).abs() < 1e-4, "{min:?} {max:?}");
+        assert!(
+            (max.x - min.x - 9.15).abs() < 1e-4 && (max.z - min.z - 7.15).abs() < 1e-4,
+            "{min:?} {max:?}"
+        );
         // Eaves start below the wall top (3 m) and the ridge is above it.
         let k = 30f64.to_radians().tan();
         let drop = 0.12 / 30f64.to_radians().cos();
         assert!((max.y - (3.0 + 3.075 * k + drop)).abs() < 1e-4, "{}", max.y);
         // The underside rests on the wall top: lowest point is the eave, below 3 m.
         assert!((min.y - (3.0 - 0.5 * k)).abs() < 1e-4, "{}", min.y);
-        let gables = up.scene.upserts.iter().find(|x| x.key.ends_with(":gables")).unwrap();
+        let gables = up
+            .scene
+            .upserts
+            .iter()
+            .find(|x| x.key.ends_with(":gables"))
+            .unwrap();
         assert_eq!(gables.material, "plaster-exterior");
         assert!(!gables.mesh.indices.is_empty());
     }
@@ -352,40 +549,130 @@ mod tests {
     #[test]
     fn rotated_roof_follows_rotation() {
         let (mut e, l) = house();
-        e.execute(Command::AddRoof { level: l, center: v(0.0, 0.0), size: v(10.0, 4.0), rotation: 90.0, shape: hds_core::RoofShape::Flat }).unwrap();
+        e.execute(Command::AddRoof {
+            level: l,
+            center: v(0.0, 0.0),
+            size: v(10.0, 4.0),
+            rotation: 90.0,
+            shape: hds_core::RoofShape::Flat,
+        })
+        .unwrap();
         let s = e.full_scene();
-        let (min, max) = s.upserts.iter().find(|x| x.key.starts_with("roof:") && !x.key.ends_with(":gables")).unwrap().mesh.bounds().unwrap();
+        let (min, max) = s
+            .upserts
+            .iter()
+            .find(|x| x.key.starts_with("roof:") && !x.key.ends_with(":gables"))
+            .unwrap()
+            .mesh
+            .bounds()
+            .unwrap();
         // Rotated 90°: the 11 m length now runs along plan y (3D z).
-        assert!((max.z - min.z - 11.0).abs() < 1e-4 && (max.x - min.x - 5.0).abs() < 1e-4, "{min:?} {max:?}");
+        assert!(
+            (max.z - min.z - 11.0).abs() < 1e-4 && (max.x - min.x - 5.0).abs() < 1e-4,
+            "{min:?} {max:?}"
+        );
     }
 
     #[test]
     fn balcony_railing_skips_edge_against_wall() {
         let (mut e, l) = house();
         // 3 x 1.5 balcony in front of the south wall (y = 0), outside.
-        let up = e.execute(Command::AddBalcony { level: l, kind: hds_core::BalconyKind::Balcony, center: v(4.0, -0.075 - 0.75), size: v(3.0, 1.5), rotation: 0.0 }).unwrap();
-        let rail = up.scene.upserts.iter().find(|x| x.key.ends_with(":railing")).unwrap_or_else(|| panic!("{:?}", up.scene.upserts.iter().map(|x| (&x.key, x.mesh.indices.len())).collect::<Vec<_>>()));
+        let up = e
+            .execute(Command::AddBalcony {
+                level: l,
+                kind: hds_core::BalconyKind::Balcony,
+                center: v(4.0, -0.075 - 0.75),
+                size: v(3.0, 1.5),
+                rotation: 0.0,
+            })
+            .unwrap();
+        let rail = up
+            .scene
+            .upserts
+            .iter()
+            .find(|x| x.key.ends_with(":railing"))
+            .unwrap_or_else(|| {
+                panic!(
+                    "{:?}",
+                    up.scene
+                        .upserts
+                        .iter()
+                        .map(|x| (&x.key, x.mesh.indices.len()))
+                        .collect::<Vec<_>>()
+                )
+            });
         let (min, max) = rail.mesh.bounds().unwrap();
         // Rails stay away from the wall (y > -0.1 would be the wall face).
         assert!(max.z < -0.075 - 0.02 + 0.03, "{max:?}");
         assert!(min.z < -1.5 && (max.y - 1.0 - 0.02).abs() < 0.03);
-        let terrace = e.execute(Command::AddBalcony { level: l, kind: hds_core::BalconyKind::Terrace, center: v(4.0, 8.0), size: v(3.0, 2.0), rotation: 0.0 }).unwrap();
-        assert!(terrace.scene.upserts.iter().any(|x| x.key.starts_with("balcony:")));
-        assert!(!terrace.scene.upserts.iter().any(|x| x.key.ends_with(":railing")), "terraces have no railing by default");
+        let terrace = e
+            .execute(Command::AddBalcony {
+                level: l,
+                kind: hds_core::BalconyKind::Terrace,
+                center: v(4.0, 8.0),
+                size: v(3.0, 2.0),
+                rotation: 0.0,
+            })
+            .unwrap();
+        assert!(terrace
+            .scene
+            .upserts
+            .iter()
+            .any(|x| x.key.starts_with("balcony:")));
+        assert!(
+            !terrace
+                .scene
+                .upserts
+                .iter()
+                .any(|x| x.key.ends_with(":railing")),
+            "terraces have no railing by default"
+        );
     }
 
     #[test]
     fn facade_style_recolours_frames_and_walls() {
         let (mut e, _) = house();
-        let wall = e.document().walls.values().find(|w| w.kind == WallKind::Exterior).unwrap().id;
-        e.execute(Command::AddOpening { wall, kind: OpeningKind::GarageDoor, offset: 2.0, width: None, height: None, sill: None }).unwrap();
-        let up = e.execute(Command::ApplyFacadeStyle { style: hds_core::FacadeStyle::Industrial, roofs: true }).unwrap();
-        let frame = up.scene.upserts.iter().find(|x| x.key.ends_with(":frame")).unwrap();
+        let wall = e
+            .document()
+            .walls
+            .values()
+            .find(|w| w.kind == WallKind::Exterior)
+            .unwrap()
+            .id;
+        e.execute(Command::AddOpening {
+            wall,
+            kind: OpeningKind::GarageDoor,
+            offset: 2.0,
+            width: None,
+            height: None,
+            sill: None,
+        })
+        .unwrap();
+        let up = e
+            .execute(Command::ApplyFacadeStyle {
+                style: hds_core::FacadeStyle::Industrial,
+                roofs: true,
+            })
+            .unwrap();
+        let frame = up
+            .scene
+            .upserts
+            .iter()
+            .find(|x| x.key.ends_with(":frame"))
+            .unwrap();
         assert_eq!(frame.material, "metal-black");
         assert!(up.scene.upserts.iter().any(|x| x.material == "brick-red"));
-        let leaf = up.scene.upserts.iter().find(|x| x.key.ends_with(":leaf")).unwrap();
+        let leaf = up
+            .scene
+            .upserts
+            .iter()
+            .find(|x| x.key.ends_with(":leaf"))
+            .unwrap();
         let (min, max) = leaf.mesh.bounds().unwrap();
-        assert!(min.y.abs() < 1e-5 && (max.y - 2.15).abs() < 1e-4, "{min:?} {max:?}");
+        assert!(
+            min.y.abs() < 1e-5 && (max.y - 2.15).abs() < 1e-4,
+            "{min:?} {max:?}"
+        );
     }
 
     #[test]
@@ -395,10 +682,25 @@ mod tests {
         let mut e = Engine::new(doc, None);
         e.execute(Command::AddWalls {
             level: l,
-            points: vec![v(0.0, 0.0), v(10.0, 0.0), v(10.0, 4.0), v(4.0, 4.0), v(4.0, 10.0), v(0.0, 10.0)],
-            closed: true, kind: WallKind::Exterior, thickness: None,
-        }).unwrap();
-        let up = e.execute(Command::AutoRoof { level: l, shape: hds_core::RoofShape::Hip }).unwrap();
+            points: vec![
+                v(0.0, 0.0),
+                v(10.0, 0.0),
+                v(10.0, 4.0),
+                v(4.0, 4.0),
+                v(4.0, 10.0),
+                v(0.0, 10.0),
+            ],
+            closed: true,
+            kind: WallKind::Exterior,
+            thickness: None,
+        })
+        .unwrap();
+        let up = e
+            .execute(Command::AutoRoof {
+                level: l,
+                shape: hds_core::RoofShape::Hip,
+            })
+            .unwrap();
         let roof = up.snapshot.document.roofs.values().next().unwrap();
         let outline = roof.outline.as_ref().expect("L-shaped outline");
         assert_eq!(outline.len(), 6);
@@ -410,7 +712,12 @@ mod tests {
         assert!(info.lines.len() >= 6, "{:?}", info.lines);
         // The 3D roof covers only the L (plus overhang), not its bounding box:
         // nothing above the empty corner of the bounding box.
-        let cover = up.scene.upserts.iter().find(|x| x.key == format!("roof:{}", roof.id)).unwrap();
+        let cover = up
+            .scene
+            .upserts
+            .iter()
+            .find(|x| x.key == format!("roof:{}", roof.id))
+            .unwrap();
         let p = &cover.mesh.positions;
         let in_notch = p.chunks(3).any(|q| q[0] > 5.0 && q[2] > 5.0);
         assert!(!in_notch);
@@ -423,17 +730,42 @@ mod tests {
         let mut e = Engine::new(doc, None);
         e.execute(Command::AddWalls {
             level: l,
-            points: vec![v(0.0, 0.0), v(10.0, 0.0), v(10.0, 4.0), v(4.0, 4.0), v(4.0, 10.0), v(0.0, 10.0)],
-            closed: true, kind: WallKind::Exterior, thickness: None,
-        }).unwrap();
-        e.execute(Command::AutoRoof { level: l, shape: hds_core::RoofShape::Shed }).unwrap();
+            points: vec![
+                v(0.0, 0.0),
+                v(10.0, 0.0),
+                v(10.0, 4.0),
+                v(4.0, 4.0),
+                v(4.0, 10.0),
+                v(0.0, 10.0),
+            ],
+            closed: true,
+            kind: WallKind::Exterior,
+            thickness: None,
+        })
+        .unwrap();
+        e.execute(Command::AutoRoof {
+            level: l,
+            shape: hds_core::RoofShape::Shed,
+        })
+        .unwrap();
         let before = e.snapshot().roofs[0].walls.clone();
         let id = e.document().roofs.keys().next().copied().unwrap();
-        let up = e.execute(Command::UpdateRoof { id, patch: hds_core::commands::RoofPatch { turn_ridge: true, ..Default::default() } }).unwrap();
+        let up = e
+            .execute(Command::UpdateRoof {
+                id,
+                patch: hds_core::commands::RoofPatch {
+                    turn_ridge: true,
+                    ..Default::default()
+                },
+            })
+            .unwrap();
         let after = &up.snapshot.roofs[0].walls;
         assert_eq!(before.len(), after.len());
         for p in &before {
-            assert!(after.iter().any(|q| q.distance(*p) < 1e-6), "{p:?} missing from {after:?}");
+            assert!(
+                after.iter().any(|q| q.distance(*p) < 1e-6),
+                "{p:?} missing from {after:?}"
+            );
         }
     }
 }

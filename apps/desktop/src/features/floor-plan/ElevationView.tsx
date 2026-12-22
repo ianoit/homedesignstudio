@@ -19,6 +19,7 @@ import { useEditor, type PlanView } from '../../stores/editor';
 import { useProject, type SceneEntry } from '../../stores/project';
 import { formatLength } from '../../lib/units';
 import { MaterialPool, buildGeometry } from '../../lib/materials3d';
+import { useAssetTextures } from '../../lib/assetTextures';
 import { OPENING_WIDTH } from './PlanEditor';
 
 type ElevView = Exclude<PlanView, 'plan'>;
@@ -105,6 +106,7 @@ export function ElevationView({ view }: { view: ElevView }) {
   const doc = useProject((s) => s.snapshot?.document);
   const scene = useProject((s) => s.scene);
   const sceneVersion = useProject((s) => s.sceneVersion);
+  useAssetTextures((s) => s.version); // re-render when an imported texture has loaded
   const run = useProject((s) => s.run);
   const { tool, selection, select, snapGrid } = useEditor();
   const unit = doc?.settings.displayUnit ?? 'meters';

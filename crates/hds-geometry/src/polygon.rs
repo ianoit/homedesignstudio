@@ -116,7 +116,11 @@ pub fn offset_per_edge(poly: &[DVec2], outward: &[f64]) -> Option<Vec<DVec2>> {
             let a = poly[i];
             let b = poly[(i + 1) % n];
             let d = (b - a).normalize_or_zero();
-            let inn = if ccw { DVec2::new(-d.y, d.x) } else { DVec2::new(d.y, -d.x) };
+            let inn = if ccw {
+                DVec2::new(-d.y, d.x)
+            } else {
+                DVec2::new(d.y, -d.x)
+            };
             (a + inn * inward[i], d)
         })
         .collect();
@@ -144,15 +148,25 @@ pub fn split_convex(poly: &[DVec2], p: DVec2, d: DVec2) -> (Vec<DVec2>, Vec<DVec
         // Points within EPS of the line belong to both sides; a crossing is
         // only inserted between points clearly on opposite sides.
         const EPS: f64 = 1e-12;
-        if sa >= -EPS { left.push(a); }
-        if sa <= EPS { right.push(a); }
+        if sa >= -EPS {
+            left.push(a);
+        }
+        if sa <= EPS {
+            right.push(a);
+        }
         if (sa > EPS && sb < -EPS) || (sa < -EPS && sb > EPS) {
             let x = a + (b - a) * (sa / (sa - sb));
             left.push(x);
             right.push(x);
         }
     }
-    let clean = |v: Vec<DVec2>| if v.len() >= 3 && area(&v) > 1e-10 { v } else { Vec::new() };
+    let clean = |v: Vec<DVec2>| {
+        if v.len() >= 3 && area(&v) > 1e-10 {
+            v
+        } else {
+            Vec::new()
+        }
+    };
     (clean(left), clean(right))
 }
 
@@ -184,7 +198,10 @@ pub fn subtract_convex(subject: &[DVec2], clip: &[DVec2]) -> Vec<Vec<DVec2>> {
 /// concave and may extend beyond `poly`.
 pub fn subtract_polygons(poly: &[DVec2], cuts: &[Vec<DVec2>]) -> Vec<Vec<DVec2>> {
     let tri = |p: &[DVec2]| -> Vec<Vec<DVec2>> {
-        crate::triangulate::triangulate(p).chunks(3).map(|t| t.iter().map(|&i| p[i as usize]).collect()).collect()
+        crate::triangulate::triangulate(p)
+            .chunks(3)
+            .map(|t| t.iter().map(|&i| p[i as usize]).collect())
+            .collect()
     };
     let mut pieces = tri(poly);
     for cut in cuts {
@@ -208,7 +225,13 @@ pub fn subtract_polygons(poly: &[DVec2], cuts: &[Vec<DVec2>]) -> Vec<Vec<DVec2>>
 /// Parts of segment `a-b` (as parameter intervals) split at every crossing
 /// with the edges of `polys`, keeping those whose probe point passes `keep`.
 /// The probe is the interval midpoint nudged by `nudge` (a plan offset).
-pub fn split_segment_by(a: DVec2, b: DVec2, polys: &[&[DVec2]], nudge: DVec2, keep: impl Fn(DVec2) -> bool) -> Vec<(DVec2, DVec2)> {
+pub fn split_segment_by(
+    a: DVec2,
+    b: DVec2,
+    polys: &[&[DVec2]],
+    nudge: DVec2,
+    keep: impl Fn(DVec2) -> bool,
+) -> Vec<(DVec2, DVec2)> {
     let mut ts = vec![0.0, 1.0];
     for poly in polys {
         for i in 0..poly.len() {
@@ -244,7 +267,11 @@ pub fn inset_per_edge(poly: &[DVec2], offsets: &[f64]) -> Option<Vec<DVec2>> {
             let a = poly[i];
             let b = poly[(i + 1) % n];
             let d = (b - a).normalize_or_zero();
-            let inward = if ccw { DVec2::new(-d.y, d.x) } else { DVec2::new(d.y, -d.x) };
+            let inward = if ccw {
+                DVec2::new(-d.y, d.x)
+            } else {
+                DVec2::new(d.y, -d.x)
+            };
             (a + inward * offsets[i], d)
         })
         .collect();
@@ -277,7 +304,11 @@ pub fn interior_point(poly: &[DVec2]) -> DVec2 {
     let tris = crate::triangulate::triangulate(poly);
     let mut best = (0.0, c);
     for t in tris.chunks(3) {
-        let (a, b, d) = (poly[t[0] as usize], poly[t[1] as usize], poly[t[2] as usize]);
+        let (a, b, d) = (
+            poly[t[0] as usize],
+            poly[t[1] as usize],
+            poly[t[2] as usize],
+        );
         let ar = cross(b - a, d - a).abs() * 0.5;
         if ar > best.0 {
             best = (ar, (a + b + d) / 3.0);
@@ -291,7 +322,12 @@ mod tests {
     use super::*;
 
     fn square(s: f64) -> Vec<DVec2> {
-        vec![DVec2::new(0.0, 0.0), DVec2::new(s, 0.0), DVec2::new(s, s), DVec2::new(0.0, s)]
+        vec![
+            DVec2::new(0.0, 0.0),
+            DVec2::new(s, 0.0),
+            DVec2::new(s, s),
+            DVec2::new(0.0, s),
+        ]
     }
 
     #[test]
@@ -305,8 +341,12 @@ mod tests {
     #[test]
     fn l_shape_area() {
         let l = vec![
-            DVec2::new(0.0, 0.0), DVec2::new(4.0, 0.0), DVec2::new(4.0, 2.0),
-            DVec2::new(2.0, 2.0), DVec2::new(2.0, 4.0), DVec2::new(0.0, 4.0),
+            DVec2::new(0.0, 0.0),
+            DVec2::new(4.0, 0.0),
+            DVec2::new(4.0, 2.0),
+            DVec2::new(2.0, 2.0),
+            DVec2::new(2.0, 4.0),
+            DVec2::new(0.0, 4.0),
         ];
         assert!((area(&l) - 12.0).abs() < 1e-12);
         assert!(contains_point(&l, interior_point(&l)));
@@ -323,7 +363,12 @@ mod tests {
     fn subtract_rect_from_square_touching_edge() {
         let sq = square(4.0);
         // Hole flush with the left edge and sticking out of it.
-        let cut = vec![DVec2::new(-1.0, 1.0), DVec2::new(1.0, 1.0), DVec2::new(1.0, 3.0), DVec2::new(-1.0, 3.0)];
+        let cut = vec![
+            DVec2::new(-1.0, 1.0),
+            DVec2::new(1.0, 1.0),
+            DVec2::new(1.0, 3.0),
+            DVec2::new(-1.0, 3.0),
+        ];
         let pieces = subtract_polygons(&sq, &[cut]);
         let a: f64 = pieces.iter().map(|p| area(p)).sum();
         assert!((a - (16.0 - 2.0)).abs() < 1e-9, "{a}");
@@ -332,12 +377,20 @@ mod tests {
     #[test]
     fn subtract_l_shape_from_concave_room() {
         let l = vec![
-            DVec2::new(0.0, 0.0), DVec2::new(6.0, 0.0), DVec2::new(6.0, 3.0),
-            DVec2::new(3.0, 3.0), DVec2::new(3.0, 6.0), DVec2::new(0.0, 6.0),
+            DVec2::new(0.0, 0.0),
+            DVec2::new(6.0, 0.0),
+            DVec2::new(6.0, 3.0),
+            DVec2::new(3.0, 3.0),
+            DVec2::new(3.0, 6.0),
+            DVec2::new(0.0, 6.0),
         ];
         let cut = vec![
-            DVec2::new(1.0, 1.0), DVec2::new(5.0, 1.0), DVec2::new(5.0, 2.0),
-            DVec2::new(2.0, 2.0), DVec2::new(2.0, 5.0), DVec2::new(1.0, 5.0),
+            DVec2::new(1.0, 1.0),
+            DVec2::new(5.0, 1.0),
+            DVec2::new(5.0, 2.0),
+            DVec2::new(2.0, 2.0),
+            DVec2::new(2.0, 5.0),
+            DVec2::new(1.0, 5.0),
         ];
         let pieces = subtract_polygons(&l, std::slice::from_ref(&cut));
         let a: f64 = pieces.iter().map(|p| area(p)).sum();
@@ -346,9 +399,22 @@ mod tests {
 
     #[test]
     fn subtraction_is_exact_with_float_noise() {
-        let room = vec![DVec2::new(0.075, 0.07500000000000018), DVec2::new(3.95, 0.075), DVec2::new(3.95, 5.925), DVec2::new(0.07500000000000018, 5.925)];
-        let cut = vec![DVec2::new(0.5, 0.8), DVec2::new(0.5000000000000002, 5.3), DVec2::new(1.5000000000000002, 5.3), DVec2::new(1.5, 0.8)];
-        let a: f64 = subtract_polygons(&room, &[cut]).iter().map(|p| area(p)).sum();
+        let room = vec![
+            DVec2::new(0.075, 0.07500000000000018),
+            DVec2::new(3.95, 0.075),
+            DVec2::new(3.95, 5.925),
+            DVec2::new(0.07500000000000018, 5.925),
+        ];
+        let cut = vec![
+            DVec2::new(0.5, 0.8),
+            DVec2::new(0.5000000000000002, 5.3),
+            DVec2::new(1.5000000000000002, 5.3),
+            DVec2::new(1.5, 0.8),
+        ];
+        let a: f64 = subtract_polygons(&room, &[cut])
+            .iter()
+            .map(|p| area(p))
+            .sum();
         assert!((a - (area(&room) - 4.5)).abs() < 1e-9, "{a}");
     }
 
@@ -361,8 +427,11 @@ mod tests {
     #[test]
     fn simplify_removes_collinear() {
         let p = vec![
-            DVec2::new(0.0, 0.0), DVec2::new(1.0, 0.0), DVec2::new(2.0, 0.0),
-            DVec2::new(2.0, 2.0), DVec2::new(0.0, 2.0),
+            DVec2::new(0.0, 0.0),
+            DVec2::new(1.0, 0.0),
+            DVec2::new(2.0, 0.0),
+            DVec2::new(2.0, 2.0),
+            DVec2::new(0.0, 2.0),
         ];
         assert_eq!(simplify(&p, 1e-6).len(), 4);
     }

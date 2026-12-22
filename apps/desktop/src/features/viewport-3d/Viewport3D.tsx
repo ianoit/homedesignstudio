@@ -13,6 +13,7 @@ import { useEditor, type CameraPreset } from '../../stores/editor';
 import { useCurrentLevel } from '../../stores/selectors';
 import type { Document, LightInfo, Vec2 } from '../../types/model';
 import { MaterialPool, buildGeometry } from '../../lib/materials3d';
+import { useAssetTextures } from '../../lib/assetTextures';
 import { FURNITURE_MIME, placementPose } from '../../lib/furniture';
 import { gizmoResult, itemBase, pickLamps, screenToPlan, selectionForElement } from '../../lib/scene3d';
 import { placeFurniture } from '../project/selection';
@@ -248,6 +249,7 @@ function Sun({ center, radius, night }: { center: THREE.Vector3; radius: number;
 export function Viewport3D() {
   const scene = useProject((s) => s.scene);
   const sceneVersion = useProject((s) => s.sceneVersion);
+  useAssetTextures((s) => s.version); // re-render when an imported texture has loaded
   const doc = useProject((s) => s.snapshot?.document);
   const rooms = useProject((s) => s.snapshot?.rooms);
   const { selection, select, showCeilings, cutAbove, night } = useEditor();

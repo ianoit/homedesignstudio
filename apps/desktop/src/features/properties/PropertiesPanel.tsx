@@ -8,11 +8,15 @@ import { LengthField, NumberField, ReadOnly, Row, Section, SelectField, TextFiel
 import { formatArea, formatLength } from '../../lib/units';
 import { FACADE_STYLES, ROOF_SHAPES, ROOM_KINDS, type Balcony, type BalconyPatch, type FacadeStyle, type Roof, type RoofPatch, type RoofShape, type Document, type LengthUnit, type Annotation, type AnnotationKind, type Column, type ColumnPatch, type ElementSet, type Material, type Stair, type StairInfo, type StairPatch, type Opening, type OpeningPatch, type Room, type Wall, type Furniture, type FurniturePatch, type Fence, type FencePatch, type Structure, type StructurePatch, FENCE_STYLES } from '../../types/model';
 import { catalogItem } from '../../lib/furniture';
+import { useLibrary } from '../../stores/library';
+import { AssetDetails, SizeFields } from '../assets/AssetDetails';
+import { openExternal } from '../assets/AssetLibrary';
 import { deleteSelection, duplicateSelection } from '../project/selection';
 
 export function PropertiesPanel() {
   const snapshot = useProject((s) => s.snapshot);
   const selection = useEditor((s) => s.selection);
+  const libraryAsset = useLibrary((s) => (selection?.type === 'libraryAsset' ? s.entries.find((e) => e.id === selection.id) : undefined));
   if (!snapshot) return null;
   const doc = snapshot.document;
   const unit = doc.settings.displayUnit;
@@ -33,6 +37,7 @@ export function PropertiesPanel() {
   else if (selection?.type === 'furniture' && doc.furniture[selection.id]) body = <FurnitureProps f={doc.furniture[selection.id]} doc={doc} unit={unit} />;
   else if (selection?.type === 'fence' && doc.fences[selection.id]) body = <FenceProps f={doc.fences[selection.id]} doc={doc} unit={unit} />;
   else if (selection?.type === 'structure' && doc.structures[selection.id]) body = <StructureProps s={doc.structures[selection.id]} doc={doc} unit={unit} />;
+  else if (libraryAsset) body = <AssetDetails entry={libraryAsset} unit={unit} />;
   return <div className="flex h-full flex-col overflow-y-auto" data-testid="properties">{body}</div>;
 }
 
@@ -50,7 +55,7 @@ const WALL_CATS = ['paint', 'concrete', 'brick', 'stone', 'wood', 'ceramic', 'ma
 
 function materialOptions(doc: Document, categories?: string[]) {
   return Object.values(doc.materials)
-    .filter((m) => !categories || categories.includes(m.category))
+    .filter((m) => m.category !== 'imported' && (!categories || categories.includes(m.category)))
     .map((m) => ({ value: m.id, label: m.name }));
 }
 
@@ -573,17 +578,77 @@ function ItemActions({ what }: { what: string }) {
   );
 }
 
+/** Stable empty list for store selectors (a new [] each time would loop). */
+const NO_CLASHES: string[] = [];
+
 const MOUNT_ELEVATION = {
   floor: { label: 'Raised by', hint: 'Height of the bottom above the floor.' },
   wall: { label: 'Bottom above floor', hint: 'Height of the bottom edge above the floor.' },
   ceiling: { label: 'Gap below ceiling', hint: 'Distance between the top of the item and the ceiling.' },
 } as const;
 
+function ImportedProps({ f, doc, unit }: { f: Furniture; doc: Document; unit: LengthUnit }) {
+  const run = useProject((s) => s.run);
+  const patch = (p: FurniturePatch) => run({ type: 'updateFurniture', id: f.id, patch: p });
+  const asset = f.asset ? doc.assets[f.asset] : undefined;
+  const missing = useProject((s) => !!f.asset && !!s.snapshot?.missingAssets.includes(f.asset));
+  const clashes = useProject((s) => s.snapshot?.items.find((i) => i.id === f.id)?.clashes ?? NO_CLASHES);
+  const clashNames = clashes.map((id) => (id === 'wall' ? 'a wall' : id === 'column' ? 'a column' : doc.furniture[id]?.name ?? 'an item'));
+  const native = asset?.nativeSize;
+  const isNative = !!native && native.every((v, i) => Math.abs(v - f.size[i]) < 1e-6);
+  return (
+    <>
+      <Section title="Imported model">
+        <TextField label="Name" value={f.name} onCommit={(v) => patch({ name: v })} />
+        {missing && (
+          <p className="mb-2 rounded-md bg-[#fdecec] px-2 py-1.5 text-[12px] text-[#a12f2f]" data-testid="asset-missing">
+            The model data is missing from this project file, so only its outline is shown.
+          </p>
+        )}
+        {clashes.length > 0 && (
+          <p className="mb-2 rounded-md bg-[#fdecec] px-2 py-1.5 text-[12px] text-[#a12f2f]" data-testid="clash-warning">
+            Runs into {[...new Set(clashNames)].join(', ')}.
+          </p>
+        )}
+        <SizeFields size={f.size} unit={unit} onCommit={(size) => patch({ size })} />
+        {native && <button className="btn mb-2 w-full" disabled={isNative} onClick={() => patch({ size: native })}>Reset to model size</button>}
+        <LengthField label="Raised by" value={f.elevation} unit={unit} hint="Height of the bottom above the floor." onCommit={(v) => patch({ elevation: v })} />
+      </Section>
+      {asset && (
+        <Section title="Source">
+          <ReadOnly label="Model" value={asset.name} />
+          <ReadOnly label="File" value={asset.fileName} />
+          <ReadOnly label="Licence" value={asset.license} />
+          {asset.author && <ReadOnly label="Author" value={asset.author} />}
+          {asset.sourceUrl && <button className="link mb-2 text-[12px]" onClick={() => openExternal(asset.sourceUrl!)}>Open the source page</button>}
+          <ReadOnly label="Triangles" value={asset.triangles.toLocaleString()} />
+        </Section>
+      )}
+      <Section title="Position">
+        <LengthField label="X" value={f.position[0]} unit={unit} onCommit={(v) => patch({ position: [v, f.position[1]] })} />
+        <LengthField label="Y" value={f.position[1]} unit={unit} onCommit={(v) => patch({ position: [f.position[0], v] })} />
+        <NumberField label="Rotation" value={f.rotation} suffix="°" onCommit={(v) => patch({ rotation: v })} />
+        <div className="flex gap-2 pb-2">
+          <button className="btn flex-1" onClick={() => patch({ rotation: (f.rotation + 270) % 360 })} title="[">↺ 90°</button>
+          <button className="btn flex-1" onClick={() => patch({ rotation: (f.rotation + 90) % 360 })} title="]">↻ 90°</button>
+        </div>
+      </Section>
+      <TransferSection doc={doc} from={f.level} elements={{ furniture: [f.id] }} />
+      <ItemActions what="item" />
+    </>
+  );
+}
+
 function FurnitureProps({ f, doc, unit }: { f: Furniture; doc: Document; unit: LengthUnit }) {
+  if (f.kind === 'imported') return <ImportedProps f={f} doc={doc} unit={unit} />;
+  return <CatalogFurnitureProps f={f} doc={doc} unit={unit} />;
+}
+
+function CatalogFurnitureProps({ f, doc, unit }: { f: Furniture; doc: Document; unit: LengthUnit }) {
   const run = useProject((s) => s.run);
   const patch = (p: FurniturePatch) => run({ type: 'updateFurniture', id: f.id, patch: p });
   const c = catalogItem(f.kind);
-  const clashes = useProject((s) => s.snapshot?.items.find((i) => i.id === f.id)?.clashes ?? []);
+  const clashes = useProject((s) => s.snapshot?.items.find((i) => i.id === f.id)?.clashes ?? NO_CLASHES);
   const clashNames = clashes.map((id) => (id === 'wall' ? 'a wall' : id === 'column' ? 'a column' : doc.furniture[id]?.name ?? 'an item'));
   const [w, d, h] = f.size;
   const isDefault = c.size.every((v, i) => Math.abs(v - f.size[i]) < 1e-6);

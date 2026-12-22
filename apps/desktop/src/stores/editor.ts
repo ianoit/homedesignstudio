@@ -1,6 +1,7 @@
 /** Editor UI state (tools, view, selection). Not part of the saved project. */
 import { create } from 'zustand';
-import type { FenceStyle, FurnitureKind, Id, Vec2, WallKind } from '../types/model';
+import type { FenceStyle, Id, Vec2, WallKind } from '../types/model';
+import type { PlaceKey } from '../lib/furniture';
 
 export type Tool =
   | 'select' | 'wall' | 'room' | 'door' | 'window' | 'opening' | 'column' | 'stair' | 'roof' | 'balcony' | 'garageDoor'
@@ -23,6 +24,8 @@ export type Selection =
   | { type: 'furniture'; id: Id }
   | { type: 'fence'; id: Id }
   | { type: 'structure'; id: Id }
+  /** An asset in the library (not in the project): shows its details. */
+  | { type: 'libraryAsset'; id: string }
   | null;
 
 interface EditorState {
@@ -47,13 +50,15 @@ interface EditorState {
   planView: PlanView;
   /** Balcony tool: balcony (railings) or terrace. */
   balconyKind: 'balcony' | 'terrace';
-  /** Furniture tool: the catalog item being placed. */
-  furnitureKind: FurnitureKind | null;
+  /** Furniture tool: the catalog item or library asset being placed. */
+  furnitureKind: PlaceKey | null;
   fenceStyle: FenceStyle;
   /** 3D view: night lighting (lamps visible, sun down). */
   night: boolean;
   /** Catalog item currently being dragged from the library (for previews). */
-  dragFurniture: FurnitureKind | null;
+  dragFurniture: PlaceKey | null;
+  /** Furniture tab: built-in catalog or the imported-model library. */
+  furnitureSource: 'catalog' | 'library';
   setTool: (t: Tool) => void;
   setViewMode: (m: ViewMode) => void;
   setLevel: (id: Id | null) => void;
@@ -84,6 +89,7 @@ export const useEditor = create<EditorState>((set) => ({
   fenceStyle: 'picket',
   night: false,
   dragFurniture: null,
+  furnitureSource: 'catalog',
   setTool: (tool) => set({ tool, measure: null }),
   setViewMode: (viewMode) => set({ viewMode }),
   setLevel: (levelId) => set({ levelId, selection: null }),

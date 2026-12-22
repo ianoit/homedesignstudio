@@ -4,9 +4,9 @@
 //! collinear overlaps are resolved into a planar graph; dangling edges are
 //! pruned; bounded faces of the graph are rooms. Each room reports both its
 //! centreline polygon and its net (inner face of wall) polygon.
-use hds_geometry::DVec2;
 use hds_geometry::polygon;
 use hds_geometry::segment::{point_segment_distance, project_param, segment_intersection};
+use hds_geometry::DVec2;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -28,25 +28,31 @@ pub struct Segment {
 #[serde(rename_all = "camelCase")]
 pub struct DetectedRoom {
     /// Centreline boundary, counter-clockwise (math orientation), simplified.
-    #[ts(as = "Vec<[f64; 2]>")] pub boundary: Vec<DVec2>,
+    #[ts(as = "Vec<[f64; 2]>")]
+    pub boundary: Vec<DVec2>,
     /// Net floor polygon bounded by the inner wall faces.
-    #[ts(as = "Vec<[f64; 2]>")] pub inner: Vec<DVec2>,
+    #[ts(as = "Vec<[f64; 2]>")]
+    pub inner: Vec<DVec2>,
     pub gross_area: f64,
     pub net_area: f64,
     /// Perimeter of the net polygon.
     pub perimeter: f64,
     /// Axis-aligned extents of the net polygon (length along x, width along y).
-    #[ts(as = "[f64; 2]")] pub size: DVec2,
+    #[ts(as = "[f64; 2]")]
+    pub size: DVec2,
     /// A point inside the room (label anchor).
-    #[ts(as = "[f64; 2]")] pub interior_point: DVec2,
+    #[ts(as = "[f64; 2]")]
+    pub interior_point: DVec2,
     /// Sources (wall indices) bounding this room, deduplicated.
     pub sources: Vec<usize>,
     /// Free-standing wall loops inside the room (centreline outlines).
     #[serde(default)]
-    #[ts(as = "Vec<Vec<[f64; 2]>>")] pub holes: Vec<Vec<DVec2>>,
+    #[ts(as = "Vec<Vec<[f64; 2]>>")]
+    pub holes: Vec<Vec<DVec2>>,
     /// The same islands measured to the outer face of their walls.
     #[serde(default)]
-    #[ts(as = "Vec<Vec<[f64; 2]>>")] pub inner_holes: Vec<Vec<DVec2>>,
+    #[ts(as = "Vec<Vec<[f64; 2]>>")]
+    pub inner_holes: Vec<Vec<DVec2>>,
 }
 
 struct Graph {
@@ -65,14 +71,20 @@ struct NodeIndex {
 
 impl NodeIndex {
     fn cell(p: DVec2) -> (i64, i64) {
-        ((p.x / NODE_EPS).floor() as i64, (p.y / NODE_EPS).floor() as i64)
+        (
+            (p.x / NODE_EPS).floor() as i64,
+            (p.y / NODE_EPS).floor() as i64,
+        )
     }
     fn get_or_insert(&mut self, p: DVec2) -> usize {
         let (cx, cy) = Self::cell(p);
         for dx in -1..=1 {
             for dy in -1..=1 {
                 if let Some(list) = self.cells.get(&(cx + dx, cy + dy)) {
-                    if let Some(&i) = list.iter().find(|&&i| self.nodes[i].distance(p) <= NODE_EPS) {
+                    if let Some(&i) = list
+                        .iter()
+                        .find(|&&i| self.nodes[i].distance(p) <= NODE_EPS)
+                    {
                         return i;
                     }
                 }
@@ -96,7 +108,10 @@ impl SegmentGrid {
     fn new(segs: &[Segment]) -> Self {
         // Cell size from the average segment length keeps buckets small.
         let avg = segs.iter().map(|s| s.a.distance(s.b)).sum::<f64>() / segs.len().max(1) as f64;
-        let mut g = SegmentGrid { size: avg.max(0.5), cells: HashMap::new() };
+        let mut g = SegmentGrid {
+            size: avg.max(0.5),
+            cells: HashMap::new(),
+        };
         for (i, s) in segs.iter().enumerate() {
             for c in g.covered(s) {
                 g.cells.entry(c).or_default().push(i);
@@ -107,13 +122,25 @@ impl SegmentGrid {
     fn covered(&self, s: &Segment) -> impl Iterator<Item = (i64, i64)> {
         let lo = s.a.min(s.b) - DVec2::splat(NODE_EPS * 2.0);
         let hi = s.a.max(s.b) + DVec2::splat(NODE_EPS * 2.0);
-        let (x0, y0) = ((lo.x / self.size).floor() as i64, (lo.y / self.size).floor() as i64);
-        let (x1, y1) = ((hi.x / self.size).floor() as i64, (hi.y / self.size).floor() as i64);
+        let (x0, y0) = (
+            (lo.x / self.size).floor() as i64,
+            (lo.y / self.size).floor() as i64,
+        );
+        let (x1, y1) = (
+            (hi.x / self.size).floor() as i64,
+            (hi.y / self.size).floor() as i64,
+        );
         (x0..=x1).flat_map(move |x| (y0..=y1).map(move |y| (x, y)))
     }
     /// Indices of segments that may touch `segs[i]`, sorted and unique.
     fn candidates(&self, segs: &[Segment], i: usize) -> Vec<usize> {
-        let mut out: Vec<usize> = self.covered(&segs[i]).filter_map(|c| self.cells.get(&c)).flatten().copied().filter(|&j| j != i).collect();
+        let mut out: Vec<usize> = self
+            .covered(&segs[i])
+            .filter_map(|c| self.cells.get(&c))
+            .flatten()
+            .copied()
+            .filter(|&j| j != i)
+            .collect();
         out.sort_unstable();
         out.dedup();
         out
@@ -143,7 +170,10 @@ fn build_graph(segs: &[Segment]) -> Graph {
             }
         }
         ts.sort_by(|x, y| x.partial_cmp(y).unwrap());
-        let pts: Vec<usize> = ts.iter().map(|t| index.get_or_insert(s.a + (s.b - s.a) * *t)).collect();
+        let pts: Vec<usize> = ts
+            .iter()
+            .map(|t| index.get_or_insert(s.a + (s.b - s.a) * *t))
+            .collect();
         for w in pts.windows(2) {
             let (u, v) = (w[0].min(w[1]), w[0].max(w[1]));
             if u == v {
@@ -158,7 +188,10 @@ fn build_graph(segs: &[Segment]) -> Graph {
             }
         }
     }
-    Graph { nodes: index.nodes, edges }
+    Graph {
+        nodes: index.nodes,
+        edges,
+    }
 }
 
 fn prune_dangling(g: &mut Graph) {
@@ -176,11 +209,20 @@ fn prune_dangling(g: &mut Graph) {
     }
 }
 
-struct Face { comp: usize, area: f64, poly: Vec<DVec2>, edges: Vec<usize> }
+struct Face {
+    comp: usize,
+    area: f64,
+    poly: Vec<DVec2>,
+    edges: Vec<usize>,
+}
 
 /// Planar faces of the wall graph plus, for each positive face, the indices
 /// of the negative faces (outer outlines of other components) inside it.
-struct Analysis { g: Graph, faces: Vec<Face>, islands: Vec<Vec<usize>> }
+struct Analysis {
+    g: Graph,
+    faces: Vec<Face>,
+    islands: Vec<Vec<usize>>,
+}
 
 fn analyse(segs: &[Segment]) -> Analysis {
     let mut g = build_graph(segs);
@@ -204,9 +246,15 @@ fn analyse(segs: &[Segment]) -> Analysis {
     let mut parent: Vec<usize> = (0..n).collect();
     fn find(p: &mut [usize], x: usize) -> usize {
         let mut r = x;
-        while p[r] != r { r = p[r]; }
+        while p[r] != r {
+            r = p[r];
+        }
         let mut c = x;
-        while p[c] != r { let nx = p[c]; p[c] = r; c = nx; }
+        while p[c] != r {
+            let nx = p[c];
+            p[c] = r;
+            c = nx;
+        }
         r
     }
     for e in &g.edges {
@@ -243,7 +291,12 @@ fn analyse(segs: &[Segment]) -> Analysis {
             if area.abs() < MIN_ROOM_AREA {
                 continue;
             }
-            faces.push(Face { comp: find(&mut parent, s), area, poly, edges: face_edges });
+            faces.push(Face {
+                comp: find(&mut parent, s),
+                area,
+                poly,
+                edges: face_edges,
+            });
         }
     }
     // Each negative face is the outer outline of a component. If it sits
@@ -254,7 +307,9 @@ fn analyse(segs: &[Segment]) -> Analysis {
         let host = faces
             .iter()
             .enumerate()
-            .filter(|(_, h)| h.area > 0.0 && h.comp != f.comp && polygon::contains_point(&h.poly, probe))
+            .filter(|(_, h)| {
+                h.area > 0.0 && h.comp != f.comp && polygon::contains_point(&h.poly, probe)
+            })
             .min_by(|a, b| a.1.area.partial_cmp(&b.1.area).unwrap())
             .map(|(i, _)| i);
         if let Some(h) = host {
@@ -301,7 +356,8 @@ pub fn detect_rooms(segs: &[Segment]) -> Vec<DetectedRoom> {
         for &i in &islands[k] {
             let isl = &faces[i];
             let grow: Vec<f64> = isl.edges.iter().map(|&e| g.edges[e].2 * 0.5).collect();
-            let grown = polygon::offset_per_edge(&isl.poly, &grow).unwrap_or_else(|| isl.poly.clone());
+            let grown =
+                polygon::offset_per_edge(&isl.poly, &grow).unwrap_or_else(|| isl.poly.clone());
             holes.push(polygon::simplify(&isl.poly, 1e-6));
             inner_holes.push(polygon::simplify(&grown, 1e-6));
         }
@@ -309,14 +365,25 @@ pub fn detect_rooms(segs: &[Segment]) -> Vec<DetectedRoom> {
         let hole_net: f64 = inner_holes.iter().map(|h| polygon::area(h)).sum();
         let hole_perim: f64 = inner_holes.iter().map(|h| polygon::perimeter(h)).sum();
         let (min, max) = polygon::bbox(&inner);
-        let mut sources: Vec<usize> = f.edges.iter().chain(islands[k].iter().flat_map(|&i| faces[i].edges.iter())).map(|&e| g.edges[e].3).collect();
+        let mut sources: Vec<usize> = f
+            .edges
+            .iter()
+            .chain(islands[k].iter().flat_map(|&i| faces[i].edges.iter()))
+            .map(|&e| g.edges[e].3)
+            .collect();
         sources.sort_unstable();
         sources.dedup();
         // Label point: inside the floor and outside every island.
         let mut label = polygon::interior_point(&inner);
-        if inner_holes.iter().any(|h| polygon::contains_point(h, label)) {
+        if inner_holes
+            .iter()
+            .any(|h| polygon::contains_point(h, label))
+        {
             let pieces = polygon::subtract_polygons(&inner, &inner_holes);
-            if let Some(big) = pieces.iter().max_by(|a, b| polygon::area(a).partial_cmp(&polygon::area(b)).unwrap()) {
+            if let Some(big) = pieces
+                .iter()
+                .max_by(|a, b| polygon::area(a).partial_cmp(&polygon::area(b)).unwrap())
+            {
                 label = polygon::centroid(big);
             }
         }
@@ -341,11 +408,21 @@ mod tests {
     use super::*;
 
     fn s(a: (f64, f64), b: (f64, f64), t: f64) -> Segment {
-        Segment { a: DVec2::new(a.0, a.1), b: DVec2::new(b.0, b.1), thickness: t, source: 0 }
+        Segment {
+            a: DVec2::new(a.0, a.1),
+            b: DVec2::new(b.0, b.1),
+            thickness: t,
+            source: 0,
+        }
     }
 
     fn rect(x0: f64, y0: f64, x1: f64, y1: f64, t: f64) -> Vec<Segment> {
-        vec![s((x0, y0), (x1, y0), t), s((x1, y0), (x1, y1), t), s((x1, y1), (x0, y1), t), s((x0, y1), (x0, y0), t)]
+        vec![
+            s((x0, y0), (x1, y0), t),
+            s((x1, y0), (x1, y1), t),
+            s((x1, y1), (x0, y1), t),
+            s((x0, y1), (x0, y0), t),
+        ]
     }
 
     #[test]
@@ -382,13 +459,24 @@ mod tests {
 
     #[test]
     fn open_shape_has_no_room() {
-        let segs = vec![s((0.0, 0.0), (4.0, 0.0), 0.1), s((4.0, 0.0), (4.0, 4.0), 0.1), s((4.0, 4.0), (0.0, 4.0), 0.1)];
+        let segs = vec![
+            s((0.0, 0.0), (4.0, 0.0), 0.1),
+            s((4.0, 0.0), (4.0, 4.0), 0.1),
+            s((4.0, 4.0), (0.0, 4.0), 0.1),
+        ];
         assert!(detect_rooms(&segs).is_empty());
     }
 
     #[test]
     fn l_shaped_room() {
-        let pts = [(0.0, 0.0), (6.0, 0.0), (6.0, 3.0), (3.0, 3.0), (3.0, 6.0), (0.0, 6.0)];
+        let pts = [
+            (0.0, 0.0),
+            (6.0, 0.0),
+            (6.0, 3.0),
+            (3.0, 3.0),
+            (3.0, 6.0),
+            (0.0, 6.0),
+        ];
         let segs: Vec<Segment> = (0..6).map(|i| s(pts[i], pts[(i + 1) % 6], 0.0)).collect();
         let rooms = detect_rooms(&segs);
         assert_eq!(rooms.len(), 1);
@@ -407,16 +495,26 @@ mod tests {
         assert!((closet.gross_area - 4.0).abs() < 1e-9);
         assert_eq!(big.holes.len(), 1);
         assert!((big.gross_area - 60.0).abs() < 1e-9);
-        assert!((big.net_area - (7.8 * 7.8 - 2.2 * 2.2)).abs() < 1e-9, "{}", big.net_area);
-        assert!(!polygon::contains_point(&big.inner_holes[0], big.interior_point));
+        assert!(
+            (big.net_area - (7.8 * 7.8 - 2.2 * 2.2)).abs() < 1e-9,
+            "{}",
+            big.net_area
+        );
+        assert!(!polygon::contains_point(
+            &big.inner_holes[0],
+            big.interior_point
+        ));
     }
 
     #[test]
     fn wall_split_by_collinear_pieces() {
         // Bottom edge made of two collinear walls.
         let segs = vec![
-            s((0.0, 0.0), (2.0, 0.0), 0.1), s((2.0, 0.0), (4.0, 0.0), 0.1),
-            s((4.0, 0.0), (4.0, 3.0), 0.1), s((4.0, 3.0), (0.0, 3.0), 0.1), s((0.0, 3.0), (0.0, 0.0), 0.1),
+            s((0.0, 0.0), (2.0, 0.0), 0.1),
+            s((2.0, 0.0), (4.0, 0.0), 0.1),
+            s((4.0, 0.0), (4.0, 3.0), 0.1),
+            s((4.0, 3.0), (0.0, 3.0), 0.1),
+            s((0.0, 3.0), (0.0, 0.0), 0.1),
         ];
         let rooms = detect_rooms(&segs);
         assert_eq!(rooms.len(), 1);
@@ -464,7 +562,14 @@ mod tests {
     #[test]
     fn outer_outline_of_l_shaped_house_is_at_outer_wall_faces() {
         // L-shape: 10 x 4 plus 4 x 6 wing, with an inner partition.
-        let pts = [(0.0, 0.0), (10.0, 0.0), (10.0, 4.0), (4.0, 4.0), (4.0, 10.0), (0.0, 10.0)];
+        let pts = [
+            (0.0, 0.0),
+            (10.0, 0.0),
+            (10.0, 4.0),
+            (4.0, 4.0),
+            (4.0, 10.0),
+            (0.0, 10.0),
+        ];
         let mut segs: Vec<Segment> = (0..6).map(|i| s(pts[i], pts[(i + 1) % 6], 0.2)).collect();
         segs.push(s((0.0, 4.0), (4.0, 4.0), 0.1));
         let out = outer_outlines(&segs);
@@ -474,7 +579,11 @@ mod tests {
         assert!(polygon::signed_area(o) > 0.0);
         // Area of the L grown by 0.1 on every side.
         let expected = 10.2 * 4.2 + 4.2 * 6.0;
-        assert!((polygon::area(o) - expected).abs() < 1e-9, "{}", polygon::area(o));
+        assert!(
+            (polygon::area(o) - expected).abs() < 1e-9,
+            "{}",
+            polygon::area(o)
+        );
     }
 
     #[test]

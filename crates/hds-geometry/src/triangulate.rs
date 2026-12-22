@@ -38,8 +38,13 @@ pub fn triangulate(poly: &[DVec2]) -> Vec<u32> {
                 continue; // reflex or degenerate
             }
             let blocked = idx.iter().any(|&j| {
-                j != ia && j != ib && j != ic && point_in_triangle(poly[j], a, b, c)
-                    && poly[j] != a && poly[j] != b && poly[j] != c
+                j != ia
+                    && j != ib
+                    && j != ic
+                    && point_in_triangle(poly[j], a, b, c)
+                    && poly[j] != a
+                    && poly[j] != b
+                    && poly[j] != c
             });
             if blocked {
                 continue;
@@ -54,7 +59,11 @@ pub fn triangulate(poly: &[DVec2]) -> Vec<u32> {
             let m = idx.len();
             let (mut best, mut best_cr) = (0, f64::INFINITY);
             for i in 0..m {
-                let (a, b, c) = (poly[idx[(i + m - 1) % m]], poly[idx[i]], poly[idx[(i + 1) % m]]);
+                let (a, b, c) = (
+                    poly[idx[(i + m - 1) % m]],
+                    poly[idx[i]],
+                    poly[idx[(i + 1) % m]],
+                );
                 let cr = cross(b - a, c - b).abs();
                 if cr < best_cr {
                     best_cr = cr;
@@ -99,16 +108,25 @@ pub fn bridge_holes(outer: &[DVec2], holes: &[Vec<DVec2>]) -> Vec<DVec2> {
         mb.partial_cmp(&ma).unwrap()
     });
     for (hi, h) in hs.iter().enumerate() {
-        let mi = (0..h.len()).max_by(|&i, &j| h[i].x.partial_cmp(&h[j].x).unwrap()).unwrap();
+        let mi = (0..h.len())
+            .max_by(|&i, &j| h[i].x.partial_cmp(&h[j].x).unwrap())
+            .unwrap();
         let m = h[mi];
         // Candidate polygon vertices ordered by distance; take the first one
         // whose bridge segment crosses no edge.
         let mut cands: Vec<usize> = (0..poly.len()).collect();
-        cands.sort_by(|&a, &b| poly[a].distance(m).partial_cmp(&poly[b].distance(m)).unwrap());
+        cands.sort_by(|&a, &b| {
+            poly[a]
+                .distance(m)
+                .partial_cmp(&poly[b].distance(m))
+                .unwrap()
+        });
         let others: Vec<&Vec<DVec2>> = hs.iter().skip(hi + 1).collect();
         let crosses = |p: DVec2| -> bool {
             let edges = |pts: &[DVec2]| -> Vec<(DVec2, DVec2)> {
-                (0..pts.len()).map(|i| (pts[i], pts[(i + 1) % pts.len()])).collect()
+                (0..pts.len())
+                    .map(|i| (pts[i], pts[(i + 1) % pts.len()]))
+                    .collect()
             };
             let mut all = edges(&poly);
             all.extend(edges(h));
@@ -122,7 +140,9 @@ pub fn bridge_holes(outer: &[DVec2], holes: &[Vec<DVec2>]) -> Vec<DVec2> {
                 proper_intersect(p, m, a, b)
             })
         };
-        let Some(pi) = cands.into_iter().find(|&i| !crosses(poly[i])) else { continue };
+        let Some(pi) = cands.into_iter().find(|&i| !crosses(poly[i])) else {
+            continue;
+        };
         let mut merged = Vec::with_capacity(poly.len() + h.len() + 2);
         merged.extend_from_slice(&poly[..=pi]);
         for k in 0..=h.len() {
@@ -139,7 +159,8 @@ fn proper_intersect(p1: DVec2, p2: DVec2, q1: DVec2, q2: DVec2) -> bool {
     let d2 = cross(q2 - q1, p2 - q1);
     let d3 = cross(p2 - p1, q1 - p1);
     let d4 = cross(p2 - p1, q2 - p1);
-    ((d1 > 1e-12 && d2 < -1e-12) || (d1 < -1e-12 && d2 > 1e-12)) && ((d3 > 1e-12 && d4 < -1e-12) || (d3 < -1e-12 && d4 > 1e-12))
+    ((d1 > 1e-12 && d2 < -1e-12) || (d1 < -1e-12 && d2 > 1e-12))
+        && ((d3 > 1e-12 && d4 < -1e-12) || (d3 < -1e-12 && d4 > 1e-12))
 }
 
 #[cfg(test)]
@@ -150,7 +171,11 @@ mod tests {
     fn tri_area(poly: &[DVec2], t: &[u32]) -> f64 {
         t.chunks(3)
             .map(|c| {
-                let (a, b, d) = (poly[c[0] as usize], poly[c[1] as usize], poly[c[2] as usize]);
+                let (a, b, d) = (
+                    poly[c[0] as usize],
+                    poly[c[1] as usize],
+                    poly[c[2] as usize],
+                );
                 cross(b - a, d - a) * 0.5
             })
             .sum()
@@ -159,8 +184,12 @@ mod tests {
     #[test]
     fn concave_polygon_area_preserved() {
         let l = vec![
-            DVec2::new(0.0, 0.0), DVec2::new(4.0, 0.0), DVec2::new(4.0, 2.0),
-            DVec2::new(2.0, 2.0), DVec2::new(2.0, 4.0), DVec2::new(0.0, 4.0),
+            DVec2::new(0.0, 0.0),
+            DVec2::new(4.0, 0.0),
+            DVec2::new(4.0, 2.0),
+            DVec2::new(2.0, 2.0),
+            DVec2::new(2.0, 4.0),
+            DVec2::new(0.0, 4.0),
         ];
         let t = triangulate(&l);
         assert_eq!(t.len(), 12);
@@ -169,17 +198,41 @@ mod tests {
 
     #[test]
     fn square_with_hole_area() {
-        let outer = vec![DVec2::new(0.0, 0.0), DVec2::new(10.0, 0.0), DVec2::new(10.0, 10.0), DVec2::new(0.0, 10.0)];
-        let h1 = vec![DVec2::new(2.0, 2.0), DVec2::new(4.0, 2.0), DVec2::new(4.0, 5.0), DVec2::new(2.0, 5.0)];
-        let h2 = vec![DVec2::new(6.0, 6.0), DVec2::new(8.0, 6.0), DVec2::new(8.0, 8.0), DVec2::new(6.0, 8.0)];
+        let outer = vec![
+            DVec2::new(0.0, 0.0),
+            DVec2::new(10.0, 0.0),
+            DVec2::new(10.0, 10.0),
+            DVec2::new(0.0, 10.0),
+        ];
+        let h1 = vec![
+            DVec2::new(2.0, 2.0),
+            DVec2::new(4.0, 2.0),
+            DVec2::new(4.0, 5.0),
+            DVec2::new(2.0, 5.0),
+        ];
+        let h2 = vec![
+            DVec2::new(6.0, 6.0),
+            DVec2::new(8.0, 6.0),
+            DVec2::new(8.0, 8.0),
+            DVec2::new(6.0, 8.0),
+        ];
         let merged = bridge_holes(&outer, &[h1, h2]);
         let t = triangulate(&merged);
-        assert!((tri_area(&merged, &t) - (100.0 - 6.0 - 4.0)).abs() < 1e-9, "{}", tri_area(&merged, &t));
+        assert!(
+            (tri_area(&merged, &t) - (100.0 - 6.0 - 4.0)).abs() < 1e-9,
+            "{}",
+            tri_area(&merged, &t)
+        );
     }
 
     #[test]
     fn clockwise_input_gives_ccw_triangles() {
-        let sq = vec![DVec2::new(0.0, 0.0), DVec2::new(0.0, 1.0), DVec2::new(1.0, 1.0), DVec2::new(1.0, 0.0)];
+        let sq = vec![
+            DVec2::new(0.0, 0.0),
+            DVec2::new(0.0, 1.0),
+            DVec2::new(1.0, 1.0),
+            DVec2::new(1.0, 0.0),
+        ];
         let t = triangulate(&sq);
         assert!(tri_area(&sq, &t) > 0.99);
     }

@@ -6,6 +6,8 @@ import { FURNITURE_CATALOG } from '../types/catalog.generated';
 import type { CatalogItem, FurnitureCategory, FurnitureKind, Vec2, Wall } from '../types/model';
 import { add, dot, normalize, scale, sub } from './vec';
 import { snapToGrid } from './snap';
+import { libraryEntry } from '../stores/library';
+import type { AssetEntry } from '../types/model';
 
 /** MIME type of furniture drags from the library (payload: the furniture kind). */
 export const FURNITURE_MIME = 'application/x-hds-furniture';
@@ -28,10 +30,33 @@ export function catalogItem(kind: FurnitureKind): CatalogItem {
   return c;
 }
 
+/** Something that can be placed: a catalog kind or `asset:<library id>`. */
+export type PlaceKey = FurnitureKind | `asset:${string}`;
+export const assetKey = (id: string): PlaceKey => `asset:${id}`;
+export const assetIdOf = (k: PlaceKey | null | undefined): string | null => (k && k.startsWith('asset:') ? k.slice(6) : null);
+
+/** A library asset as a catalog-like item at its library size. */
+export function assetItem(e: AssetEntry): CatalogItem {
+  const [nw, nd] = e.nativeSize;
+  const sx = nw > 1e-9 ? e.size[0] / nw : 1;
+  const sy = nd > 1e-9 ? e.size[1] / nd : 1;
+  const symbol = e.symbol.length ? e.symbol.map((poly) => poly.map(([x, y]) => [x * sx, y * sy] as [number, number])) : catalogItem('imported').symbol.map((poly) => poly.map(([x, y]) => [x * e.size[0], y * e.size[1]] as [number, number]));
+  return { ...catalogItem('imported'), name: e.name, size: e.size, symbol, tags: e.tags.join(' ') };
+}
+
+/** Catalog item, or the library asset behind an `asset:` key. */
+export function placeableItem(key: PlaceKey): CatalogItem {
+  const id = assetIdOf(key);
+  if (id === null) return catalogItem(key as FurnitureKind);
+  const e = libraryEntry(id);
+  return e ? assetItem(e) : catalogItem('imported');
+}
+
 /** Items matching every word of `query` (name, category, tags) in `category`. */
 export function searchCatalog(query: string, category: FurnitureCategory | 'all' = 'all'): CatalogItem[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   return FURNITURE_CATALOG.filter((c) => {
+    if (!c.listed) return false;
     if (category !== 'all' && c.category !== category) return false;
     const hay = `${c.name} ${c.category} ${c.tags}`.toLowerCase();
     return words.every((w) => hay.includes(w));
@@ -103,15 +128,15 @@ export function snapToWall(
 }
 
 /** Where a new catalog item goes. */
-export interface Pose { kind: FurnitureKind; position: Vec2; rotation: number }
+export interface Pose { kind: PlaceKey; position: Vec2; rotation: number }
 
 /**
  * Pose of a catalog item dropped at `raw`: against the nearest wall face when
  * one is close (back to the wall), otherwise on the grid. `free` (Alt) skips
  * both. `minTolerance` widens the wall catch zone at low zoom.
  */
-export function placementPose(kind: FurnitureKind, raw: Vec2, walls: Wall[], opts: { free?: boolean; gridSize?: number | null; minTolerance?: number } = {}): Pose {
-  const c = catalogItem(kind);
+export function placementPose(kind: PlaceKey, raw: Vec2, walls: Wall[], opts: { free?: boolean; gridSize?: number | null; minTolerance?: number } = {}): Pose {
+  const c = placeableItem(kind);
   if (!opts.free && c.mount !== 'ceiling') {
     const tolerance = Math.max(c.mount === 'wall' ? 0.6 : 0.3, opts.minTolerance ?? 0);
     const s = snapToWall(raw, 0, [c.size[0], c.size[1]], walls, { tolerance, orient: 'backToWall' });

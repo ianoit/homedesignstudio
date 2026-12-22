@@ -8,23 +8,89 @@ use crate::model::*;
 
 /// One entity's state transition. `None` means "does not exist".
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "entity", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "entity",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum Change {
-    Wall { id: WallId, before: Option<Wall>, after: Option<Wall> },
-    Opening { id: OpeningId, before: Option<Opening>, after: Option<Opening> },
-    RoomTag { id: RoomTagId, before: Option<RoomTag>, after: Option<RoomTag> },
-    Column { id: ColumnId, before: Option<Column>, after: Option<Column> },
-    Annotation { id: AnnotationId, before: Option<Annotation>, after: Option<Annotation> },
-    Stair { id: StairId, before: Option<Stair>, after: Option<Stair> },
-    Roof { id: RoofId, before: Option<Roof>, after: Option<Roof> },
-    Balcony { id: BalconyId, before: Option<Balcony>, after: Option<Balcony> },
-    Furniture { id: FurnitureId, before: Option<Furniture>, after: Option<Furniture> },
-    Fence { id: FenceId, before: Option<Fence>, after: Option<Fence> },
-    Structure { id: StructureId, before: Option<Structure>, after: Option<Structure> },
-    Material { id: String, before: Option<Material>, after: Option<Material> },
-    Levels { before: Vec<Level>, after: Vec<Level> },
-    Meta { before: ProjectMeta, after: ProjectMeta },
-    Settings { before: Settings, after: Settings },
+    Wall {
+        id: WallId,
+        before: Option<Wall>,
+        after: Option<Wall>,
+    },
+    Opening {
+        id: OpeningId,
+        before: Option<Opening>,
+        after: Option<Opening>,
+    },
+    RoomTag {
+        id: RoomTagId,
+        before: Option<RoomTag>,
+        after: Option<RoomTag>,
+    },
+    Column {
+        id: ColumnId,
+        before: Option<Column>,
+        after: Option<Column>,
+    },
+    Annotation {
+        id: AnnotationId,
+        before: Option<Annotation>,
+        after: Option<Annotation>,
+    },
+    Stair {
+        id: StairId,
+        before: Option<Stair>,
+        after: Option<Stair>,
+    },
+    Roof {
+        id: RoofId,
+        before: Option<Roof>,
+        after: Option<Roof>,
+    },
+    Balcony {
+        id: BalconyId,
+        before: Option<Balcony>,
+        after: Option<Balcony>,
+    },
+    Furniture {
+        id: FurnitureId,
+        before: Option<Furniture>,
+        after: Option<Furniture>,
+    },
+    Fence {
+        id: FenceId,
+        before: Option<Fence>,
+        after: Option<Fence>,
+    },
+    Structure {
+        id: StructureId,
+        before: Option<Structure>,
+        after: Option<Structure>,
+    },
+    Material {
+        id: String,
+        before: Option<Material>,
+        after: Option<Material>,
+    },
+    Asset {
+        id: String,
+        before: Option<ProjectAsset>,
+        after: Option<ProjectAsset>,
+    },
+    Levels {
+        before: Vec<Level>,
+        after: Vec<Level>,
+    },
+    Meta {
+        before: ProjectMeta,
+        after: ProjectMeta,
+    },
+    Settings {
+        before: Settings,
+        after: Settings,
+    },
 }
 
 /// The result of one command: an atomic, invertible set of changes.
@@ -43,32 +109,85 @@ impl ChangeSet {
     /// Apply the `after` (forward) or `before` (backward) side to the document.
     pub fn apply(&self, doc: &mut Document, forward: bool) {
         fn pick<T: Clone>(b: &Option<T>, a: &Option<T>, fwd: bool) -> Option<T> {
-            if fwd { a.clone() } else { b.clone() }
+            if fwd {
+                a.clone()
+            } else {
+                b.clone()
+            }
         }
         for c in &self.changes {
             match c {
-                Change::Wall { id, before, after } => set(&mut doc.walls, *id, pick(before, after, forward)),
-                Change::Opening { id, before, after } => set(&mut doc.openings, *id, pick(before, after, forward)),
-                Change::RoomTag { id, before, after } => set(&mut doc.room_tags, *id, pick(before, after, forward)),
-                Change::Column { id, before, after } => set(&mut doc.columns, *id, pick(before, after, forward)),
-                Change::Annotation { id, before, after } => set(&mut doc.annotations, *id, pick(before, after, forward)),
-                Change::Stair { id, before, after } => set(&mut doc.stairs, *id, pick(before, after, forward)),
-                Change::Roof { id, before, after } => set(&mut doc.roofs, *id, pick(before, after, forward)),
-                Change::Balcony { id, before, after } => set(&mut doc.balconies, *id, pick(before, after, forward)),
-                Change::Furniture { id, before, after } => set(&mut doc.furniture, *id, pick(before, after, forward)),
-                Change::Fence { id, before, after } => set(&mut doc.fences, *id, pick(before, after, forward)),
-                Change::Structure { id, before, after } => set(&mut doc.structures, *id, pick(before, after, forward)),
-                Change::Material { id, before, after } => set(&mut doc.materials, id.clone(), pick(before, after, forward)),
-                Change::Levels { before, after } => doc.levels = if forward { after.clone() } else { before.clone() },
-                Change::Meta { before, after } => doc.meta = if forward { after.clone() } else { before.clone() },
-                Change::Settings { before, after } => doc.settings = if forward { after.clone() } else { before.clone() },
+                Change::Wall { id, before, after } => {
+                    set(&mut doc.walls, *id, pick(before, after, forward))
+                }
+                Change::Opening { id, before, after } => {
+                    set(&mut doc.openings, *id, pick(before, after, forward))
+                }
+                Change::RoomTag { id, before, after } => {
+                    set(&mut doc.room_tags, *id, pick(before, after, forward))
+                }
+                Change::Column { id, before, after } => {
+                    set(&mut doc.columns, *id, pick(before, after, forward))
+                }
+                Change::Annotation { id, before, after } => {
+                    set(&mut doc.annotations, *id, pick(before, after, forward))
+                }
+                Change::Stair { id, before, after } => {
+                    set(&mut doc.stairs, *id, pick(before, after, forward))
+                }
+                Change::Roof { id, before, after } => {
+                    set(&mut doc.roofs, *id, pick(before, after, forward))
+                }
+                Change::Balcony { id, before, after } => {
+                    set(&mut doc.balconies, *id, pick(before, after, forward))
+                }
+                Change::Furniture { id, before, after } => {
+                    set(&mut doc.furniture, *id, pick(before, after, forward))
+                }
+                Change::Fence { id, before, after } => {
+                    set(&mut doc.fences, *id, pick(before, after, forward))
+                }
+                Change::Structure { id, before, after } => {
+                    set(&mut doc.structures, *id, pick(before, after, forward))
+                }
+                Change::Material { id, before, after } => {
+                    set(&mut doc.materials, id.clone(), pick(before, after, forward))
+                }
+                Change::Asset { id, before, after } => {
+                    set(&mut doc.assets, id.clone(), pick(before, after, forward))
+                }
+                Change::Levels { before, after } => {
+                    doc.levels = if forward {
+                        after.clone()
+                    } else {
+                        before.clone()
+                    }
+                }
+                Change::Meta { before, after } => {
+                    doc.meta = if forward {
+                        after.clone()
+                    } else {
+                        before.clone()
+                    }
+                }
+                Change::Settings { before, after } => {
+                    doc.settings = if forward {
+                        after.clone()
+                    } else {
+                        before.clone()
+                    }
+                }
             }
         }
     }
 
     /// Levels whose derived data (rooms, meshes) may be affected. `None`
     /// means "everything" (level stack or settings changed).
-    pub fn affected_levels(&self, doc_before: &Document, doc_after: &Document) -> Option<BTreeSet<LevelId>> {
+    pub fn affected_levels(
+        &self,
+        doc_before: &Document,
+        doc_after: &Document,
+    ) -> Option<BTreeSet<LevelId>> {
         let mut out = BTreeSet::new();
         for c in &self.changes {
             match c {
@@ -84,18 +203,38 @@ impl ChangeSet {
                         }
                     }
                 }
-                Change::RoomTag { before, after, .. } => out.extend(before.iter().chain(after.iter()).map(|t| t.level)),
-                Change::Column { before, after, .. } => out.extend(before.iter().chain(after.iter()).map(|c| c.level)),
-                Change::Annotation { before, after, .. } => out.extend(before.iter().chain(after.iter()).map(|a| a.level)),
-                Change::Roof { before, after, .. } => out.extend(before.iter().chain(after.iter()).map(|r| r.level)),
-                Change::Balcony { before, after, .. } => out.extend(before.iter().chain(after.iter()).map(|b| b.level)),
-                Change::Furniture { before, after, .. } => out.extend(before.iter().chain(after.iter()).map(|f| f.level)),
-                Change::Fence { before, after, .. } => out.extend(before.iter().chain(after.iter()).map(|f| f.level)),
-                Change::Structure { before, after, .. } => out.extend(before.iter().chain(after.iter()).map(|s| s.level)),
-                Change::Meta { .. } => {}
+                Change::RoomTag { before, after, .. } => {
+                    out.extend(before.iter().chain(after.iter()).map(|t| t.level))
+                }
+                Change::Column { before, after, .. } => {
+                    out.extend(before.iter().chain(after.iter()).map(|c| c.level))
+                }
+                Change::Annotation { before, after, .. } => {
+                    out.extend(before.iter().chain(after.iter()).map(|a| a.level))
+                }
+                Change::Roof { before, after, .. } => {
+                    out.extend(before.iter().chain(after.iter()).map(|r| r.level))
+                }
+                Change::Balcony { before, after, .. } => {
+                    out.extend(before.iter().chain(after.iter()).map(|b| b.level))
+                }
+                Change::Furniture { before, after, .. } => {
+                    out.extend(before.iter().chain(after.iter()).map(|f| f.level))
+                }
+                Change::Fence { before, after, .. } => {
+                    out.extend(before.iter().chain(after.iter()).map(|f| f.level))
+                }
+                Change::Structure { before, after, .. } => {
+                    out.extend(before.iter().chain(after.iter()).map(|s| s.level))
+                }
+                // Instances carry their own changes; metadata alone draws nothing.
+                Change::Meta { .. } | Change::Asset { .. } => {}
                 // Stairs cut openings into the floor above, so they can affect
                 // any level; regenerate all (hashing keeps rebuilds minimal).
-                Change::Levels { .. } | Change::Settings { .. } | Change::Material { .. } | Change::Stair { .. } => return None,
+                Change::Levels { .. }
+                | Change::Settings { .. }
+                | Change::Material { .. }
+                | Change::Stair { .. } => return None,
             }
         }
         Some(out)
@@ -128,6 +267,7 @@ pub struct Editor<'a> {
     fences: BTreeMap<FenceId, Option<Fence>>,
     structures: BTreeMap<StructureId, Option<Structure>>,
     materials: BTreeMap<String, Option<Material>>,
+    assets: BTreeMap<String, Option<ProjectAsset>>,
     levels: Option<Vec<Level>>,
     meta: Option<ProjectMeta>,
     settings: Option<Settings>,
@@ -163,6 +303,7 @@ impl<'a> Editor<'a> {
             fences: BTreeMap::new(),
             structures: BTreeMap::new(),
             materials: BTreeMap::new(),
+            assets: BTreeMap::new(),
             levels: None,
             meta: None,
             settings: None,
@@ -273,6 +414,19 @@ impl<'a> Editor<'a> {
         self.materials.entry(m.id.clone()).or_insert(prev);
         self.doc.materials.insert(m.id.clone(), m);
     }
+    pub fn remove_material(&mut self, id: &str) {
+        let prev = self.doc.materials.remove(id);
+        self.materials.entry(id.to_string()).or_insert(prev);
+    }
+    pub fn put_asset(&mut self, a: ProjectAsset) {
+        let prev = self.doc.assets.get(&a.id).cloned();
+        self.assets.entry(a.id.clone()).or_insert(prev);
+        self.doc.assets.insert(a.id.clone(), a);
+    }
+    pub fn remove_asset(&mut self, id: &str) {
+        let prev = self.doc.assets.remove(id);
+        self.assets.entry(id.to_string()).or_insert(prev);
+    }
     pub fn levels_mut(&mut self) -> &mut Vec<Level> {
         if self.levels.is_none() {
             self.levels = Some(self.doc.levels.clone());
@@ -299,81 +453,180 @@ impl<'a> Editor<'a> {
         let mut changes = Vec::new();
         for (id, before) in self.walls {
             let after = doc.walls.get(&id).cloned();
-            if before != after { changes.push(Change::Wall { id, before, after }); }
+            if before != after {
+                changes.push(Change::Wall { id, before, after });
+            }
         }
         for (id, before) in self.openings {
             let after = doc.openings.get(&id).cloned();
-            if before != after { changes.push(Change::Opening { id, before, after }); }
+            if before != after {
+                changes.push(Change::Opening { id, before, after });
+            }
         }
         for (id, before) in self.tags {
             let after = doc.room_tags.get(&id).cloned();
-            if before != after { changes.push(Change::RoomTag { id, before, after }); }
+            if before != after {
+                changes.push(Change::RoomTag { id, before, after });
+            }
         }
         for (id, before) in self.columns {
             let after = doc.columns.get(&id).cloned();
-            if before != after { changes.push(Change::Column { id, before, after }); }
+            if before != after {
+                changes.push(Change::Column { id, before, after });
+            }
         }
         for (id, before) in self.annotations {
             let after = doc.annotations.get(&id).cloned();
-            if before != after { changes.push(Change::Annotation { id, before, after }); }
+            if before != after {
+                changes.push(Change::Annotation { id, before, after });
+            }
         }
         for (id, before) in self.stairs {
             let after = doc.stairs.get(&id).cloned();
-            if before != after { changes.push(Change::Stair { id, before, after }); }
+            if before != after {
+                changes.push(Change::Stair { id, before, after });
+            }
         }
         for (id, before) in self.roofs {
             let after = doc.roofs.get(&id).cloned();
-            if before != after { changes.push(Change::Roof { id, before, after }); }
+            if before != after {
+                changes.push(Change::Roof { id, before, after });
+            }
         }
         for (id, before) in self.balconies {
             let after = doc.balconies.get(&id).cloned();
-            if before != after { changes.push(Change::Balcony { id, before, after }); }
+            if before != after {
+                changes.push(Change::Balcony { id, before, after });
+            }
         }
         for (id, before) in self.furniture {
             let after = doc.furniture.get(&id).cloned();
-            if before != after { changes.push(Change::Furniture { id, before, after }); }
+            if before != after {
+                changes.push(Change::Furniture { id, before, after });
+            }
         }
         for (id, before) in self.fences {
             let after = doc.fences.get(&id).cloned();
-            if before != after { changes.push(Change::Fence { id, before, after }); }
+            if before != after {
+                changes.push(Change::Fence { id, before, after });
+            }
         }
         for (id, before) in self.structures {
             let after = doc.structures.get(&id).cloned();
-            if before != after { changes.push(Change::Structure { id, before, after }); }
+            if before != after {
+                changes.push(Change::Structure { id, before, after });
+            }
         }
         for (id, before) in self.materials {
             let after = doc.materials.get(&id).cloned();
-            if before != after { changes.push(Change::Material { id, before, after }); }
+            if before != after {
+                changes.push(Change::Material { id, before, after });
+            }
+        }
+        for (id, before) in self.assets {
+            let after = doc.assets.get(&id).cloned();
+            if before != after {
+                changes.push(Change::Asset { id, before, after });
+            }
         }
         if let Some(before) = self.levels {
-            if before != doc.levels { changes.push(Change::Levels { before, after: doc.levels.clone() }); }
+            if before != doc.levels {
+                changes.push(Change::Levels {
+                    before,
+                    after: doc.levels.clone(),
+                });
+            }
         }
         if let Some(before) = self.meta {
-            if before != doc.meta { changes.push(Change::Meta { before, after: doc.meta.clone() }); }
+            if before != doc.meta {
+                changes.push(Change::Meta {
+                    before,
+                    after: doc.meta.clone(),
+                });
+            }
         }
         if let Some(before) = self.settings {
-            if before != doc.settings { changes.push(Change::Settings { before, after: doc.settings.clone() }); }
+            if before != doc.settings {
+                changes.push(Change::Settings {
+                    before,
+                    after: doc.settings.clone(),
+                });
+            }
         }
-        ChangeSet { label: label.into(), changes }
+        ChangeSet {
+            label: label.into(),
+            changes,
+        }
     }
 
     /// Restore every touched entity (used when a command fails mid-way).
     pub fn rollback(self) {
-        let Editor { doc, walls, openings, tags, columns, annotations, stairs, roofs, balconies, furniture, fences, structures, materials, levels, meta, settings } = self;
-        for (k, v) in furniture { set(&mut doc.furniture, k, v); }
-        for (k, v) in fences { set(&mut doc.fences, k, v); }
-        for (k, v) in structures { set(&mut doc.structures, k, v); }
-        for (k, v) in roofs { set(&mut doc.roofs, k, v); }
-        for (k, v) in balconies { set(&mut doc.balconies, k, v); }
-        for (k, v) in stairs { set(&mut doc.stairs, k, v); }
-        for (k, v) in columns { set(&mut doc.columns, k, v); }
-        for (k, v) in annotations { set(&mut doc.annotations, k, v); }
-        for (k, v) in walls { set(&mut doc.walls, k, v); }
-        for (k, v) in openings { set(&mut doc.openings, k, v); }
-        for (k, v) in tags { set(&mut doc.room_tags, k, v); }
-        for (k, v) in materials { set(&mut doc.materials, k, v); }
-        if let Some(l) = levels { doc.levels = l; }
-        if let Some(m) = meta { doc.meta = m; }
-        if let Some(s) = settings { doc.settings = s; }
+        let Editor {
+            doc,
+            walls,
+            openings,
+            tags,
+            columns,
+            annotations,
+            stairs,
+            roofs,
+            balconies,
+            furniture,
+            fences,
+            structures,
+            materials,
+            assets,
+            levels,
+            meta,
+            settings,
+        } = self;
+        for (k, v) in furniture {
+            set(&mut doc.furniture, k, v);
+        }
+        for (k, v) in fences {
+            set(&mut doc.fences, k, v);
+        }
+        for (k, v) in structures {
+            set(&mut doc.structures, k, v);
+        }
+        for (k, v) in roofs {
+            set(&mut doc.roofs, k, v);
+        }
+        for (k, v) in balconies {
+            set(&mut doc.balconies, k, v);
+        }
+        for (k, v) in stairs {
+            set(&mut doc.stairs, k, v);
+        }
+        for (k, v) in columns {
+            set(&mut doc.columns, k, v);
+        }
+        for (k, v) in annotations {
+            set(&mut doc.annotations, k, v);
+        }
+        for (k, v) in walls {
+            set(&mut doc.walls, k, v);
+        }
+        for (k, v) in openings {
+            set(&mut doc.openings, k, v);
+        }
+        for (k, v) in tags {
+            set(&mut doc.room_tags, k, v);
+        }
+        for (k, v) in materials {
+            set(&mut doc.materials, k, v);
+        }
+        for (k, v) in assets {
+            set(&mut doc.assets, k, v);
+        }
+        if let Some(l) = levels {
+            doc.levels = l;
+        }
+        if let Some(m) = meta {
+            doc.meta = m;
+        }
+        if let Some(s) = settings {
+            doc.settings = s;
+        }
     }
 }

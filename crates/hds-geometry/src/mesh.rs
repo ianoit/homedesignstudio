@@ -2,8 +2,8 @@
 use glam::{DVec2, DVec3};
 use serde::{Deserialize, Serialize};
 
-use crate::triangulate::triangulate;
 use crate::to3;
+use crate::triangulate::triangulate;
 
 /// Flat, renderer-agnostic mesh buffers (Three.js `BufferGeometry` friendly).
 ///
@@ -39,7 +39,13 @@ impl Serialize for Mesh {
                 for v in &self.indices {
                     buf.extend_from_slice(&v.to_le_bytes());
                 }
-                [offset, self.positions.len(), self.normals.len(), self.uvs.len(), self.indices.len()]
+                [
+                    offset,
+                    self.positions.len(),
+                    self.normals.len(),
+                    self.uvs.len(),
+                    self.indices.len(),
+                ]
             })
         });
         match desc {
@@ -68,7 +74,9 @@ impl Serialize for Mesh {
 pub fn encode_binary<T: Serialize>(value: &T) -> serde_json::Result<Vec<u8>> {
     BINARY_SINK.with(|s| *s.borrow_mut() = Some(Vec::new()));
     let json = serde_json::to_vec(value);
-    let bin = BINARY_SINK.with(|s| s.borrow_mut().take()).unwrap_or_default();
+    let bin = BINARY_SINK
+        .with(|s| s.borrow_mut().take())
+        .unwrap_or_default();
     let json = json?;
     let mut out = Vec::with_capacity(4 + json.len() + 3 + bin.len());
     out.extend_from_slice(&(json.len() as u32).to_le_bytes());
@@ -102,8 +110,10 @@ impl Mesh {
 
     fn push_vertex(&mut self, p: DVec3, n: DVec3, uv: DVec2) -> u32 {
         let i = self.vertex_count() as u32;
-        self.positions.extend_from_slice(&[p.x as f32, p.y as f32, p.z as f32]);
-        self.normals.extend_from_slice(&[n.x as f32, n.y as f32, n.z as f32]);
+        self.positions
+            .extend_from_slice(&[p.x as f32, p.y as f32, p.z as f32]);
+        self.normals
+            .extend_from_slice(&[n.x as f32, n.y as f32, n.z as f32]);
         self.uvs.extend_from_slice(&[uv.x as f32, uv.y as f32]);
         i
     }
@@ -111,17 +121,21 @@ impl Mesh {
     /// Add a planar quad `a b c d` (in order around the boundary). Winding is
     /// corrected automatically so the front face points along `normal`.
     pub fn add_quad(&mut self, q: [DVec3; 4], normal: DVec3, uv: [DVec2; 4]) {
-        let area = (q[1] - q[0]).cross(q[2] - q[0]).length() + (q[2] - q[0]).cross(q[3] - q[0]).length();
+        let area =
+            (q[1] - q[0]).cross(q[2] - q[0]).length() + (q[2] - q[0]).cross(q[3] - q[0]).length();
         if area < 1e-12 {
             return;
         }
         let n = normal.normalize_or_zero();
         let base: Vec<u32> = (0..4).map(|i| self.push_vertex(q[i], n, uv[i])).collect();
-        let facing = (q[1] - q[0]).cross(q[2] - q[0]).dot(n) + (q[2] - q[0]).cross(q[3] - q[0]).dot(n);
+        let facing =
+            (q[1] - q[0]).cross(q[2] - q[0]).dot(n) + (q[2] - q[0]).cross(q[3] - q[0]).dot(n);
         if facing >= 0.0 {
-            self.indices.extend_from_slice(&[base[0], base[1], base[2], base[0], base[2], base[3]]);
+            self.indices
+                .extend_from_slice(&[base[0], base[1], base[2], base[0], base[2], base[3]]);
         } else {
-            self.indices.extend_from_slice(&[base[0], base[2], base[1], base[0], base[3], base[2]]);
+            self.indices
+                .extend_from_slice(&[base[0], base[2], base[1], base[0], base[3], base[2]]);
         }
     }
 
@@ -140,9 +154,11 @@ impl Mesh {
         // handedness, so a plan-CCW triangle faces -Y in 3D.
         for t in tris.chunks(3) {
             if up {
-                self.indices.extend_from_slice(&[base + t[0], base + t[2], base + t[1]]);
+                self.indices
+                    .extend_from_slice(&[base + t[0], base + t[2], base + t[1]]);
             } else {
-                self.indices.extend_from_slice(&[base + t[0], base + t[1], base + t[2]]);
+                self.indices
+                    .extend_from_slice(&[base + t[0], base + t[1], base + t[2]]);
             }
         }
     }
@@ -166,11 +182,20 @@ impl Mesh {
                 continue;
             }
             // Outward normal of a CCW polygon is the right perpendicular.
-            let out = if ccw { DVec2::new(d.y, -d.x) } else { DVec2::new(-d.y, d.x) } / len;
+            let out = if ccw {
+                DVec2::new(d.y, -d.x)
+            } else {
+                DVec2::new(-d.y, d.x)
+            } / len;
             self.add_quad(
                 [to3(a, bottom), to3(b, bottom), to3(b, top), to3(a, top)],
                 DVec3::new(out.x, 0.0, out.y),
-                [DVec2::new(u, bottom), DVec2::new(u + len, bottom), DVec2::new(u + len, top), DVec2::new(u, top)],
+                [
+                    DVec2::new(u, bottom),
+                    DVec2::new(u + len, bottom),
+                    DVec2::new(u + len, top),
+                    DVec2::new(u, top),
+                ],
             );
             u += len;
         }
@@ -197,8 +222,14 @@ impl Mesh {
         for i in 0..outer.len() {
             let (a, b) = (outer[i], outer[(i + 1) % outer.len()]);
             let d = (b - a).normalize_or_zero();
-            let inward = if outer_ccw { DVec2::new(-d.y, d.x) } else { DVec2::new(d.y, -d.x) };
-            for (p, q) in crate::polygon::split_segment_by(a, b, &cut_refs, inward * 1e-3, |x| !in_cut(x)) {
+            let inward = if outer_ccw {
+                DVec2::new(-d.y, d.x)
+            } else {
+                DVec2::new(d.y, -d.x)
+            };
+            for (p, q) in
+                crate::polygon::split_segment_by(a, b, &cut_refs, inward * 1e-3, |x| !in_cut(x))
+            {
                 self.add_side(p, q, -inward, bottom, top);
             }
         }
@@ -208,8 +239,14 @@ impl Mesh {
             for i in 0..c.len() {
                 let (a, b) = (c[i], c[(i + 1) % c.len()]);
                 let d = (b - a).normalize_or_zero();
-                let outward = if ccw { DVec2::new(d.y, -d.x) } else { DVec2::new(-d.y, d.x) };
-                let others: Vec<&[DVec2]> = std::iter::once(outer).chain(cut_refs.iter().copied()).collect();
+                let outward = if ccw {
+                    DVec2::new(d.y, -d.x)
+                } else {
+                    DVec2::new(-d.y, d.x)
+                };
+                let others: Vec<&[DVec2]> = std::iter::once(outer)
+                    .chain(cut_refs.iter().copied())
+                    .collect();
                 for (p, q) in crate::polygon::split_segment_by(a, b, &others, outward * 1e-3, |x| {
                     crate::polygon::contains_point(outer, x) && !in_cut(x)
                 }) {
@@ -262,7 +299,12 @@ impl Mesh {
         self.add_quad(
             [to3(a, bottom), to3(b, bottom), to3(b, top), to3(a, top)],
             DVec3::new(normal.x, 0.0, normal.y),
-            [DVec2::new(0.0, bottom), DVec2::new(len, bottom), DVec2::new(len, top), DVec2::new(0.0, top)],
+            [
+                DVec2::new(0.0, bottom),
+                DVec2::new(len, bottom),
+                DVec2::new(len, top),
+                DVec2::new(0.0, top),
+            ],
         );
     }
 
@@ -318,7 +360,11 @@ impl Mesh {
         if axis == DVec3::ZERO {
             return;
         }
-        let helper = if axis.y.abs() < 0.9 { DVec3::Y } else { DVec3::X };
+        let helper = if axis.y.abs() < 0.9 {
+            DVec3::Y
+        } else {
+            DVec3::X
+        };
         let u = axis.cross(helper).normalize() * (size * 0.5);
         let v = axis.cross(u).normalize() * (size * 0.5);
         let ring = |c: DVec3| [c + u + v, c - u + v, c - u - v, c + u - v];
@@ -334,7 +380,13 @@ impl Mesh {
     }
 
     /// Extrude a polygon with holes (e.g. a slab with a stairwell).
-    pub fn add_prism_with_holes(&mut self, outer: &[DVec2], holes: &[Vec<DVec2>], bottom: f64, top: f64) {
+    pub fn add_prism_with_holes(
+        &mut self,
+        outer: &[DVec2],
+        holes: &[Vec<DVec2>],
+        bottom: f64,
+        top: f64,
+    ) {
         if holes.is_empty() {
             return self.add_prism(outer, bottom, top);
         }
@@ -363,14 +415,23 @@ impl Mesh {
             if len < 1e-9 {
                 continue;
             }
-            let mut out = if ccw { DVec2::new(d.y, -d.x) } else { DVec2::new(-d.y, d.x) } / len;
+            let mut out = if ccw {
+                DVec2::new(d.y, -d.x)
+            } else {
+                DVec2::new(-d.y, d.x)
+            } / len;
             if inward {
                 out = -out;
             }
             self.add_quad(
                 [to3(a, bottom), to3(b, bottom), to3(b, top), to3(a, top)],
                 DVec3::new(out.x, 0.0, out.y),
-                [DVec2::new(u, bottom), DVec2::new(u + len, bottom), DVec2::new(u + len, top), DVec2::new(u, top)],
+                [
+                    DVec2::new(u, bottom),
+                    DVec2::new(u + len, bottom),
+                    DVec2::new(u + len, top),
+                    DVec2::new(u, top),
+                ],
             );
             u += len;
         }
@@ -378,7 +439,15 @@ impl Mesh {
 
     /// Axis-aligned-in-wall-space box: centred at plan point `c`, extending
     /// `half_len` along `dir`, `half_depth` across it, from `bottom` to `top`.
-    pub fn add_oriented_box(&mut self, c: DVec2, dir: DVec2, half_len: f64, half_depth: f64, bottom: f64, top: f64) {
+    pub fn add_oriented_box(
+        &mut self,
+        c: DVec2,
+        dir: DVec2,
+        half_len: f64,
+        half_depth: f64,
+        bottom: f64,
+        top: f64,
+    ) {
         let d = dir.normalize_or_zero();
         let n = DVec2::new(-d.y, d.x);
         let poly = [
@@ -395,9 +464,16 @@ impl Mesh {
     pub fn volume(&self) -> f64 {
         let p = |i: u32| {
             let i = i as usize * 3;
-            DVec3::new(self.positions[i] as f64, self.positions[i + 1] as f64, self.positions[i + 2] as f64)
+            DVec3::new(
+                self.positions[i] as f64,
+                self.positions[i + 1] as f64,
+                self.positions[i + 2] as f64,
+            )
         };
-        self.indices.chunks(3).map(|t| p(t[0]).dot(p(t[1]).cross(p(t[2]))) / 6.0).sum()
+        self.indices
+            .chunks(3)
+            .map(|t| p(t[0]).dot(p(t[1]).cross(p(t[2]))) / 6.0)
+            .sum()
     }
 
     /// Axis-aligned bounds `(min, max)` of the vertex positions.
@@ -429,12 +505,27 @@ mod tests {
         let n = u32::from_le_bytes(bytes[0..4].try_into().unwrap()) as usize;
         let json: serde_json::Value = serde_json::from_slice(&bytes[4..4 + n]).unwrap();
         let base = (4 + n).div_ceil(4) * 4;
-        let d = json[0][1]["$bin"].as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as usize).collect::<Vec<_>>();
+        let d = json[0][1]["$bin"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_u64().unwrap() as usize)
+            .collect::<Vec<_>>();
         assert_eq!(d[1], m.positions.len());
-        let f = |i: usize| f32::from_le_bytes(bytes[base + d[0] + i * 4..base + d[0] + i * 4 + 4].try_into().unwrap());
+        let f = |i: usize| {
+            f32::from_le_bytes(
+                bytes[base + d[0] + i * 4..base + d[0] + i * 4 + 4]
+                    .try_into()
+                    .unwrap(),
+            )
+        };
         assert_eq!((0..d[1]).map(f).collect::<Vec<_>>(), m.positions);
         let idx_start = d[0] + (d[1] + d[2] + d[3]) * 4;
-        let first = u32::from_le_bytes(bytes[base + idx_start..base + idx_start + 4].try_into().unwrap());
+        let first = u32::from_le_bytes(
+            bytes[base + idx_start..base + idx_start + 4]
+                .try_into()
+                .unwrap(),
+        );
         assert_eq!(first, m.indices[0]);
         // Outside the encoder meshes stay plain JSON.
         assert!(serde_json::to_string(&m).unwrap().contains("\"positions\""));
@@ -445,22 +536,48 @@ mod tests {
     pub fn signed_volume(m: &Mesh) -> f64 {
         let p = |i: u32| {
             let i = i as usize * 3;
-            DVec3::new(m.positions[i] as f64, m.positions[i + 1] as f64, m.positions[i + 2] as f64)
+            DVec3::new(
+                m.positions[i] as f64,
+                m.positions[i + 1] as f64,
+                m.positions[i + 2] as f64,
+            )
         };
-        m.indices.chunks(3).map(|t| p(t[0]).dot(p(t[1]).cross(p(t[2]))) / 6.0).sum()
+        m.indices
+            .chunks(3)
+            .map(|t| p(t[0]).dot(p(t[1]).cross(p(t[2]))) / 6.0)
+            .sum()
     }
 
     #[test]
     fn prism_minus_touching_cut_is_closed() {
-        let sq = [DVec2::new(0.0, 0.0), DVec2::new(4.0, 0.0), DVec2::new(4.0, 4.0), DVec2::new(0.0, 4.0)];
+        let sq = [
+            DVec2::new(0.0, 0.0),
+            DVec2::new(4.0, 0.0),
+            DVec2::new(4.0, 4.0),
+            DVec2::new(0.0, 4.0),
+        ];
         // Cut flush with the left edge (stair against a wall) and one overhanging it.
         for cut in [
-            vec![DVec2::new(0.0, 1.0), DVec2::new(1.0, 1.0), DVec2::new(1.0, 3.0), DVec2::new(0.0, 3.0)],
-            vec![DVec2::new(-0.5, 1.0), DVec2::new(1.0, 1.0), DVec2::new(1.0, 3.0), DVec2::new(-0.5, 3.0)],
+            vec![
+                DVec2::new(0.0, 1.0),
+                DVec2::new(1.0, 1.0),
+                DVec2::new(1.0, 3.0),
+                DVec2::new(0.0, 3.0),
+            ],
+            vec![
+                DVec2::new(-0.5, 1.0),
+                DVec2::new(1.0, 1.0),
+                DVec2::new(1.0, 3.0),
+                DVec2::new(-0.5, 3.0),
+            ],
         ] {
             let mut m = Mesh::default();
             m.add_prism_minus(&sq, &[cut], 0.0, 0.5);
-            assert!((signed_volume(&m) - (16.0 - 2.0) * 0.5).abs() < 1e-6, "{}", signed_volume(&m));
+            assert!(
+                (signed_volume(&m) - (16.0 - 2.0) * 0.5).abs() < 1e-6,
+                "{}",
+                signed_volume(&m)
+            );
         }
     }
 
@@ -468,24 +585,51 @@ mod tests {
     fn bar_volume() {
         let mut m = Mesh::default();
         m.add_bar(DVec3::ZERO, DVec3::new(0.0, 0.0, 2.0), 0.1);
-        assert!((signed_volume(&m) - 0.02).abs() < 1e-6, "{}", signed_volume(&m));
+        assert!(
+            (signed_volume(&m) - 0.02).abs() < 1e-6,
+            "{}",
+            signed_volume(&m)
+        );
     }
 
     #[test]
     fn prism_with_hole_volume() {
-        let sq = [DVec2::new(0.0, 0.0), DVec2::new(4.0, 0.0), DVec2::new(4.0, 4.0), DVec2::new(0.0, 4.0)];
-        let hole = vec![DVec2::new(1.0, 1.0), DVec2::new(2.0, 1.0), DVec2::new(2.0, 3.0), DVec2::new(1.0, 3.0)];
+        let sq = [
+            DVec2::new(0.0, 0.0),
+            DVec2::new(4.0, 0.0),
+            DVec2::new(4.0, 4.0),
+            DVec2::new(0.0, 4.0),
+        ];
+        let hole = vec![
+            DVec2::new(1.0, 1.0),
+            DVec2::new(2.0, 1.0),
+            DVec2::new(2.0, 3.0),
+            DVec2::new(1.0, 3.0),
+        ];
         let mut m = Mesh::default();
         m.add_prism_with_holes(&sq, &[hole], 0.0, 0.5);
-        assert!((signed_volume(&m) - (16.0 - 2.0) * 0.5).abs() < 1e-6, "{}", signed_volume(&m));
+        assert!(
+            (signed_volume(&m) - (16.0 - 2.0) * 0.5).abs() < 1e-6,
+            "{}",
+            signed_volume(&m)
+        );
     }
 
     #[test]
     fn prism_volume_is_positive_and_correct() {
-        let sq = [DVec2::new(0.0, 0.0), DVec2::new(2.0, 0.0), DVec2::new(2.0, 3.0), DVec2::new(0.0, 3.0)];
+        let sq = [
+            DVec2::new(0.0, 0.0),
+            DVec2::new(2.0, 0.0),
+            DVec2::new(2.0, 3.0),
+            DVec2::new(0.0, 3.0),
+        ];
         let mut m = Mesh::default();
         m.add_prism(&sq, 0.0, 0.5);
-        assert!((signed_volume(&m) - 3.0).abs() < 1e-6, "{}", signed_volume(&m));
+        assert!(
+            (signed_volume(&m) - 3.0).abs() < 1e-6,
+            "{}",
+            signed_volume(&m)
+        );
         let mut m2 = Mesh::default();
         let mut rev = sq;
         rev.reverse();

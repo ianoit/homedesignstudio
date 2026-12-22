@@ -6,6 +6,7 @@ members = [
   "crates/hds-floorplan",
   "crates/hds-building",
   "crates/hds-project",
+  "crates/hds-assets",
   "apps/desktop/src-tauri",
 ]
 
@@ -29,6 +30,7 @@ hds-geometry = { path = "crates/hds-geometry" }
 hds-floorplan = { path = "crates/hds-floorplan" }
 hds-building = { path = "crates/hds-building" }
 hds-project = { path = "crates/hds-project" }
+hds-assets = { path = "crates/hds-assets" }
 
 [profile.dev.package."*"]
 opt-level = 2

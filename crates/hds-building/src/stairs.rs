@@ -20,7 +20,8 @@ const RAIL_INSET: f64 = 0.04;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Step {
-    #[ts(as = "Vec<[f64; 2]>")] pub poly: Vec<DVec2>,
+    #[ts(as = "Vec<[f64; 2]>")]
+    pub poly: Vec<DVec2>,
     /// Top of this step above the stair's floor level.
     pub top: f64,
 }
@@ -40,13 +41,16 @@ pub struct StairInfo {
     pub second_tread_depth: Option<f64>,
     pub steps: Vec<Step>,
     /// Plan outline of the whole stair (used for the stairwell opening).
-    #[ts(as = "Vec<[f64; 2]>")] pub outline: Vec<DVec2>,
+    #[ts(as = "Vec<[f64; 2]>")]
+    pub outline: Vec<DVec2>,
     /// Arrow from the first step towards the top, for plan symbols.
-    #[ts(as = "Vec<[f64; 2]>")] pub path: Vec<DVec2>,
+    #[ts(as = "Vec<[f64; 2]>")]
+    pub path: Vec<DVec2>,
     pub warnings: Vec<String>,
     /// Railing bars (handrails and posts) as 3D segments; heights are
     /// relative to the stair's floor level.
-    #[ts(as = "Vec<([f64; 3], [f64; 3])>")] pub rails: Vec<(DVec3, DVec3)>,
+    #[ts(as = "Vec<([f64; 3], [f64; 3])>")]
+    pub rails: Vec<(DVec3, DVec3)>,
 }
 
 /// One straight run of handrail in stair-local coordinates: plan points
@@ -108,7 +112,8 @@ pub fn layout(doc: &Document, s: &Stair) -> StairInfo {
         TurnSide::Right => perp,
     };
     let at = |x: f64, y: f64| s.position + d * x + side * y;
-    let rect = |x0: f64, x1: f64, y0: f64, y1: f64| vec![at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+    let rect =
+        |x0: f64, x1: f64, y0: f64, y1: f64| vec![at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
     let hw = s.width * 0.5;
     let mut steps = Vec::new();
     let mut warnings = Vec::new();
@@ -118,7 +123,10 @@ pub fn layout(doc: &Document, s: &Stair) -> StairInfo {
             let k = n - 1;
             let t = s.run / k as f64;
             for i in 0..k {
-                steps.push(Step { poly: rect(i as f64 * t, (i + 1) as f64 * t, -hw, hw), top: (i + 1) as f64 * r });
+                steps.push(Step {
+                    poly: rect(i as f64 * t, (i + 1) as f64 * t, -hw, hw),
+                    top: (i + 1) as f64 * r,
+                });
             }
             tread = t;
             second = None;
@@ -134,25 +142,43 @@ pub fn layout(doc: &Document, s: &Stair) -> StairInfo {
         StairShape::LShape => {
             // k1 steps, landing (one riser), k2 steps, final riser onto the floor.
             let total = n - 2;
-            let k1 = ((total as f64 * s.run / (s.run + s.second_run)).round() as usize).clamp(1, total - 1);
+            let k1 = ((total as f64 * s.run / (s.run + s.second_run)).round() as usize)
+                .clamp(1, total - 1);
             let k2 = total - k1;
             let t1 = s.run / k1 as f64;
             let t2 = s.second_run / k2 as f64;
             for i in 0..k1 {
-                steps.push(Step { poly: rect(i as f64 * t1, (i + 1) as f64 * t1, -hw, hw), top: (i + 1) as f64 * r });
+                steps.push(Step {
+                    poly: rect(i as f64 * t1, (i + 1) as f64 * t1, -hw, hw),
+                    top: (i + 1) as f64 * r,
+                });
             }
-            steps.push(Step { poly: rect(s.run, s.run + s.width, -hw, hw), top: (k1 + 1) as f64 * r });
+            steps.push(Step {
+                poly: rect(s.run, s.run + s.width, -hw, hw),
+                top: (k1 + 1) as f64 * r,
+            });
             for j in 0..k2 {
                 let y0 = hw + j as f64 * t2;
-                steps.push(Step { poly: rect(s.run, s.run + s.width, y0, y0 + t2), top: (k1 + 2 + j) as f64 * r });
+                steps.push(Step {
+                    poly: rect(s.run, s.run + s.width, y0, y0 + t2),
+                    top: (k1 + 2 + j) as f64 * r,
+                });
             }
             tread = t1;
             second = Some(t2);
             outline = vec![
-                at(0.0, -hw), at(s.run + s.width, -hw), at(s.run + s.width, hw + s.second_run),
-                at(s.run, hw + s.second_run), at(s.run, hw), at(0.0, hw),
+                at(0.0, -hw),
+                at(s.run + s.width, -hw),
+                at(s.run + s.width, hw + s.second_run),
+                at(s.run, hw + s.second_run),
+                at(s.run, hw),
+                at(0.0, hw),
             ];
-            path = vec![at(0.0, 0.0), at(s.run + hw, 0.0), at(s.run + hw, hw + s.second_run)];
+            path = vec![
+                at(0.0, 0.0),
+                at(s.run + hw, 0.0),
+                at(s.run + hw, hw + s.second_run),
+            ];
             if t1.min(t2) < MIN_TREAD - 1e-9 {
                 warnings.push(format!(
                     "Steps are shallow ({:.0} cm). Make the flights longer: about {:.2} m in total.",
@@ -168,7 +194,15 @@ pub fn layout(doc: &Document, s: &Stair) -> StairInfo {
                 let t = tread;
                 // Nosing line: (x, R + x * R / T).
                 let h = |x: f64| r + x * r / t;
-                [-ri, ri].iter().map(|&y| RailRun { a: at(0.0, y), b: at(s.run, y), ha: h(0.0), hb: h(s.run) }).collect()
+                [-ri, ri]
+                    .iter()
+                    .map(|&y| RailRun {
+                        a: at(0.0, y),
+                        b: at(s.run, y),
+                        ha: h(0.0),
+                        hb: h(s.run),
+                    })
+                    .collect()
             }
             StairShape::LShape => {
                 let t1 = tread;
@@ -184,13 +218,43 @@ pub fn layout(doc: &Document, s: &Stair) -> StairInfo {
                 let (x0, x1, y_end) = (s.run, s.run + s.width, hw + s.second_run);
                 vec![
                     // Inner side.
-                    RailRun { a: at(0.0, ri), b: at(x0 + RAIL_INSET, ri), ha: h1(0.0), hb: landing },
-                    RailRun { a: at(x0 + RAIL_INSET, ri), b: at(x0 + RAIL_INSET, y_end), ha: landing, hb: h2(y_end) },
+                    RailRun {
+                        a: at(0.0, ri),
+                        b: at(x0 + RAIL_INSET, ri),
+                        ha: h1(0.0),
+                        hb: landing,
+                    },
+                    RailRun {
+                        a: at(x0 + RAIL_INSET, ri),
+                        b: at(x0 + RAIL_INSET, y_end),
+                        ha: landing,
+                        hb: h2(y_end),
+                    },
                     // Outer side, around the landing.
-                    RailRun { a: at(0.0, -ri), b: at(x0, -ri), ha: h1(0.0), hb: landing },
-                    RailRun { a: at(x0, -ri), b: at(x1 - RAIL_INSET, -ri), ha: landing, hb: landing },
-                    RailRun { a: at(x1 - RAIL_INSET, -ri), b: at(x1 - RAIL_INSET, hw), ha: landing, hb: landing },
-                    RailRun { a: at(x1 - RAIL_INSET, hw), b: at(x1 - RAIL_INSET, y_end), ha: landing, hb: h2(y_end) },
+                    RailRun {
+                        a: at(0.0, -ri),
+                        b: at(x0, -ri),
+                        ha: h1(0.0),
+                        hb: landing,
+                    },
+                    RailRun {
+                        a: at(x0, -ri),
+                        b: at(x1 - RAIL_INSET, -ri),
+                        ha: landing,
+                        hb: landing,
+                    },
+                    RailRun {
+                        a: at(x1 - RAIL_INSET, -ri),
+                        b: at(x1 - RAIL_INSET, hw),
+                        ha: landing,
+                        hb: landing,
+                    },
+                    RailRun {
+                        a: at(x1 - RAIL_INSET, hw),
+                        b: at(x1 - RAIL_INSET, y_end),
+                        ha: landing,
+                        hb: h2(y_end),
+                    },
                 ]
             }
         };
@@ -206,11 +270,25 @@ pub fn layout(doc: &Document, s: &Stair) -> StairInfo {
         Vec::new()
     };
     if top_level.is_none() {
-        warnings.push("This is the top floor, so the stair has no floor to reach. Add a floor above it.".into());
+        warnings.push(
+            "This is the top floor, so the stair has no floor to reach. Add a floor above it."
+                .into(),
+        );
     }
     StairInfo {
-        id: s.id, level: s.level, top_level, rise, risers: n, riser_height: r,
-        tread_depth: tread, second_tread_depth: second, steps, outline, path, warnings, rails,
+        id: s.id,
+        level: s.level,
+        top_level,
+        rise,
+        risers: n,
+        riser_height: r,
+        tread_depth: tread,
+        second_tread_depth: second,
+        steps,
+        outline,
+        path,
+        warnings,
+        rails,
     }
 }
 
@@ -226,14 +304,31 @@ mod tests {
     fn doc_two_levels() -> (Document, LevelId) {
         let mut d = Document::new("t");
         let l = d.levels[0].id;
-        execute(&mut d, Command::AddLevel { name: None, copy_from: None }).unwrap();
+        execute(
+            &mut d,
+            Command::AddLevel {
+                name: None,
+                copy_from: None,
+            },
+        )
+        .unwrap();
         (d, l)
     }
 
     #[test]
     fn straight_stair_risers_follow_floor_to_floor_height() {
         let (mut d, l) = doc_two_levels();
-        execute(&mut d, Command::AddStair { level: l, position: DVec2::ZERO, direction: 0.0, run: 4.5, width: None }).unwrap();
+        execute(
+            &mut d,
+            Command::AddStair {
+                level: l,
+                position: DVec2::ZERO,
+                direction: 0.0,
+                run: 4.5,
+                width: None,
+            },
+        )
+        .unwrap();
         let info = layout(&d, d.stairs.values().next().unwrap());
         // 3.0 + 0.12 slab = 3.12 m -> 18 risers of 17.3 cm, 17 treads of 26.5 cm.
         assert!((info.rise - 3.12).abs() < 1e-9);
@@ -248,7 +343,17 @@ mod tests {
     #[test]
     fn railing_is_90cm_above_nosing_and_optional() {
         let (mut d, l) = doc_two_levels();
-        execute(&mut d, Command::AddStair { level: l, position: DVec2::ZERO, direction: 0.0, run: 4.5, width: None }).unwrap();
+        execute(
+            &mut d,
+            Command::AddStair {
+                level: l,
+                position: DVec2::ZERO,
+                direction: 0.0,
+                run: 4.5,
+                width: None,
+            },
+        )
+        .unwrap();
         let id = *d.stairs.keys().next().unwrap();
         let info = layout(&d, &d.stairs[&id]);
         assert!(!info.rails.is_empty());
@@ -256,14 +361,34 @@ mod tests {
         let (a, b) = info.rails[0];
         assert!((a.y - (info.riser_height + RAIL_HEIGHT)).abs() < 1e-9);
         assert!((b.y - (info.rise + RAIL_HEIGHT)).abs() < 1e-9);
-        execute(&mut d, Command::UpdateStair { id, patch: hds_core::commands::StairPatch { railing: Some(false), ..Default::default() } }).unwrap();
+        execute(
+            &mut d,
+            Command::UpdateStair {
+                id,
+                patch: hds_core::commands::StairPatch {
+                    railing: Some(false),
+                    ..Default::default()
+                },
+            },
+        )
+        .unwrap();
         assert!(layout(&d, &d.stairs[&id]).rails.is_empty());
     }
 
     #[test]
     fn short_stair_warns() {
         let (mut d, l) = doc_two_levels();
-        execute(&mut d, Command::AddStair { level: l, position: DVec2::ZERO, direction: 90.0, run: 2.0, width: None }).unwrap();
+        execute(
+            &mut d,
+            Command::AddStair {
+                level: l,
+                position: DVec2::ZERO,
+                direction: 90.0,
+                run: 2.0,
+                width: None,
+            },
+        )
+        .unwrap();
         let info = layout(&d, d.stairs.values().next().unwrap());
         assert_eq!(info.warnings.len(), 1);
     }
@@ -271,14 +396,41 @@ mod tests {
     #[test]
     fn l_shape_has_landing_and_all_risers() {
         let (mut d, l) = doc_two_levels();
-        execute(&mut d, Command::AddStair { level: l, position: DVec2::ZERO, direction: 0.0, run: 2.5, width: None }).unwrap();
+        execute(
+            &mut d,
+            Command::AddStair {
+                level: l,
+                position: DVec2::ZERO,
+                direction: 0.0,
+                run: 2.5,
+                width: None,
+            },
+        )
+        .unwrap();
         let id = *d.stairs.keys().next().unwrap();
-        execute(&mut d, Command::UpdateStair { id, patch: hds_core::commands::StairPatch { shape: Some(StairShape::LShape), second_run: Some(2.0), ..Default::default() } }).unwrap();
+        execute(
+            &mut d,
+            Command::UpdateStair {
+                id,
+                patch: hds_core::commands::StairPatch {
+                    shape: Some(StairShape::LShape),
+                    second_run: Some(2.0),
+                    ..Default::default()
+                },
+            },
+        )
+        .unwrap();
         let info = layout(&d, &d.stairs[&id]);
         assert_eq!(info.steps.len(), info.risers - 1);
         assert_eq!(info.outline.len(), 6);
         // Landing rail sits 0.9 m above the landing.
-        let flat: Vec<_> = info.rails.iter().filter(|(a, b)| (a.y - b.y).abs() < 1e-9 && (a.x - b.x).abs() + (a.z - b.z).abs() > 0.5).collect();
+        let flat: Vec<_> = info
+            .rails
+            .iter()
+            .filter(|(a, b)| {
+                (a.y - b.y).abs() < 1e-9 && (a.x - b.x).abs() + (a.z - b.z).abs() > 0.5
+            })
+            .collect();
         assert_eq!(flat.len(), 2, "two level rails around the landing");
         // Heights strictly increase by one riser per step.
         for (i, s) in info.steps.iter().enumerate() {

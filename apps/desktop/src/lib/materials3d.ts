@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import type { Material, SceneElement } from '../types/model';
 import { parsePattern, proceduralTexture } from './textures';
+import { assetTexture } from './assetTextures';
 
 export class MaterialPool {
   private cache = new Map<string, THREE.MeshStandardMaterial>();
@@ -16,7 +17,10 @@ export class MaterialPool {
    * (null when the lamp is off) and the surface keeps the material colour.
    */
   get(m: Material | undefined, color: string | null, highlight: boolean, glow = false): THREE.MeshStandardMaterial {
-    const key = `${m?.id ?? 'none'}|${m?.color}|${m?.roughness}|${m?.metalness}|${m?.opacity}|${m?.texture}|${m?.textureScale}|${m?.textureRotation}|${color ?? ''}|${highlight}|${glow}`;
+    // Imported image textures load asynchronously: the material is rebuilt
+    // once the image is there.
+    const image = m?.texture?.startsWith('asset:') ? assetTexture(m.texture) : null;
+    const key = `${m?.id ?? 'none'}|${m?.color}|${m?.roughness}|${m?.metalness}|${m?.opacity}|${m?.texture}|${m?.textureScale}|${m?.textureRotation}|${m?.doubleSided}|${image ? 'img' : ''}|${color ?? ''}|${highlight}|${glow}`;
     this.used.add(key);
     let mat = this.cache.get(key);
     if (!mat) {
@@ -28,7 +32,7 @@ export class MaterialPool {
         transparent: opacity < 1,
         opacity,
         depthWrite: opacity >= 1,
-        side: THREE.FrontSide,
+        side: m?.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
         emissive: highlight ? new THREE.Color('#2f8f76') : new THREE.Color('#000000'),
         emissiveIntensity: highlight ? 0.35 : 0,
       });
@@ -50,6 +54,12 @@ export class MaterialPool {
         mat.map = map;
         mat.color.set('#ffffff');
       }
+      if (image && !glow) {
+        // Shared texture with the model's own UVs; the colour tints it.
+        mat.map = image;
+        mat.userData.sharedMap = true;
+        if (m?.texture?.toLowerCase().endsWith('.png')) mat.alphaTest = 0.5; // cut-outs (leaves, fences)
+      }
       this.cache.set(key, mat);
     }
     return mat;
@@ -59,7 +69,7 @@ export class MaterialPool {
   evictUnused() {
     for (const [key, mat] of this.cache) {
       if (this.used.has(key)) continue;
-      mat.map?.dispose();
+      if (!mat.userData.sharedMap) mat.map?.dispose();
       mat.dispose();
       this.cache.delete(key);
     }

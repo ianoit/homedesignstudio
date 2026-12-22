@@ -42,11 +42,21 @@ pub struct Footprint {
 
 impl Footprint {
     pub fn polygon(&self) -> [DVec2; 4] {
-        [self.start_left, self.end_left, self.end_right, self.start_right]
+        [
+            self.start_left,
+            self.end_left,
+            self.end_right,
+            self.start_right,
+        ]
     }
     fn square(w: &WallSeg) -> Self {
         let h = w.normal() * (w.thickness * 0.5);
-        Footprint { start_left: w.start + h, end_left: w.end + h, end_right: w.end - h, start_right: w.start - h }
+        Footprint {
+            start_left: w.start + h,
+            end_left: w.end + h,
+            end_right: w.end - h,
+            start_right: w.start - h,
+        }
     }
 }
 
@@ -94,8 +104,16 @@ pub fn compute_footprints(walls: &[WallSeg], eps: f64) -> Vec<Footprint> {
             };
             let corner_j = if corner == li { rj } else { corner };
             // Map "left of outgoing ray" back to wall left/right sides.
-            if si { fps[i].start_left = corner } else { fps[i].end_right = corner }
-            if sj { fps[j].start_right = corner_j } else { fps[j].end_left = corner_j }
+            if si {
+                fps[i].start_left = corner
+            } else {
+                fps[i].end_right = corner
+            }
+            if sj {
+                fps[j].start_right = corner_j
+            } else {
+                fps[j].end_left = corner_j
+            }
         }
     }
     fps
@@ -113,13 +131,26 @@ pub struct OpeningCut {
 }
 
 impl OpeningCut {
-    pub fn u0(&self) -> f64 { self.center - self.width * 0.5 }
-    pub fn u1(&self) -> f64 { self.center + self.width * 0.5 }
-    pub fn top(&self) -> f64 { self.sill + self.height }
+    pub fn u0(&self) -> f64 {
+        self.center - self.width * 0.5
+    }
+    pub fn u1(&self) -> f64 {
+        self.center + self.width * 0.5
+    }
+    pub fn top(&self) -> f64 {
+        self.sill + self.height
+    }
 }
 
 /// Extrude a wall into `mesh` from `base` to `base + height`, cutting openings.
-pub fn extrude_wall(w: &WallSeg, fp: &Footprint, base: f64, height: f64, openings: &[OpeningCut], mesh: &mut Mesh) {
+pub fn extrude_wall(
+    w: &WallSeg,
+    fp: &Footprint,
+    base: f64,
+    height: f64,
+    openings: &[OpeningCut],
+    mesh: &mut Mesh,
+) {
     let mut left = Mesh::default();
     let mut right = Mesh::default();
     extrude_wall_split(w, fp, base, height, openings, &mut left, &mut right, mesh);
@@ -132,8 +163,14 @@ pub fn extrude_wall(w: &WallSeg, fp: &Footprint, base: f64, height: f64, opening
 /// wall can carry its own finish.
 #[allow(clippy::too_many_arguments)]
 pub fn extrude_wall_split(
-    w: &WallSeg, fp: &Footprint, base: f64, height: f64, openings: &[OpeningCut],
-    left_mesh: &mut Mesh, right_mesh: &mut Mesh, mesh: &mut Mesh,
+    w: &WallSeg,
+    fp: &Footprint,
+    base: f64,
+    height: f64,
+    openings: &[OpeningCut],
+    left_mesh: &mut Mesh,
+    right_mesh: &mut Mesh,
+    mesh: &mut Mesh,
 ) {
     let len = w.length();
     if len < 1e-6 || height <= 0.0 {
@@ -150,13 +187,20 @@ pub fn extrude_wall_split(
             let u1 = o.u1().min(len);
             let sill = o.sill.max(0.0);
             let top = o.top().min(height);
-            (u1 - u0 > 1e-6 && top - sill > 1e-6)
-                .then_some(OpeningCut { center: (u0 + u1) * 0.5, width: u1 - u0, sill, height: top - sill })
+            (u1 - u0 > 1e-6 && top - sill > 1e-6).then_some(OpeningCut {
+                center: (u0 + u1) * 0.5,
+                width: u1 - u0,
+                sill,
+                height: top - sill,
+            })
         })
         .collect();
 
     let up = |p: DVec2, v: f64| to3(p, base + v);
-    for (side_sign, a, b) in [(1.0, fp.start_left, fp.end_left), (-1.0, fp.start_right, fp.end_right)] {
+    for (side_sign, a, b) in [
+        (1.0, fp.start_left, fp.end_left),
+        (-1.0, fp.start_right, fp.end_right),
+    ] {
         let (ua, ub) = (u_of(a), u_of(b));
         let mut breaks = vec![ua, ub];
         for c in &cuts {
@@ -166,28 +210,44 @@ pub fn extrude_wall_split(
         breaks.sort_by(|x, y| x.partial_cmp(y).unwrap());
         breaks.dedup_by(|x, y| (*x - *y).abs() < 1e-9);
         let normal = DVec3::new(n.x, 0.0, n.y) * side_sign;
-        let side_mesh: &mut Mesh = if side_sign > 0.0 { &mut *left_mesh } else { &mut *right_mesh };
+        let side_mesh: &mut Mesh = if side_sign > 0.0 {
+            &mut *left_mesh
+        } else {
+            &mut *right_mesh
+        };
         let at = |u: f64| w.start + d * u + half * side_sign;
         for win in breaks.windows(2) {
             let (u0, u1) = (win[0], win[1]);
             let mid = (u0 + u1) * 0.5;
             // Solid vertical spans = [0, h] minus holes covering this interval.
-            let mut holes: Vec<(f64, f64)> =
-                cuts.iter().filter(|c| c.u0() < mid && mid < c.u1()).map(|c| (c.sill, c.top())).collect();
+            let mut holes: Vec<(f64, f64)> = cuts
+                .iter()
+                .filter(|c| c.u0() < mid && mid < c.u1())
+                .map(|c| (c.sill, c.top()))
+                .collect();
             holes.sort_by(|x, y| x.0.partial_cmp(&y.0).unwrap());
             let mut v = 0.0;
             let mut spans = Vec::new();
             for (h0, h1) in holes {
-                if h0 > v { spans.push((v, h0)); }
+                if h0 > v {
+                    spans.push((v, h0));
+                }
                 v = v.max(h1);
             }
-            if v < height { spans.push((v, height)); }
+            if v < height {
+                spans.push((v, height));
+            }
             for (v0, v1) in spans {
                 let (p0, p1) = (at(u0), at(u1));
                 side_mesh.add_quad(
                     [up(p0, v0), up(p1, v0), up(p1, v1), up(p0, v1)],
                     normal,
-                    [DVec2::new(u0, v0), DVec2::new(u1, v0), DVec2::new(u1, v1), DVec2::new(u0, v1)],
+                    [
+                        DVec2::new(u0, v0),
+                        DVec2::new(u1, v0),
+                        DVec2::new(u1, v1),
+                        DVec2::new(u0, v1),
+                    ],
                 );
             }
         }
@@ -200,17 +260,54 @@ pub fn extrude_wall_split(
         let t = w.thickness;
         let (u0, u1, s, top) = (c.u0(), c.u1(), c.sill, c.top());
         let dn = DVec3::new(d.x, 0.0, d.y);
-        mesh.add_quad([up(r(u0), s), up(l(u0), s), up(l(u0), top), up(r(u0), top)], dn,
-            [DVec2::new(0.0, s), DVec2::new(t, s), DVec2::new(t, top), DVec2::new(0.0, top)]);
-        mesh.add_quad([up(r(u1), s), up(l(u1), s), up(l(u1), top), up(r(u1), top)], -dn,
-            [DVec2::new(0.0, s), DVec2::new(t, s), DVec2::new(t, top), DVec2::new(0.0, top)]);
+        mesh.add_quad(
+            [up(r(u0), s), up(l(u0), s), up(l(u0), top), up(r(u0), top)],
+            dn,
+            [
+                DVec2::new(0.0, s),
+                DVec2::new(t, s),
+                DVec2::new(t, top),
+                DVec2::new(0.0, top),
+            ],
+        );
+        mesh.add_quad(
+            [up(r(u1), s), up(l(u1), s), up(l(u1), top), up(r(u1), top)],
+            -dn,
+            [
+                DVec2::new(0.0, s),
+                DVec2::new(t, s),
+                DVec2::new(t, top),
+                DVec2::new(0.0, top),
+            ],
+        );
         if top < height - 1e-9 {
-            mesh.add_quad([up(r(u0), top), up(r(u1), top), up(l(u1), top), up(l(u0), top)], DVec3::NEG_Y,
-                [DVec2::new(u0, 0.0), DVec2::new(u1, 0.0), DVec2::new(u1, t), DVec2::new(u0, t)]);
+            mesh.add_quad(
+                [
+                    up(r(u0), top),
+                    up(r(u1), top),
+                    up(l(u1), top),
+                    up(l(u0), top),
+                ],
+                DVec3::NEG_Y,
+                [
+                    DVec2::new(u0, 0.0),
+                    DVec2::new(u1, 0.0),
+                    DVec2::new(u1, t),
+                    DVec2::new(u0, t),
+                ],
+            );
         }
         if s > 1e-9 {
-            mesh.add_quad([up(r(u0), s), up(r(u1), s), up(l(u1), s), up(l(u0), s)], DVec3::Y,
-                [DVec2::new(u0, 0.0), DVec2::new(u1, 0.0), DVec2::new(u1, t), DVec2::new(u0, t)]);
+            mesh.add_quad(
+                [up(r(u0), s), up(r(u1), s), up(l(u1), s), up(l(u0), s)],
+                DVec3::Y,
+                [
+                    DVec2::new(u0, 0.0),
+                    DVec2::new(u1, 0.0),
+                    DVec2::new(u1, t),
+                    DVec2::new(u0, t),
+                ],
+            );
         }
     }
 
@@ -218,10 +315,18 @@ pub fn extrude_wall_split(
     let poly = fp.polygon();
     mesh.add_horizontal_polygon(&poly, base + height, true);
     // Bottom face, excluding floor-level openings (doors).
-    let mut gaps: Vec<(f64, f64)> = cuts.iter().filter(|c| c.sill <= 1e-9).map(|c| (c.u0(), c.u1())).collect();
+    let mut gaps: Vec<(f64, f64)> = cuts
+        .iter()
+        .filter(|c| c.sill <= 1e-9)
+        .map(|c| (c.u0(), c.u1()))
+        .collect();
     gaps.sort_by(|x, y| x.0.partial_cmp(&y.0).unwrap());
     let mut lo = f64::NEG_INFINITY;
-    for (g0, g1) in gaps.iter().copied().chain(std::iter::once((f64::INFINITY, f64::INFINITY))) {
+    for (g0, g1) in gaps
+        .iter()
+        .copied()
+        .chain(std::iter::once((f64::INFINITY, f64::INFINITY)))
+    {
         if g0 > lo {
             let piece = clip_u(&poly, w.start, d, lo, g0);
             if piece.len() >= 3 {
@@ -232,9 +337,25 @@ pub fn extrude_wall_split(
     }
     let dn = DVec3::new(d.x, 0.0, d.y);
     let cap = |a: DVec2, b: DVec2| [up(a, 0.0), up(b, 0.0), up(b, height), up(a, height)];
-    let tl = |a: DVec2, b: DVec2| { let l = a.distance(b); [DVec2::new(0.0, 0.0), DVec2::new(l, 0.0), DVec2::new(l, height), DVec2::new(0.0, height)] };
-    mesh.add_quad(cap(fp.start_right, fp.start_left), -dn, tl(fp.start_right, fp.start_left));
-    mesh.add_quad(cap(fp.end_left, fp.end_right), dn, tl(fp.end_left, fp.end_right));
+    let tl = |a: DVec2, b: DVec2| {
+        let l = a.distance(b);
+        [
+            DVec2::new(0.0, 0.0),
+            DVec2::new(l, 0.0),
+            DVec2::new(l, height),
+            DVec2::new(0.0, height),
+        ]
+    };
+    mesh.add_quad(
+        cap(fp.start_right, fp.start_left),
+        -dn,
+        tl(fp.start_right, fp.start_left),
+    );
+    mesh.add_quad(
+        cap(fp.end_left, fp.end_right),
+        dn,
+        tl(fp.end_left, fp.end_right),
+    );
 }
 
 /// Clip a convex plan polygon to the slab `umin <= (p - origin)·dir <= umax`.
@@ -250,7 +371,9 @@ fn clip_u(poly: &[DVec2], origin: DVec2, dir: DVec2, umin: f64, umax: f64) -> Ve
             let a = pts[i];
             let b = pts[(i + 1) % pts.len()];
             let (fa, fb) = (f(a), f(b));
-            if fa >= 0.0 { out.push(a); }
+            if fa >= 0.0 {
+                out.push(a);
+            }
             if (fa >= 0.0) != (fb >= 0.0) {
                 out.push(a + (b - a) * (fa / (fa - fb)));
             }
@@ -265,10 +388,16 @@ mod tests {
     use super::*;
 
     fn seg(a: (f64, f64), b: (f64, f64), t: f64) -> WallSeg {
-        WallSeg { start: DVec2::new(a.0, a.1), end: DVec2::new(b.0, b.1), thickness: t }
+        WallSeg {
+            start: DVec2::new(a.0, a.1),
+            end: DVec2::new(b.0, b.1),
+            thickness: t,
+        }
     }
 
-    fn close(a: DVec2, b: DVec2) -> bool { a.distance(b) < 1e-9 }
+    fn close(a: DVec2, b: DVec2) -> bool {
+        a.distance(b) < 1e-9
+    }
 
     #[test]
     fn free_wall_is_rectangle() {
@@ -281,18 +410,36 @@ mod tests {
     #[test]
     fn l_corner_is_mitred() {
         // Walls (0,0)->(4,0) and (4,0)->(4,3), thickness 0.2.
-        let ws = [seg((0.0, 0.0), (4.0, 0.0), 0.2), seg((4.0, 0.0), (4.0, 3.0), 0.2)];
+        let ws = [
+            seg((0.0, 0.0), (4.0, 0.0), 0.2),
+            seg((4.0, 0.0), (4.0, 3.0), 0.2),
+        ];
         let fps = compute_footprints(&ws, 1e-4);
         // Inner corner on the left (+y) side, outer corner on the right (-y).
         assert!(close(fps[0].end_left, DVec2::new(3.9, 0.1)), "{:?}", fps[0]);
-        assert!(close(fps[0].end_right, DVec2::new(4.1, -0.1)), "{:?}", fps[0]);
-        assert!(close(fps[1].start_left, DVec2::new(3.9, 0.1)), "{:?}", fps[1]);
-        assert!(close(fps[1].start_right, DVec2::new(4.1, -0.1)), "{:?}", fps[1]);
+        assert!(
+            close(fps[0].end_right, DVec2::new(4.1, -0.1)),
+            "{:?}",
+            fps[0]
+        );
+        assert!(
+            close(fps[1].start_left, DVec2::new(3.9, 0.1)),
+            "{:?}",
+            fps[1]
+        );
+        assert!(
+            close(fps[1].start_right, DVec2::new(4.1, -0.1)),
+            "{:?}",
+            fps[1]
+        );
     }
 
     #[test]
     fn collinear_walls_meet_flush() {
-        let ws = [seg((0.0, 0.0), (2.0, 0.0), 0.2), seg((2.0, 0.0), (5.0, 0.0), 0.2)];
+        let ws = [
+            seg((0.0, 0.0), (2.0, 0.0), 0.2),
+            seg((2.0, 0.0), (5.0, 0.0), 0.2),
+        ];
         let fps = compute_footprints(&ws, 1e-4);
         assert!(close(fps[0].end_left, DVec2::new(2.0, 0.1)));
         assert!(close(fps[1].start_left, DVec2::new(2.0, 0.1)));
@@ -306,15 +453,40 @@ mod tests {
         let mut m = Mesh::default();
         extrude_wall(&w, &fp, 0.0, 3.0, &[], &mut m);
         let vol = |m: &Mesh| -> f64 {
-            let p = |i: u32| { let i = i as usize * 3; DVec3::new(m.positions[i] as f64, m.positions[i+1] as f64, m.positions[i+2] as f64) };
-            m.indices.chunks(3).map(|t| p(t[0]).dot(p(t[1]).cross(p(t[2]))) / 6.0).sum()
+            let p = |i: u32| {
+                let i = i as usize * 3;
+                DVec3::new(
+                    m.positions[i] as f64,
+                    m.positions[i + 1] as f64,
+                    m.positions[i + 2] as f64,
+                )
+            };
+            m.indices
+                .chunks(3)
+                .map(|t| p(t[0]).dot(p(t[1]).cross(p(t[2]))) / 6.0)
+                .sum()
         };
         assert!((vol(&m) - 4.0 * 3.0 * 0.2).abs() < 1e-5, "{}", vol(&m));
         let mut m2 = Mesh::default();
-        let window = OpeningCut { center: 2.0, width: 1.0, sill: 1.0, height: 1.0 };
-        let door = OpeningCut { center: 0.8, width: 0.9, sill: 0.0, height: 2.1 };
+        let window = OpeningCut {
+            center: 2.0,
+            width: 1.0,
+            sill: 1.0,
+            height: 1.0,
+        };
+        let door = OpeningCut {
+            center: 0.8,
+            width: 0.9,
+            sill: 0.0,
+            height: 2.1,
+        };
         extrude_wall(&w, &fp, 0.0, 3.0, &[window, door], &mut m2);
         let expected = 4.0 * 3.0 * 0.2 - 1.0 * 1.0 * 0.2 - 0.9 * 2.1 * 0.2;
-        assert!((vol(&m2) - expected).abs() < 1e-5, "{} vs {}", vol(&m2), expected);
+        assert!(
+            (vol(&m2) - expected).abs() < 1e-5,
+            "{} vs {}",
+            vol(&m2),
+            expected
+        );
     }
 }

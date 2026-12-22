@@ -9,7 +9,9 @@
 use glam::DVec2;
 use hds_building::Engine;
 use hds_core::commands::Command;
-use hds_core::{Document, FenceStyle, FurnitureKind, OpeningKind, RoofShape, StructureKind, WallKind};
+use hds_core::{
+    Document, FenceStyle, FurnitureKind, OpeningKind, RoofShape, StructureKind, WallKind,
+};
 use serde_json::Value;
 
 /// 10 × 8 m single-storey house: exterior walls, one interior wall, a window
@@ -20,17 +22,73 @@ fn fixture() -> Value {
     let g = doc.levels[0].id;
     let mut e = Engine::new(doc, None);
     let v = DVec2::new;
-    e.execute(Command::AddWalls { level: g, points: vec![v(0.0, 0.0), v(10.0, 0.0), v(10.0, 8.0), v(0.0, 8.0)], closed: true, kind: WallKind::Exterior, thickness: None }).unwrap();
-    e.execute(Command::AddWalls { level: g, points: vec![v(6.0, 0.0), v(6.0, 8.0)], closed: false, kind: WallKind::Interior, thickness: None }).unwrap();
-    let front = e.document().walls.values().find(|w| w.start.y > 7.9 && w.end.y > 7.9).unwrap().id;
-    e.execute(Command::AddOpening { wall: front, kind: OpeningKind::Window, offset: 2.0, width: None, height: None, sill: None }).unwrap();
-    e.execute(Command::AutoRoof { level: g, shape: RoofShape::Hip }).unwrap();
+    e.execute(Command::AddWalls {
+        level: g,
+        points: vec![v(0.0, 0.0), v(10.0, 0.0), v(10.0, 8.0), v(0.0, 8.0)],
+        closed: true,
+        kind: WallKind::Exterior,
+        thickness: None,
+    })
+    .unwrap();
+    e.execute(Command::AddWalls {
+        level: g,
+        points: vec![v(6.0, 0.0), v(6.0, 8.0)],
+        closed: false,
+        kind: WallKind::Interior,
+        thickness: None,
+    })
+    .unwrap();
+    let front = e
+        .document()
+        .walls
+        .values()
+        .find(|w| w.start.y > 7.9 && w.end.y > 7.9)
+        .unwrap()
+        .id;
+    e.execute(Command::AddOpening {
+        wall: front,
+        kind: OpeningKind::Window,
+        offset: 2.0,
+        width: None,
+        height: None,
+        sill: None,
+    })
+    .unwrap();
+    e.execute(Command::AutoRoof {
+        level: g,
+        shape: RoofShape::Hip,
+    })
+    .unwrap();
     // Furniture: a sofa against the back wall of the left room, a floor lamp,
     // a fence and a pergola in the garden.
-    e.execute(Command::AddFurniture { level: g, kind: FurnitureKind::Sofa, position: v(3.0, 0.525), rotation: 0.0 }).unwrap();
-    e.execute(Command::AddFurniture { level: g, kind: FurnitureKind::FloorLamp, position: v(5.0, 1.0), rotation: 0.0 }).unwrap();
-    e.execute(Command::AddFence { level: g, points: vec![v(-2.0, 10.0), v(12.0, 10.0)], style: FenceStyle::Picket }).unwrap();
-    e.execute(Command::AddStructure { level: g, kind: StructureKind::Pergola, center: v(3.0, -3.0), size: v(4.0, 3.0), rotation: 0.0 }).unwrap();
+    e.execute(Command::AddFurniture {
+        level: g,
+        kind: FurnitureKind::Sofa,
+        position: v(3.0, 0.525),
+        rotation: 0.0,
+    })
+    .unwrap();
+    e.execute(Command::AddFurniture {
+        level: g,
+        kind: FurnitureKind::FloorLamp,
+        position: v(5.0, 1.0),
+        rotation: 0.0,
+    })
+    .unwrap();
+    e.execute(Command::AddFence {
+        level: g,
+        points: vec![v(-2.0, 10.0), v(12.0, 10.0)],
+        style: FenceStyle::Picket,
+    })
+    .unwrap();
+    e.execute(Command::AddStructure {
+        level: g,
+        kind: StructureKind::Pergola,
+        center: v(3.0, -3.0),
+        size: v(4.0, 3.0),
+        rotation: 0.0,
+    })
+    .unwrap();
     serde_json::to_value(e.snapshot()).unwrap()
 }
 
@@ -64,14 +122,16 @@ fn shape(v: &Value) -> Value {
 
 #[test]
 fn ui_test_fixture_matches_the_protocol() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/desktop/src/test/fixture-snapshot.json");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../apps/desktop/src/test/fixture-snapshot.json");
     let fresh = fixture();
     if std::env::var_os("HDS_UPDATE_BINDINGS").is_some() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, serde_json::to_string_pretty(&fresh).unwrap() + "\n").unwrap();
         return;
     }
-    let current: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_default()).unwrap_or(Value::Null);
+    let current: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_default())
+        .unwrap_or(Value::Null);
     assert!(
         shape(&current) == shape(&fresh),
         "{} no longer matches the snapshot protocol. Run: HDS_UPDATE_BINDINGS=1 cargo test -p hds-building --test ui_fixture",

@@ -11,7 +11,11 @@ pub struct History {
 
 impl History {
     pub fn new(limit: usize) -> Self {
-        Self { undo: Vec::new(), redo: Vec::new(), limit }
+        Self {
+            undo: Vec::new(),
+            redo: Vec::new(),
+            limit,
+        }
     }
     pub fn push(&mut self, cs: ChangeSet) {
         self.redo.clear();
@@ -20,10 +24,18 @@ impl History {
             self.undo.remove(0);
         }
     }
-    pub fn can_undo(&self) -> bool { !self.undo.is_empty() }
-    pub fn can_redo(&self) -> bool { !self.redo.is_empty() }
-    pub fn undo_label(&self) -> Option<&str> { self.undo.last().map(|c| c.label.as_str()) }
-    pub fn redo_label(&self) -> Option<&str> { self.redo.last().map(|c| c.label.as_str()) }
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+    pub fn undo_label(&self) -> Option<&str> {
+        self.undo.last().map(|c| c.label.as_str())
+    }
+    pub fn redo_label(&self) -> Option<&str> {
+        self.redo.last().map(|c| c.label.as_str())
+    }
 
     /// Revert the last change set. Returns it so callers can update caches.
     pub fn undo(&mut self, doc: &mut Document) -> Option<ChangeSet> {

@@ -10,11 +10,13 @@ ts-rs.workspace = true
 hds-core.workspace = true
 hds-geometry.workspace = true
 hds-floorplan.workspace = true
+hds-assets.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]
+hds-assets.workspace = true
 hds-project.workspace = true
 hds-floorplan.workspace = true
 hds-geometry.workspace = true

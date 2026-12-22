@@ -19,26 +19,73 @@ pub struct Document {
     pub settings: Settings,
     /// Ordered bottom to top.
     pub levels: Vec<Level>,
-    #[ts(type = "Record<WallId, Wall>")] pub walls: BTreeMap<WallId, Wall>,
-    #[ts(type = "Record<OpeningId, Opening>")] pub openings: BTreeMap<OpeningId, Opening>,
-    #[ts(type = "Record<RoomTagId, RoomTag>")] pub room_tags: BTreeMap<RoomTagId, RoomTag>,
+    #[ts(type = "Record<WallId, Wall>")]
+    pub walls: BTreeMap<WallId, Wall>,
+    #[ts(type = "Record<OpeningId, Opening>")]
+    pub openings: BTreeMap<OpeningId, Opening>,
+    #[ts(type = "Record<RoomTagId, RoomTag>")]
+    pub room_tags: BTreeMap<RoomTagId, RoomTag>,
     #[serde(default)]
-    #[ts(type = "Record<ColumnId, Column>")] pub columns: BTreeMap<ColumnId, Column>,
+    #[ts(type = "Record<ColumnId, Column>")]
+    pub columns: BTreeMap<ColumnId, Column>,
     #[serde(default)]
-    #[ts(type = "Record<AnnotationId, Annotation>")] pub annotations: BTreeMap<AnnotationId, Annotation>,
+    #[ts(type = "Record<AnnotationId, Annotation>")]
+    pub annotations: BTreeMap<AnnotationId, Annotation>,
     #[serde(default)]
-    #[ts(type = "Record<StairId, Stair>")] pub stairs: BTreeMap<StairId, Stair>,
+    #[ts(type = "Record<StairId, Stair>")]
+    pub stairs: BTreeMap<StairId, Stair>,
     #[serde(default)]
-    #[ts(type = "Record<RoofId, Roof>")] pub roofs: BTreeMap<RoofId, Roof>,
+    #[ts(type = "Record<RoofId, Roof>")]
+    pub roofs: BTreeMap<RoofId, Roof>,
     #[serde(default)]
-    #[ts(type = "Record<BalconyId, Balcony>")] pub balconies: BTreeMap<BalconyId, Balcony>,
+    #[ts(type = "Record<BalconyId, Balcony>")]
+    pub balconies: BTreeMap<BalconyId, Balcony>,
     #[serde(default)]
-    #[ts(type = "Record<FurnitureId, Furniture>")] pub furniture: BTreeMap<FurnitureId, Furniture>,
+    #[ts(type = "Record<FurnitureId, Furniture>")]
+    pub furniture: BTreeMap<FurnitureId, Furniture>,
     #[serde(default)]
-    #[ts(type = "Record<FenceId, Fence>")] pub fences: BTreeMap<FenceId, Fence>,
+    #[ts(type = "Record<FenceId, Fence>")]
+    pub fences: BTreeMap<FenceId, Fence>,
     #[serde(default)]
-    #[ts(type = "Record<StructureId, Structure>")] pub structures: BTreeMap<StructureId, Structure>,
-    #[ts(type = "Record<string, Material>")] pub materials: BTreeMap<String, Material>,
+    #[ts(type = "Record<StructureId, Structure>")]
+    pub structures: BTreeMap<StructureId, Structure>,
+    #[ts(type = "Record<string, Material>")]
+    pub materials: BTreeMap<String, Material>,
+    /// Imported 3D models used by this project (metadata; the mesh and
+    /// texture data live in the package's `assets/<id>/` folder).
+    #[serde(default)]
+    #[ts(type = "Record<string, ProjectAsset>")]
+    pub assets: BTreeMap<String, ProjectAsset>,
+}
+
+/// An imported model used in the project. Its materials are document
+/// materials with ids `asset:<id>:<n>` (category `imported`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectAsset {
+    pub id: String,
+    pub name: String,
+    /// Original format (`dae`, `glb`, …).
+    pub format: String,
+    pub file_name: String,
+    /// SHA-256 of the original file.
+    pub sha256: String,
+    /// Size of the stored model in metres (width, depth, height).
+    pub native_size: [f64; 3],
+    /// Licence label and notes, author and source, copied from the library
+    /// so the project documents where its models came from.
+    pub license: String,
+    pub license_note: Option<String>,
+    pub author: Option<String>,
+    pub source_url: Option<String>,
+    pub triangles: u32,
+    /// Material ids, in model material order.
+    pub materials: Vec<String>,
+}
+
+/// Document material id of an imported model's material.
+pub fn asset_material_id(asset: &str, index: usize) -> String {
+    format!("asset:{asset}:{index}")
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
@@ -46,8 +93,10 @@ pub struct Document {
 pub struct ProjectMeta {
     pub name: String,
     pub description: String,
-    #[ts(type = "number")] pub created_unix: u64,
-    #[ts(type = "number")] pub modified_unix: u64,
+    #[ts(type = "number")]
+    pub created_unix: u64,
+    #[ts(type = "number")]
+    pub modified_unix: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
@@ -136,8 +185,10 @@ pub enum WallKind {
 pub struct Wall {
     pub id: WallId,
     pub level: LevelId,
-    #[ts(as = "[f64; 2]")] pub start: DVec2,
-    #[ts(as = "[f64; 2]")] pub end: DVec2,
+    #[ts(as = "[f64; 2]")]
+    pub start: DVec2,
+    #[ts(as = "[f64; 2]")]
+    pub end: DVec2,
     pub thickness: f64,
     /// `None` follows the level height.
     pub height: Option<f64>,
@@ -247,7 +298,9 @@ impl RoomKind {
     }
     pub fn default_floor_material(self) -> &'static str {
         match self {
-            RoomKind::Bathroom | RoomKind::Laundry | RoomKind::Kitchen => materials::DEFAULT_WET_FLOOR_MATERIAL,
+            RoomKind::Bathroom | RoomKind::Laundry | RoomKind::Kitchen => {
+                materials::DEFAULT_WET_FLOOR_MATERIAL
+            }
             RoomKind::Garage | RoomKind::Storage => "concrete",
             RoomKind::Balcony => "ceramic-light",
             _ => materials::DEFAULT_FLOOR_MATERIAL,
@@ -262,7 +315,8 @@ impl RoomKind {
 pub struct RoomTag {
     pub id: RoomTagId,
     pub level: LevelId,
-    #[ts(as = "[f64; 2]")] pub anchor: DVec2,
+    #[ts(as = "[f64; 2]")]
+    pub anchor: DVec2,
     pub name: String,
     pub kind: RoomKind,
     pub floor_material: Option<String>,
@@ -281,9 +335,11 @@ pub enum ColumnShape {
 pub struct Column {
     pub id: ColumnId,
     pub level: LevelId,
-    #[ts(as = "[f64; 2]")] pub position: DVec2,
+    #[ts(as = "[f64; 2]")]
+    pub position: DVec2,
     /// Width (x) and depth (y) before rotation; diameter = width for round.
-    #[ts(as = "[f64; 2]")] pub size: DVec2,
+    #[ts(as = "[f64; 2]")]
+    pub size: DVec2,
     /// Rotation in degrees (clockwise on screen).
     pub rotation: f64,
     pub shape: ColumnShape,
@@ -316,7 +372,8 @@ pub struct Stair {
     pub id: StairId,
     pub level: LevelId,
     /// Centre of the bottom edge of the first step.
-    #[ts(as = "[f64; 2]")] pub position: DVec2,
+    #[ts(as = "[f64; 2]")]
+    pub position: DVec2,
     /// Walking direction of the first flight in degrees (0 = +x, clockwise on screen).
     pub direction: f64,
     pub width: f64,
@@ -344,10 +401,12 @@ pub use hds_geometry::roof::RoofShape;
 pub struct Roof {
     pub id: RoofId,
     pub level: LevelId,
-    #[ts(as = "[f64; 2]")] pub center: DVec2,
+    #[ts(as = "[f64; 2]")]
+    pub center: DVec2,
     /// Length (along the ridge, before rotation) and width of the covered
     /// rectangle, measured to the outer face of the walls.
-    #[ts(as = "[f64; 2]")] pub size: DVec2,
+    #[ts(as = "[f64; 2]")]
+    pub size: DVec2,
     /// Rotation in degrees (clockwise on screen).
     pub rotation: f64,
     pub shape: RoofShape,
@@ -362,7 +421,8 @@ pub struct Roof {
     /// Orthogonal wall-face outline (L, T, U …) in the roof's local frame
     /// (relative to `center`, before rotation). `None` = the `size` rectangle.
     #[serde(default)]
-    #[ts(as = "Option<Vec<[f64; 2]>>")] pub outline: Option<Vec<DVec2>>,
+    #[ts(as = "Option<Vec<[f64; 2]>>")]
+    pub outline: Option<Vec<DVec2>>,
     /// Refit to the floor's walls whenever they change (roofs made with
     /// Auto roof). Moving or resizing the roof by hand turns this off.
     #[serde(default)]
@@ -384,8 +444,10 @@ pub struct Balcony {
     pub id: BalconyId,
     pub level: LevelId,
     pub kind: BalconyKind,
-    #[ts(as = "[f64; 2]")] pub center: DVec2,
-    #[ts(as = "[f64; 2]")] pub size: DVec2,
+    #[ts(as = "[f64; 2]")]
+    pub center: DVec2,
+    #[ts(as = "[f64; 2]")]
+    pub size: DVec2,
     pub rotation: f64,
     pub thickness: f64,
     pub material: String,
@@ -419,11 +481,13 @@ pub struct Furniture {
     pub kind: FurnitureKind,
     pub name: String,
     /// Centre of the footprint.
-    #[ts(as = "[f64; 2]")] pub position: DVec2,
+    #[ts(as = "[f64; 2]")]
+    pub position: DVec2,
     /// Degrees, clockwise on screen. 0 = front facing +y (down the screen).
     pub rotation: f64,
     /// Width, depth, height.
-    #[ts(as = "[f64; 3]")] pub size: DVec3,
+    #[ts(as = "[f64; 3]")]
+    pub size: DVec3,
     /// Floor and wall items: bottom above the floor. Ceiling items: gap
     /// between the item's top and the ceiling.
     pub elevation: f64,
@@ -432,6 +496,9 @@ pub struct Furniture {
     /// Colour override (`#rrggbb`) of the main material.
     pub color: Option<String>,
     pub light: Option<FurnitureLight>,
+    /// Imported model shown instead of a catalog item (kind `imported`).
+    #[serde(default)]
+    pub asset: Option<String>,
 }
 
 /// A fence or garden wall along a polyline.
@@ -440,7 +507,8 @@ pub struct Furniture {
 pub struct Fence {
     pub id: FenceId,
     pub level: LevelId,
-    #[ts(as = "Vec<[f64; 2]>")] pub points: Vec<DVec2>,
+    #[ts(as = "Vec<[f64; 2]>")]
+    pub points: Vec<DVec2>,
     pub height: f64,
     pub style: FenceStyle,
     /// Largest distance between posts.
@@ -455,9 +523,11 @@ pub struct Structure {
     pub id: StructureId,
     pub level: LevelId,
     pub kind: StructureKind,
-    #[ts(as = "[f64; 2]")] pub center: DVec2,
+    #[ts(as = "[f64; 2]")]
+    pub center: DVec2,
     /// Width (along the wall) and depth (away from it, towards local +y).
-    #[ts(as = "[f64; 2]")] pub size: DVec2,
+    #[ts(as = "[f64; 2]")]
+    pub size: DVec2,
     pub rotation: f64,
     /// Canopy: underside at the wall. Pergola: top of the rafters.
     pub height: f64,
@@ -490,11 +560,26 @@ pub enum FacadeStyle {
 
 /// 2D-only drawing annotations.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
-#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum AnnotationKind {
-    Text { #[ts(as = "[f64; 2]")] position: DVec2, text: String, size: f64 },
+    Text {
+        #[ts(as = "[f64; 2]")]
+        position: DVec2,
+        text: String,
+        size: f64,
+    },
     /// Measured distance between two points, drawn offset to the left.
-    Dimension { #[ts(as = "[f64; 2]")] start: DVec2, #[ts(as = "[f64; 2]")] end: DVec2, offset: f64 },
+    Dimension {
+        #[ts(as = "[f64; 2]")]
+        start: DVec2,
+        #[ts(as = "[f64; 2]")]
+        end: DVec2,
+        offset: f64,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
@@ -524,6 +609,8 @@ pub enum MaterialCategory {
     Grass,
     Soil,
     Water,
+    /// Materials of imported models (not offered in material pickers).
+    Imported,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
@@ -545,6 +632,9 @@ pub struct Material {
     /// Texture rotation in degrees.
     #[serde(default)]
     pub texture_rotation: f64,
+    /// Render both faces (imported models often have single-sided faces).
+    #[serde(default)]
+    pub double_sided: bool,
 }
 
 pub fn now_unix() -> u64 {
@@ -569,7 +659,12 @@ impl Document {
         let now = now_unix();
         Self {
             format_version: FORMAT_VERSION,
-            meta: ProjectMeta { name: name.into(), description: String::new(), created_unix: now, modified_unix: now },
+            meta: ProjectMeta {
+                name: name.into(),
+                description: String::new(),
+                created_unix: now,
+                modified_unix: now,
+            },
             settings,
             levels: vec![ground],
             walls: BTreeMap::new(),
@@ -583,7 +678,11 @@ impl Document {
             furniture: BTreeMap::new(),
             fences: BTreeMap::new(),
             structures: BTreeMap::new(),
-            materials: materials::builtin_materials().into_iter().map(|m| (m.id.clone(), m)).collect(),
+            materials: materials::builtin_materials()
+                .into_iter()
+                .map(|m| (m.id.clone(), m))
+                .collect(),
+            assets: BTreeMap::new(),
         }
     }
 

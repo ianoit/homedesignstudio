@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ask } from '@tauri-apps/plugin-dialog';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { listen } from '@tauri-apps/api/event';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { backend, isTauri } from './services/backend';
 import { useProject } from './stores/project';
 import { useEditor } from './stores/editor';
@@ -13,6 +14,8 @@ import { Viewport3D } from './features/viewport-3d/Viewport3D';
 import { PropertiesPanel } from './features/properties/PropertiesPanel';
 import { newProject, openProject, openProjectPath, saveProject, saveProjectAs } from './features/project/actions';
 import { deleteSelection, duplicateSelection, rotateSelection } from './features/project/selection';
+import { useLibrary } from './stores/library';
+import { showAsset } from './features/assets/AssetLibrary';
 
 export default function App() {
   const snapshot = useProject((s) => s.snapshot);
@@ -49,6 +52,26 @@ export default function App() {
   useEffect(() => {
     if (!isTauri()) return;
     const off = listen<string>('hds://open-file', (e) => void openProjectPath(e.payload));
+    return () => void off.then((f) => f());
+  }, []);
+
+  // 3D model files dropped on the window go into the asset library
+  // (a 3D Warehouse ZIP straight from the Downloads folder, say).
+  useEffect(() => {
+    if (!isTauri()) return;
+    const off = getCurrentWebview().onDragDropEvent(async (e) => {
+      if (e.payload.type !== 'drop') return;
+      const lib = useLibrary.getState();
+      if (!lib.loaded) await lib.load();
+      const exts = new Set(useLibrary.getState().extensions);
+      const paths = e.payload.paths.filter((p) => exts.has(p.split('.').pop()?.toLowerCase() ?? ''));
+      if (!paths.length) {
+        if (e.payload.paths.length) useProject.getState().notify('Drop 3D model files (GLB, glTF, DAE, OBJ, STL, ZIP, KMZ…) to import them.', 'info');
+        return;
+      }
+      const ids = await useLibrary.getState().importFiles(paths);
+      if (ids.length) showAsset(ids[ids.length - 1]);
+    });
     return () => void off.then((f) => f());
   }, []);
 

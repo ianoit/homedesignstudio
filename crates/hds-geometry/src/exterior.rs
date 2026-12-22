@@ -46,9 +46,21 @@ pub fn build_fence(points: &[DVec2], height: f64, style: FenceStyle, spacing: f6
     let mut k = Kit::new(1);
     let h = height;
     let posts = fence_posts(points, spacing);
-    let post = if style == FenceStyle::Masonry { PILLAR } else { POST };
+    let post = if style == FenceStyle::Masonry {
+        PILLAR
+    } else {
+        POST
+    };
     for p in &posts {
-        k.bx(0, p.x - post * 0.5, p.x + post * 0.5, p.y - post * 0.5, p.y + post * 0.5, 0.0, h);
+        k.bx(
+            0,
+            p.x - post * 0.5,
+            p.x + post * 0.5,
+            p.y - post * 0.5,
+            p.y + post * 0.5,
+            0.0,
+            h,
+        );
     }
     // Infill between consecutive posts.
     let mut i = 0;
@@ -61,7 +73,10 @@ pub fn build_fence(points: &[DVec2], height: f64, style: FenceStyle, spacing: f6
         let d = (b - a) / len;
         let n = ((len / spacing.max(0.3)).ceil() as usize).max(1);
         for j in 0..n {
-            let (p0, p1) = (a + (b - a) * (j as f64 / n as f64), a + (b - a) * ((j + 1) as f64 / n as f64));
+            let (p0, p1) = (
+                a + (b - a) * (j as f64 / n as f64),
+                a + (b - a) * ((j + 1) as f64 / n as f64),
+            );
             let bay = p0.distance(p1) - post;
             if bay <= 0.01 {
                 continue;
@@ -153,7 +168,16 @@ pub fn build_structure(p: &StructureParams) -> Kit {
             let drop = p.size.y * p.pitch.to_radians().tan();
             let back = p.height;
             let front = (p.height - drop).max(0.1);
-            k.quad_slab(1, [v3(-hw, -hd, back), v3(hw, -hd, back), v3(hw, hd, front), v3(-hw, hd, front)], p.thickness);
+            k.quad_slab(
+                1,
+                [
+                    v3(-hw, -hd, back),
+                    v3(hw, -hd, back),
+                    v3(hw, hd, front),
+                    v3(-hw, hd, front),
+                ],
+                p.thickness,
+            );
             k.hidden(|k| {
                 // Wall bracket rail.
                 k.bx(0, -hw, hw, -hd, -hd + 0.04, back - 0.12, back);
@@ -161,12 +185,24 @@ pub fn build_structure(p: &StructureParams) -> Kit {
             if p.posts {
                 for sx in [-1.0, 1.0] {
                     let c = DVec2::new(sx * (hw - 0.05), hd - 0.05);
-                    k.bx(0, c.x - 0.04, c.x + 0.04, c.y - 0.04, c.y + 0.04, 0.0, front);
+                    k.bx(
+                        0,
+                        c.x - 0.04,
+                        c.x + 0.04,
+                        c.y - 0.04,
+                        c.y + 0.04,
+                        0.0,
+                        front,
+                    );
                 }
             }
             // Slope arrow (down the slope).
             k.line(vec![DVec2::new(0.0, -hd * 0.6), DVec2::new(0.0, hd * 0.6)]);
-            k.line(vec![DVec2::new(-0.08, hd * 0.6 - 0.12), DVec2::new(0.0, hd * 0.6), DVec2::new(0.08, hd * 0.6 - 0.12)]);
+            k.line(vec![
+                DVec2::new(-0.08, hd * 0.6 - 0.12),
+                DVec2::new(0.0, hd * 0.6),
+                DVec2::new(0.08, hd * 0.6 - 0.12),
+            ]);
         }
         StructureKind::Pergola => {
             let post = 0.12_f64.min(hw).min(hd);
@@ -180,7 +216,15 @@ pub fn build_structure(p: &StructureParams) -> Kit {
             for i in 0..=n {
                 let x = -hw + post * 0.5 + (p.size.x - post) * i as f64 / n as f64;
                 for y in [-hd + post * 0.5, hd - post * 0.5] {
-                    k.bx(0, x - post * 0.5, x + post * 0.5, y - post * 0.5, y + post * 0.5, 0.0, beam_bottom);
+                    k.bx(
+                        0,
+                        x - post * 0.5,
+                        x + post * 0.5,
+                        y - post * 0.5,
+                        y + post * 0.5,
+                        0.0,
+                        beam_bottom,
+                    );
                 }
             }
             k.hidden(|k| {
@@ -220,7 +264,9 @@ mod tests {
         let posts = fence_posts(&pts, 2.0);
         // 5 m → 3 bays (4 posts), 2 m → 1 bay (+1 post).
         assert_eq!(posts.len(), 5);
-        assert!(posts.iter().any(|p| p.distance(DVec2::new(5.0, 0.0)) < 1e-9));
+        assert!(posts
+            .iter()
+            .any(|p| p.distance(DVec2::new(5.0, 0.0)) < 1e-9));
         for w in posts.windows(2) {
             assert!(w[0].distance(w[1]) <= 2.0 + 1e-9);
         }
@@ -229,7 +275,13 @@ mod tests {
     #[test]
     fn every_fence_style_builds_a_closed_fence_of_the_right_height() {
         let pts = [DVec2::ZERO, DVec2::new(4.0, 0.0), DVec2::new(4.0, 3.0)];
-        for style in [FenceStyle::Picket, FenceStyle::Slats, FenceStyle::Panel, FenceStyle::Rail, FenceStyle::Masonry] {
+        for style in [
+            FenceStyle::Picket,
+            FenceStyle::Slats,
+            FenceStyle::Panel,
+            FenceStyle::Rail,
+            FenceStyle::Masonry,
+        ] {
             let k = build_fence(&pts, 1.2, style, 2.0);
             let (lo, hi) = bounds(&k);
             assert!((hi.y - 1.2).abs() < 1e-4 && lo.y.abs() < 1e-4, "{style:?}");
@@ -245,19 +297,44 @@ mod tests {
 
     #[test]
     fn canopy_slopes_down_to_the_front_and_pergola_has_posts_and_rafters() {
-        let c = build_structure(&StructureParams { kind: StructureKind::Canopy, size: DVec2::new(2.0, 1.0), height: 2.4, thickness: 0.08, pitch: 10.0, posts: true, spacing: 0.4 });
+        let c = build_structure(&StructureParams {
+            kind: StructureKind::Canopy,
+            size: DVec2::new(2.0, 1.0),
+            height: 2.4,
+            thickness: 0.08,
+            pitch: 10.0,
+            posts: true,
+            spacing: 0.4,
+        });
         let (lo, hi) = bounds(&c);
-        assert!((hi.y - (2.4 + 0.08 / 10f64.to_radians().cos())).abs() < 0.01, "top {}", hi.y);
+        assert!(
+            (hi.y - (2.4 + 0.08 / 10f64.to_radians().cos())).abs() < 0.01,
+            "top {}",
+            hi.y
+        );
         assert!(lo.y.abs() < 1e-4, "posts reach the ground");
         let front_top = 2.4 - 1.0 * 10f64.to_radians().tan();
         assert!(front_top < 2.4);
-        let p = build_structure(&StructureParams { kind: StructureKind::Pergola, size: DVec2::new(4.0, 3.0), height: 2.6, thickness: 0.1, pitch: 0.0, posts: true, spacing: 0.5 });
+        let p = build_structure(&StructureParams {
+            kind: StructureKind::Pergola,
+            size: DVec2::new(4.0, 3.0),
+            height: 2.6,
+            thickness: 0.1,
+            pitch: 0.0,
+            posts: true,
+            spacing: 0.5,
+        });
         let (lo, hi) = bounds(&p);
         assert!((hi.y - 2.6).abs() < 1e-4 && lo.y.abs() < 1e-4);
         assert!((hi.x - 2.0).abs() < 1e-4 && (hi.z - 1.5).abs() < 1e-4);
         // 4 m long → posts at both ends and one in the middle on each side,
         // plus a rafter roughly every 0.5 m: all appear on the plan.
-        let posts = p.symbol.closed.iter().filter(|q| crate::polygon::area(q) < 0.02).count();
+        let posts = p
+            .symbol
+            .closed
+            .iter()
+            .filter(|q| crate::polygon::area(q) < 0.02)
+            .count();
         assert_eq!(posts, 6);
         assert!(p.symbol.closed.len() - posts >= 8);
     }

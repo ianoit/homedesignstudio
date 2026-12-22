@@ -30,7 +30,12 @@ export type Document = { formatVersion: number, meta: ProjectMeta, settings: Set
 /**
  * Ordered bottom to top.
  */
-levels: Array<Level>, walls: Record<WallId, Wall>, openings: Record<OpeningId, Opening>, roomTags: Record<RoomTagId, RoomTag>, columns: Record<ColumnId, Column>, annotations: Record<AnnotationId, Annotation>, stairs: Record<StairId, Stair>, roofs: Record<RoofId, Roof>, balconies: Record<BalconyId, Balcony>, furniture: Record<FurnitureId, Furniture>, fences: Record<FenceId, Fence>, structures: Record<StructureId, Structure>, materials: Record<string, Material>, };
+levels: Array<Level>, walls: Record<WallId, Wall>, openings: Record<OpeningId, Opening>, roomTags: Record<RoomTagId, RoomTag>, columns: Record<ColumnId, Column>, annotations: Record<AnnotationId, Annotation>, stairs: Record<StairId, Stair>, roofs: Record<RoofId, Roof>, balconies: Record<BalconyId, Balcony>, furniture: Record<FurnitureId, Furniture>, fences: Record<FenceId, Fence>, structures: Record<StructureId, Structure>, materials: Record<string, Material>, 
+/**
+ * Imported 3D models used by this project (metadata; the mesh and
+ * texture data live in the package's `assets/<id>/` folder).
+ */
+assets: Record<string, ProjectAsset>, };
 
 export type ProjectMeta = { name: string, description: string, createdUnix: number, modifiedUnix: number, };
 
@@ -180,7 +185,7 @@ export type AnnotationKind = { "type": "text", position: [number, number], text:
 
 export type Annotation = { id: AnnotationId, level: LevelId, } & ({ "type": "text", position: [number, number], text: string, size: number, } | { "type": "dimension", start: [number, number], end: [number, number], offset: number, });
 
-export type MaterialCategory = "concrete" | "brick" | "stone" | "ceramic" | "wood" | "glass" | "metal" | "paint" | "marble" | "granite" | "roofTile" | "fabric" | "grass" | "soil" | "water";
+export type MaterialCategory = "concrete" | "brick" | "stone" | "ceramic" | "wood" | "glass" | "metal" | "paint" | "marble" | "granite" | "roofTile" | "fabric" | "grass" | "soil" | "water" | "imported";
 
 export type Material = { id: string, name: string, category: MaterialCategory, 
 /**
@@ -199,9 +204,13 @@ textureScale: number,
 /**
  * Texture rotation in degrees.
  */
-textureRotation: number, };
+textureRotation: number, 
+/**
+ * Render both faces (imported models often have single-sided faces).
+ */
+doubleSided: boolean, };
 
-export type FurnitureKind = "sofa" | "armchair" | "coffeeTable" | "tvCabinet" | "television" | "bookshelf" | "rug" | "plant" | "floorLamp" | "singleBed" | "doubleBed" | "wardrobe" | "nightstand" | "dressingTable" | "desk" | "chair" | "tableLamp" | "kitchenCabinet" | "wallCabinet" | "kitchenIsland" | "kitchenSink" | "refrigerator" | "stove" | "oven" | "diningTable" | "toilet" | "shower" | "bathtub" | "washbasin" | "mirror" | "bathroomCabinet" | "ceilingLamp" | "pendantLamp" | "wallLamp" | "ceilingFan" | "airConditioner" | "wallArt" | "vase" | "outdoorTable" | "outdoorChair" | "sunLounger" | "umbrella" | "gardenLight" | "tree";
+export type FurnitureKind = "sofa" | "armchair" | "coffeeTable" | "tvCabinet" | "television" | "bookshelf" | "rug" | "plant" | "floorLamp" | "singleBed" | "doubleBed" | "wardrobe" | "nightstand" | "dressingTable" | "desk" | "chair" | "tableLamp" | "kitchenCabinet" | "wallCabinet" | "kitchenIsland" | "kitchenSink" | "refrigerator" | "stove" | "oven" | "diningTable" | "toilet" | "shower" | "bathtub" | "washbasin" | "mirror" | "bathroomCabinet" | "ceilingLamp" | "pendantLamp" | "wallLamp" | "ceilingFan" | "airConditioner" | "wallArt" | "vase" | "outdoorTable" | "outdoorChair" | "sunLounger" | "umbrella" | "gardenLight" | "tree" | "imported";
 
 export type FurnitureCategory = "living" | "bedroom" | "kitchen" | "bathroom" | "lighting" | "decor" | "outdoor";
 
@@ -242,7 +251,11 @@ elevation: number, material: string, accentMaterial: string,
 /**
  * Colour override (`#rrggbb`) of the main material.
  */
-color: string | null, light: FurnitureLight | null, };
+color: string | null, light: FurnitureLight | null, 
+/**
+ * Imported model shown instead of a catalog item (kind `imported`).
+ */
+asset: string | null, };
 
 export type FenceStyle = "picket" | "slats" | "panel" | "rail" | "masonry";
 
@@ -284,6 +297,29 @@ material: string,
  */
 coverMaterial: string, };
 
+export type ProjectAsset = { id: string, name: string, 
+/**
+ * Original format (`dae`, `glb`, …).
+ */
+format: string, fileName: string, 
+/**
+ * SHA-256 of the original file.
+ */
+sha256: string, 
+/**
+ * Size of the stored model in metres (width, depth, height).
+ */
+nativeSize: [number, number, number], 
+/**
+ * Licence label and notes, author and source, copied from the library
+ * so the project documents where its models came from.
+ */
+license: string, licenseNote: string | null, author: string | null, sourceUrl: string | null, triangles: number, 
+/**
+ * Material ids, in model material order.
+ */
+materials: Array<string>, };
+
 export type LightDefaults = { 
 /**
  * `#rrggbb`.
@@ -308,11 +344,15 @@ export type CatalogItem = { kind: FurnitureKind, name: string, category: Furnitu
  */
 round: boolean, tags: string, light: LightDefaults | null, 
 /**
+ * Shown in the furniture library (false for the imported-model kind).
+ */
+listed: boolean, 
+/**
  * Plan symbol at the default size, local frame (closed polygons).
  */
 symbol: Array<Array<[number, number]>>, };
 
-export type Command = { "type": "addWalls", level: LevelId, points: Array<[number, number]>, closed: boolean, kind: WallKind, thickness: number | null, } | { "type": "updateWall", id: WallId, patch: WallPatch, } | { "type": "setWallLength", id: WallId, length: number, anchor: WallAnchor, } | { "type": "moveNode", level: LevelId, from: [number, number], to: [number, number], } | { "type": "moveWalls", ids: Array<WallId>, delta: [number, number], } | { "type": "deleteElements", walls?: Array<WallId>, openings?: Array<OpeningId>, roomTags?: Array<RoomTagId>, columns?: Array<ColumnId>, annotations?: Array<AnnotationId>, stairs?: Array<StairId>, roofs?: Array<RoofId>, balconies?: Array<BalconyId>, furniture?: Array<FurnitureId>, fences?: Array<FenceId>, structures?: Array<StructureId>, } | { "type": "duplicateElements", elements: ElementSet, offset: [number, number], } | { "type": "addFurniture", level: LevelId, kind: FurnitureKind, position: [number, number], rotation: number, } | { "type": "updateFurniture", id: FurnitureId, patch: FurniturePatch, } | { "type": "addFence", level: LevelId, points: Array<[number, number]>, style: FenceStyle, } | { "type": "updateFence", id: FenceId, patch: FencePatch, } | { "type": "addStructure", level: LevelId, kind: StructureKind, center: [number, number], size: [number, number], rotation: number, } | { "type": "updateStructure", id: StructureId, patch: StructurePatch, } | { "type": "addRoof", level: LevelId, center: [number, number], size: [number, number], rotation: number, shape: RoofShape, } | { "type": "autoRoof", level: LevelId, shape: RoofShape, } | { "type": "updateRoof", id: RoofId, patch: RoofPatch, } | { "type": "addBalcony", level: LevelId, kind: BalconyKind, center: [number, number], size: [number, number], rotation: number, } | { "type": "updateBalcony", id: BalconyId, patch: BalconyPatch, } | { "type": "applyFacadeStyle", style: FacadeStyle, roofs: boolean, } | { "type": "addStair", level: LevelId, position: [number, number], direction: number, run: number, width: number | null, } | { "type": "updateStair", id: StairId, patch: StairPatch, } | { "type": "transferToLevel", elements: ElementSet, target: LevelId, copy: boolean, } | { "type": "addColumn", level: LevelId, position: [number, number], size: [number, number] | null, shape: ColumnShape, } | { "type": "updateColumn", id: ColumnId, patch: ColumnPatch, } | { "type": "addAnnotation", level: LevelId, kind: AnnotationKind, } | { "type": "updateAnnotation", id: AnnotationId, kind: AnnotationKind, } | { "type": "addOpening", wall: WallId, kind: OpeningKind, offset: number, width: number | null, height: number | null, sill: number | null, } | { "type": "updateOpening", id: OpeningId, patch: OpeningPatch, } | { "type": "addLevel", name: string | null, copyFrom: LevelId | null, } | { "type": "updateLevel", id: LevelId, patch: LevelPatch, } | { "type": "deleteLevel", id: LevelId, } | { "type": "setRoomTag", id: RoomTagId | null, level: LevelId, anchor: [number, number], name: string, kind: RoomKind, floorMaterial: string | null, } | { "type": "updateMeta", name: string | null, description: string | null, } | { "type": "updateSettings", patch: SettingsPatch, } | { "type": "upsertMaterial", material: Material, };
+export type Command = { "type": "addWalls", level: LevelId, points: Array<[number, number]>, closed: boolean, kind: WallKind, thickness: number | null, } | { "type": "updateWall", id: WallId, patch: WallPatch, } | { "type": "setWallLength", id: WallId, length: number, anchor: WallAnchor, } | { "type": "moveNode", level: LevelId, from: [number, number], to: [number, number], } | { "type": "moveWalls", ids: Array<WallId>, delta: [number, number], } | { "type": "deleteElements", walls?: Array<WallId>, openings?: Array<OpeningId>, roomTags?: Array<RoomTagId>, columns?: Array<ColumnId>, annotations?: Array<AnnotationId>, stairs?: Array<StairId>, roofs?: Array<RoofId>, balconies?: Array<BalconyId>, furniture?: Array<FurnitureId>, fences?: Array<FenceId>, structures?: Array<StructureId>, } | { "type": "duplicateElements", elements: ElementSet, offset: [number, number], } | { "type": "addFurniture", level: LevelId, kind: FurnitureKind, position: [number, number], rotation: number, } | { "type": "updateFurniture", id: FurnitureId, patch: FurniturePatch, } | { "type": "placeAsset", asset: ProjectAsset, materials: Array<Material>, level: LevelId, position: [number, number], rotation: number, size: [number, number, number], elevation: number, } | { "type": "purgeUnusedAssets" } | { "type": "addFence", level: LevelId, points: Array<[number, number]>, style: FenceStyle, } | { "type": "updateFence", id: FenceId, patch: FencePatch, } | { "type": "addStructure", level: LevelId, kind: StructureKind, center: [number, number], size: [number, number], rotation: number, } | { "type": "updateStructure", id: StructureId, patch: StructurePatch, } | { "type": "addRoof", level: LevelId, center: [number, number], size: [number, number], rotation: number, shape: RoofShape, } | { "type": "autoRoof", level: LevelId, shape: RoofShape, } | { "type": "updateRoof", id: RoofId, patch: RoofPatch, } | { "type": "addBalcony", level: LevelId, kind: BalconyKind, center: [number, number], size: [number, number], rotation: number, } | { "type": "updateBalcony", id: BalconyId, patch: BalconyPatch, } | { "type": "applyFacadeStyle", style: FacadeStyle, roofs: boolean, } | { "type": "addStair", level: LevelId, position: [number, number], direction: number, run: number, width: number | null, } | { "type": "updateStair", id: StairId, patch: StairPatch, } | { "type": "transferToLevel", elements: ElementSet, target: LevelId, copy: boolean, } | { "type": "addColumn", level: LevelId, position: [number, number], size: [number, number] | null, shape: ColumnShape, } | { "type": "updateColumn", id: ColumnId, patch: ColumnPatch, } | { "type": "addAnnotation", level: LevelId, kind: AnnotationKind, } | { "type": "updateAnnotation", id: AnnotationId, kind: AnnotationKind, } | { "type": "addOpening", wall: WallId, kind: OpeningKind, offset: number, width: number | null, height: number | null, sill: number | null, } | { "type": "updateOpening", id: OpeningId, patch: OpeningPatch, } | { "type": "addLevel", name: string | null, copyFrom: LevelId | null, } | { "type": "updateLevel", id: LevelId, patch: LevelPatch, } | { "type": "deleteLevel", id: LevelId, } | { "type": "setRoomTag", id: RoomTagId | null, level: LevelId, anchor: [number, number], name: string, kind: RoomKind, floorMaterial: string | null, } | { "type": "updateMeta", name: string | null, description: string | null, } | { "type": "updateSettings", patch: SettingsPatch, } | { "type": "upsertMaterial", material: Material, };
 
 export type WallPatch = { start?: [number, number], end?: [number, number], thickness?: number, height?: number, 
 /**
@@ -373,7 +413,11 @@ items: Array<PlanItem>,
 /**
  * Lamps that are switched on.
  */
-lights: Array<LightInfo>, canUndo: boolean, canRedo: boolean, undoLabel: string | null, redoLabel: string | null, dirty: boolean, filePath: string | null, };
+lights: Array<LightInfo>, 
+/**
+ * Imported models whose data is missing (items show as outlines).
+ */
+missingAssets: Array<string>, canUndo: boolean, canRedo: boolean, undoLabel: string | null, redoLabel: string | null, dirty: boolean, filePath: string | null, };
 
 export type Update = { snapshot: Snapshot, scene: ScenePatch, };
 
@@ -549,4 +593,88 @@ export type Mesh = { positions: Float32Array, normals: Float32Array, uvs: Float3
 export type RecoveryInfo = { originalPath: string | null, projectName: string, savedUnix: number, };
 
 export type RecentEntry = { path: string, name: string, openedUnix: number, };
+
+export type Units = "auto" | "metres" | "centimetres" | "millimetres" | "inches" | "feet";
+
+export type ImportInfo = { 
+/**
+ * Format of the model that was read (`dae`, `glb`, `fbx`, …).
+ */
+format: string, 
+/**
+ * `zip` / `kmz` when the model came in an archive.
+ */
+container: string | null, 
+/**
+ * Converter used (`Blender`, `Assimp`).
+ */
+convertedWith: string | null, 
+/**
+ * File name of the model (inside the archive if any).
+ */
+modelFile: string, 
+/**
+ * Units applied, and whether the file stated them.
+ */
+units: Units, unitsFromFile: boolean, 
+/**
+ * Exact scale when the file states a unit not in [`Units`].
+ */
+unitMetres: number, author: string | null, authoringTool: string | null, 
+/**
+ * Copyright or licence text found in the file or archive.
+ */
+licenseText: string | null, warnings: Array<string>, };
+
+export type ConverterInfo = { name: string, path: string | null, formats: Array<string>, website: string, };
+
+export type License = "unknown" | "ownWork" | "warehouse3d" | "cc0" | "ccBy" | "ccBySa" | "royaltyFree" | "other";
+
+export type AssetEntry = { id: string, name: string, category: string, tags: Array<string>, favorite: boolean, 
+/**
+ * User folder (`None` = top level).
+ */
+folder: string | null, license: License, 
+/**
+ * Licence text found in the file, or the user's notes.
+ */
+licenseNote: string | null, author: string | null, 
+/**
+ * Where the model was downloaded from.
+ */
+sourceUrl: string | null, 
+/**
+ * Original file name and size in bytes.
+ */
+fileName: string, fileSize: number, 
+/**
+ * SHA-256 of the original file (duplicate detection).
+ */
+sha256: string, addedUnix: number, lastUsedUnix: number | null, 
+/**
+ * Size used when placing: width, depth, height in metres.
+ */
+size: [number, number, number], 
+/**
+ * Size of the stored model (as imported).
+ */
+nativeSize: [number, number, number], triangles: number, materials: number, textures: number, import: ImportInfo, 
+/**
+ * Top-view outlines at `native_size` (width along x, depth along y).
+ */
+symbol: Array<Array<[number, number]>>, };
+
+export type ImportMeta = { name?: string, category?: string, folder?: string, license?: License, sourceUrl?: string, author?: string, units?: Units, };
+
+export type AssetPatch = { name?: string, category?: string, tags?: Array<string>, favorite?: boolean, folder?: string, license?: License, licenseNote?: string, author?: string, sourceUrl?: string, size?: [number, number, number], 
+/**
+ * Reinterpret the file's units (rescales `size`).
+ */
+units?: Units, };
+
+export type ImportOutcome = { entry: AssetEntry, 
+/**
+ * The same file was already in the library; nothing was added.
+ */
+duplicate: boolean, };
 

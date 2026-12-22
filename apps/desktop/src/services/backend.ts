@@ -1,6 +1,6 @@
 /** Typed IPC client for the Rust backend. The only place that calls `invoke`. */
 import { invoke } from '@tauri-apps/api/core';
-import type { Bootstrap, Command, MeshData, RecentEntry, ScenePatch, Snapshot, Update } from '../types/model';
+import type { AssetEntry, AssetPatch, Bootstrap, Command, ImportMeta, LibraryState, MeshData, RecentEntry, ScenePatch, Snapshot, Update, ImportResult } from '../types/model';
 
 export const isTauri = (): boolean => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
@@ -45,6 +45,12 @@ export function decodeBinary<T>(buf: ArrayBuffer): T {
   }) as T;
 }
 
+/** Raw byte responses (`tauri::ipc::Response`). */
+async function callBytes(cmd: string, args?: Record<string, unknown>): Promise<Uint8Array> {
+  const raw = await call<ArrayBuffer | number[]>(cmd, args);
+  return raw instanceof ArrayBuffer ? new Uint8Array(raw) : new Uint8Array(raw);
+}
+
 async function callBinary<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const raw = await call<ArrayBuffer | number[]>(cmd, args);
   // Tauri returns an ArrayBuffer for raw responses (number[] in old webviews).
@@ -63,4 +69,17 @@ export const backend = {
   restoreRecovery: () => callBinary<Update>('restore_recovery'),
   discardRecovery: () => call<void>('discard_recovery'),
   recentProjects: () => call<RecentEntry[]>('recent_projects'),
+  // Asset library (apps/desktop/src-tauri/src/lib.rs, crates/hds-assets).
+  libraryList: () => call<LibraryState>('library_list'),
+  libraryDetectConverters: () => call<LibraryState>('library_detect_converters'),
+  libraryImport: (paths: string[], meta: ImportMeta = {}) => call<ImportResult[]>('library_import', { paths, meta }),
+  libraryUpdate: (id: string, patch: AssetPatch) => call<AssetEntry>('library_update', { id, patch }),
+  libraryDelete: (id: string) => call<void>('library_delete', { id }),
+  libraryAddFolder: (name: string) => call<LibraryState>('library_add_folder', { name }),
+  libraryRenameFolder: (from: string, to: string | null) => call<LibraryState>('library_rename_folder', { from, to }),
+  libraryThumbnail: (id: string) => callBytes('library_thumbnail', { id }),
+  placeAsset: (id: string, level: string, position: [number, number], rotation: number) =>
+    callBinary<Update | null>('place_asset', { id, level, position, rotation }),
+  assetTexture: (asset: string, file: string) => callBytes('asset_texture', { asset, file }),
+  openExternal: (url: string) => call<void>('open_external', { url }),
 };

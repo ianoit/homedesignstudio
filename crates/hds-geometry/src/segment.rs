@@ -26,7 +26,13 @@ pub fn line_intersection(p: DVec2, r: DVec2, q: DVec2, s: DVec2) -> Option<DVec2
 
 /// Parameters `(t, u)` of the intersection of segments `a0-a1` and `b0-b1`,
 /// if they intersect (inclusive, with tolerance `eps` in metres).
-pub fn segment_intersection(a0: DVec2, a1: DVec2, b0: DVec2, b1: DVec2, eps: f64) -> Option<(f64, f64)> {
+pub fn segment_intersection(
+    a0: DVec2,
+    a1: DVec2,
+    b0: DVec2,
+    b1: DVec2,
+    eps: f64,
+) -> Option<(f64, f64)> {
     let r = a1 - a0;
     let s = b1 - b0;
     let denom = cross(r, s);
@@ -67,18 +73,26 @@ mod tests {
     #[test]
     fn crossing_segments() {
         let r = segment_intersection(
-            DVec2::new(0.0, 0.0), DVec2::new(2.0, 0.0),
-            DVec2::new(1.0, -1.0), DVec2::new(1.0, 1.0), 1e-6,
-        ).unwrap();
+            DVec2::new(0.0, 0.0),
+            DVec2::new(2.0, 0.0),
+            DVec2::new(1.0, -1.0),
+            DVec2::new(1.0, 1.0),
+            1e-6,
+        )
+        .unwrap();
         assert!((r.0 - 0.5).abs() < 1e-9 && (r.1 - 0.5).abs() < 1e-9);
     }
 
     #[test]
     fn disjoint_segments() {
         assert!(segment_intersection(
-            DVec2::new(0.0, 0.0), DVec2::new(1.0, 0.0),
-            DVec2::new(2.0, -1.0), DVec2::new(2.0, 1.0), 1e-6,
-        ).is_none());
+            DVec2::new(0.0, 0.0),
+            DVec2::new(1.0, 0.0),
+            DVec2::new(2.0, -1.0),
+            DVec2::new(2.0, 1.0),
+            1e-6,
+        )
+        .is_none());
     }
 
     #[test]

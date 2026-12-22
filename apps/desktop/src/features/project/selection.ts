@@ -1,6 +1,8 @@
 /** Actions on the current selection shared by keyboard shortcuts and panels. */
-import type { ElementSet } from '../../types/model';
-import type { Pose } from '../../lib/furniture';
+import type { ElementSet, FurnitureKind } from '../../types/model';
+import { assetIdOf, type Pose } from '../../lib/furniture';
+import { backend } from '../../services/backend';
+import { useLibrary } from '../../stores/library';
 import { useEditor, type Selection } from '../../stores/editor';
 import { useProject } from '../../stores/project';
 
@@ -67,7 +69,21 @@ export function rotateSelection(deg: number): boolean {
 export async function placeFurniture(level: string, pose: Pose): Promise<boolean> {
   const { run } = useProject.getState();
   const before = new Set(Object.keys(useProject.getState().snapshot?.document.furniture ?? {}));
-  const ok = await run({ type: 'addFurniture', level, kind: pose.kind, position: pose.position, rotation: pose.rotation });
+  const asset = assetIdOf(pose.kind);
+  let ok: boolean;
+  if (asset) {
+    try {
+      const u = await backend.placeAsset(asset, level, pose.position, pose.rotation);
+      if (u) useProject.getState().applyUpdate(u);
+      ok = true;
+      void useLibrary.getState().load(); // "recently used"
+    } catch (e) {
+      useProject.getState().notify((e as Error).message);
+      ok = false;
+    }
+  } else {
+    ok = await run({ type: 'addFurniture', level, kind: pose.kind as FurnitureKind, position: pose.position, rotation: pose.rotation });
+  }
   const added = ok && Object.keys(useProject.getState().snapshot!.document.furniture).find((id) => !before.has(id));
   if (!added) return false;
   useEditor.getState().setTool('select');

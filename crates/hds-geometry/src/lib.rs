@@ -8,13 +8,13 @@
 //! - All functions are pure and deterministic so results can be cached by
 //!   hashing their inputs.
 
+pub mod exterior;
+pub mod furniture;
 pub mod mesh;
 pub mod polygon;
 pub mod roof;
 pub mod segment;
 pub mod solids;
-pub mod furniture;
-pub mod exterior;
 pub mod triangulate;
 pub mod wall;
 

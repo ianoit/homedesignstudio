@@ -5,6 +5,7 @@
  */
 import { create } from 'zustand';
 import { backend } from '../services/backend';
+import { retryFailedAssetTextures } from '../lib/assetTextures';
 import type { Command, SceneElement, ScenePatch, Snapshot, Update } from '../types/model';
 
 export interface SceneEntry { element: SceneElement; rev: number }
@@ -42,6 +43,7 @@ export const useProject = create<ProjectState>((set, get) => ({
   toasts: [],
   applyUpdate: (u) => {
     const scene = get().scene;
+    if (u.scene.full) retryFailedAssetTextures();
     applyScene(scene, u.scene);
     set((s) => ({ snapshot: u.snapshot, sceneVersion: s.sceneVersion + 1 }));
   },

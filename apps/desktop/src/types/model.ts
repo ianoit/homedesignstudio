@@ -4,7 +4,7 @@
  * this file adds UI constants and the app-shell `Bootstrap` type.
  */
 export type * from './generated';
-import type { FenceStyle, Mesh, RecentEntry, RecoveryInfo, RoomKind, RoofShape, FacadeStyle, Update } from './generated';
+import type { AssetEntry, ConverterInfo, FenceStyle, ImportOutcome, License, Mesh, RecentEntry, RecoveryInfo, RoomKind, RoofShape, FacadeStyle, Units, Update } from './generated';
 
 export type Vec2 = [number, number];
 export type Id = string;
@@ -13,6 +13,32 @@ export type MeshData = Mesh;
 
 /** Returned by the `bootstrap` command (apps/desktop/src-tauri/src/lib.rs). */
 export interface Bootstrap { update: Update; recovery: RecoveryInfo | null; recent: RecentEntry[]; appVersion: string; startupError: string | null }
+
+/** Returned by the asset library commands (apps/desktop/src-tauri/src/lib.rs). */
+export interface LibraryState { entries: AssetEntry[]; folders: string[]; categories: string[]; converters: ConverterInfo[]; extensions: string[] }
+export interface ImportResult { path: string; outcome: ImportOutcome | null; error: string | null }
+
+export const LICENSES: { license: License; label: string; note: string }[] = [
+  { license: 'unknown', label: 'Unknown', note: 'Check the licence where you downloaded the model before using it in client work.' },
+  { license: 'warehouse3d', label: '3D Warehouse General Model License', note: 'You may use the model in your designs and renders. You may not resell or redistribute the model on its own.' },
+  { license: 'ownWork', label: 'Own work', note: 'You made this model.' },
+  { license: 'cc0', label: 'CC0 (public domain)', note: 'No restrictions (e.g. Poly Haven).' },
+  { license: 'ccBy', label: 'CC BY', note: 'Credit the author when you share work that uses it.' },
+  { license: 'ccBySa', label: 'CC BY-SA', note: 'Credit the author; adaptations must use the same licence.' },
+  { license: 'royaltyFree', label: 'Royalty-free', note: 'Bought or licensed for use in designs; check the seller’s terms.' },
+  { license: 'other', label: 'Other', note: 'See the licence notes.' },
+];
+
+export const UNIT_CHOICES: { units: Units; label: string }[] = [
+  { units: 'metres', label: 'Metres' },
+  { units: 'centimetres', label: 'Centimetres' },
+  { units: 'millimetres', label: 'Millimetres' },
+  { units: 'inches', label: 'Inches' },
+  { units: 'feet', label: 'Feet' },
+];
+
+export const WAREHOUSE_URL = 'https://3dwarehouse.sketchup.com/';
+export const WAREHOUSE_HELP_URL = 'https://help.sketchup.com/en/3d-warehouse/downloading-model-file-formats';
 
 export const ROOM_KINDS: { kind: RoomKind; label: string }[] = [
   { kind: 'generic', label: 'Room' },

@@ -4,13 +4,14 @@
   "dirty": true,
   "document": {
     "annotations": {},
+    "assets": {},
     "balconies": {},
     "columns": {},
     "fences": {
-      "1667ef7a-4ea9-4096-b6d7-0aa55a5a1ce3": {
+      "d983f0d8-26d8-4de4-940c-ee93b6af6e76": {
         "height": 1.2,
-        "id": "1667ef7a-4ea9-4096-b6d7-0aa55a5a1ce3",
-        "level": "759617c1-981b-418a-98ad-a51433453ab1",
+        "id": "d983f0d8-26d8-4de4-940c-ee93b6af6e76",
+        "level": "39cfec20-b2f7-459a-986d-1c8fa4e75dde",
         "material": "paint-white",
         "points": [
           [
@@ -28,34 +29,14 @@
     },
     "formatVersion": 1,
     "furniture": {
-      "0ce1a867-c9aa-43f8-a8dc-9b12ad33bf6d": {
-        "accentMaterial": "wood-walnut",
-        "color": null,
-        "elevation": 0.0,
-        "id": "0ce1a867-c9aa-43f8-a8dc-9b12ad33bf6d",
-        "kind": "sofa",
-        "level": "759617c1-981b-418a-98ad-a51433453ab1",
-        "light": null,
-        "material": "fabric-grey",
-        "name": "Sofa",
-        "position": [
-          3.0,
-          0.525
-        ],
-        "rotation": 0.0,
-        "size": [
-          2.1,
-          0.9,
-          0.85
-        ]
-      },
-      "5c2f6de3-f4ac-467b-ac8a-28bdaf246584": {
+      "4d4e806e-0ee2-4ede-aee1-cadcfa093222": {
         "accentMaterial": "metal-black",
+        "asset": null,
         "color": null,
         "elevation": 0.0,
-        "id": "5c2f6de3-f4ac-467b-ac8a-28bdaf246584",
+        "id": "4d4e806e-0ee2-4ede-aee1-cadcfa093222",
         "kind": "floorLamp",
-        "level": "759617c1-981b-418a-98ad-a51433453ab1",
+        "level": "39cfec20-b2f7-459a-986d-1c8fa4e75dde",
         "light": {
           "color": "#ffd8a8",
           "intensity": 40.0,
@@ -74,13 +55,35 @@
           0.4,
           1.6
         ]
+      },
+      "6713e934-eae4-4822-8222-f5949f292eca": {
+        "accentMaterial": "wood-walnut",
+        "asset": null,
+        "color": null,
+        "elevation": 0.0,
+        "id": "6713e934-eae4-4822-8222-f5949f292eca",
+        "kind": "sofa",
+        "level": "39cfec20-b2f7-459a-986d-1c8fa4e75dde",
+        "light": null,
+        "material": "fabric-grey",
+        "name": "Sofa",
+        "position": [
+          3.0,
+          0.525
+        ],
+        "rotation": 0.0,
+        "size": [
+          2.1,
+          0.9,
+          0.85
+        ]
       }
     },
     "levels": [
       {
         "elevation": 0.0,
         "height": 3.0,
-        "id": "759617c1-981b-418a-98ad-a51433453ab1",
+        "id": "39cfec20-b2f7-459a-986d-1c8fa4e75dde",
         "name": "Ground floor",
         "slabThickness": 0.12,
         "visible": true
@@ -90,6 +93,7 @@
       "brick-red": {
         "category": "brick",
         "color": "#9a4a34",
+        "doubleSided": false,
         "id": "brick-red",
         "metalness": 0.0,
         "name": "Red brick",
@@ -102,6 +106,7 @@
       "ceramic-dark": {
         "category": "ceramic",
         "color": "#5d5a55",
+        "doubleSided": false,
         "id": "ceramic-dark",
         "metalness": 0.0,
         "name": "Dark ceramic tile",
@@ -114,6 +119,7 @@
       "ceramic-light": {
         "category": "ceramic",
         "color": "#e6e2da",
+        "doubleSided": false,
         "id": "ceramic-light",
         "metalness": 0.0,
         "name": "Light ceramic tile",
@@ -126,6 +132,7 @@
       "ceramic-white": {
         "category": "ceramic",
         "color": "#f7f7f5",
+        "doubleSided": false,
         "id": "ceramic-white",
         "metalness": 0.0,
         "name": "White sanitary ceramic",
@@ -138,6 +145,7 @@
       "concrete": {
         "category": "concrete",
         "color": "#9c9a96",
+        "doubleSided": false,
         "id": "concrete",
         "metalness": 0.0,
         "name": "Exposed concrete",
@@ -150,6 +158,7 @@
       "fabric-beige": {
         "category": "fabric",
         "color": "#cdbfa6",
+        "doubleSided": false,
         "id": "fabric-beige",
         "metalness": 0.0,
         "name": "Beige fabric",
@@ -162,6 +171,7 @@
       "fabric-blue": {
         "category": "fabric",
         "color": "#4f6d8f",
+        "doubleSided": false,
         "id": "fabric-blue",
         "metalness": 0.0,
         "name": "Blue fabric",
@@ -174,6 +184,7 @@
       "fabric-grey": {
         "category": "fabric",
         "color": "#8d8f91",
+        "doubleSided": false,
         "id": "fabric-grey",
         "metalness": 0.0,
         "name": "Grey fabric",
@@ -186,6 +197,7 @@
       "fabric-white": {
         "category": "fabric",
         "color": "#f1eee8",
+        "doubleSided": false,
         "id": "fabric-white",
         "metalness": 0.0,
         "name": "White linen",
@@ -198,6 +210,7 @@
       "foliage": {
         "category": "grass",
         "color": "#4b7a3a",
+        "doubleSided": false,
         "id": "foliage",
         "metalness": 0.0,
         "name": "Foliage",
@@ -210,6 +223,7 @@
       "glass-clear": {
         "category": "glass",
         "color": "#cfe6f0",
+        "doubleSided": false,
         "id": "glass-clear",
         "metalness": 0.0,
         "name": "Clear glass",
@@ -222,6 +236,7 @@
       "granite-dark": {
         "category": "granite",
         "color": "#3f3f42",
+        "doubleSided": false,
         "id": "granite-dark",
         "metalness": 0.0,
         "name": "Dark granite",
@@ -234,6 +249,7 @@
       "grass": {
         "category": "grass",
         "color": "#6f9a4a",
+        "doubleSided": false,
         "id": "grass",
         "metalness": 0.0,
         "name": "Grass",
@@ -246,6 +262,7 @@
       "laminate-white": {
         "category": "paint",
         "color": "#f4f3ef",
+        "doubleSided": false,
         "id": "laminate-white",
         "metalness": 0.0,
         "name": "White laminate",
@@ -258,6 +275,7 @@
       "lamp-shade": {
         "category": "fabric",
         "color": "#f3ead8",
+        "doubleSided": false,
         "id": "lamp-shade",
         "metalness": 0.0,
         "name": "Lamp shade",
@@ -270,6 +288,7 @@
       "leather-brown": {
         "category": "fabric",
         "color": "#6e4529",
+        "doubleSided": false,
         "id": "leather-brown",
         "metalness": 0.0,
         "name": "Brown leather",
@@ -282,6 +301,7 @@
       "marble-white": {
         "category": "marble",
         "color": "#ecebe7",
+        "doubleSided": false,
         "id": "marble-white",
         "metalness": 0.0,
         "name": "White marble",
@@ -294,6 +314,7 @@
       "metal-aluminium": {
         "category": "metal",
         "color": "#b8bcc0",
+        "doubleSided": false,
         "id": "metal-aluminium",
         "metalness": 0.9,
         "name": "Aluminium",
@@ -306,6 +327,7 @@
       "metal-black": {
         "category": "metal",
         "color": "#2b2b2d",
+        "doubleSided": false,
         "id": "metal-black",
         "metalness": 0.8,
         "name": "Black steel",
@@ -318,6 +340,7 @@
       "metal-chrome": {
         "category": "metal",
         "color": "#d9dcdf",
+        "doubleSided": false,
         "id": "metal-chrome",
         "metalness": 1.0,
         "name": "Chrome",
@@ -330,6 +353,7 @@
       "metal-white": {
         "category": "metal",
         "color": "#eeeeec",
+        "doubleSided": false,
         "id": "metal-white",
         "metalness": 0.3,
         "name": "White metal",
@@ -342,6 +366,7 @@
       "mirror": {
         "category": "glass",
         "color": "#dfe6ea",
+        "doubleSided": false,
         "id": "mirror",
         "metalness": 1.0,
         "name": "Mirror",
@@ -354,6 +379,7 @@
       "paint-sage": {
         "category": "paint",
         "color": "#a7b59e",
+        "doubleSided": false,
         "id": "paint-sage",
         "metalness": 0.0,
         "name": "Sage paint",
@@ -366,6 +392,7 @@
       "paint-warm-grey": {
         "category": "paint",
         "color": "#c9c3b8",
+        "doubleSided": false,
         "id": "paint-warm-grey",
         "metalness": 0.0,
         "name": "Warm grey paint",
@@ -378,6 +405,7 @@
       "paint-white": {
         "category": "paint",
         "color": "#f2f0eb",
+        "doubleSided": false,
         "id": "paint-white",
         "metalness": 0.0,
         "name": "White paint",
@@ -390,6 +418,7 @@
       "plaster-cream": {
         "category": "paint",
         "color": "#ecdfc2",
+        "doubleSided": false,
         "id": "plaster-cream",
         "metalness": 0.0,
         "name": "Cream plaster",
@@ -402,6 +431,7 @@
       "plaster-exterior": {
         "category": "paint",
         "color": "#e4ddd0",
+        "doubleSided": false,
         "id": "plaster-exterior",
         "metalness": 0.0,
         "name": "Exterior plaster",
@@ -414,6 +444,7 @@
       "plaster-white": {
         "category": "paint",
         "color": "#f1efea",
+        "doubleSided": false,
         "id": "plaster-white",
         "metalness": 0.0,
         "name": "White plaster",
@@ -426,6 +457,7 @@
       "plastic-black": {
         "category": "paint",
         "color": "#1e1f21",
+        "doubleSided": false,
         "id": "plastic-black",
         "metalness": 0.0,
         "name": "Black plastic",
@@ -438,6 +470,7 @@
       "roof-clay": {
         "category": "roofTile",
         "color": "#a5532f",
+        "doubleSided": false,
         "id": "roof-clay",
         "metalness": 0.0,
         "name": "Clay roof tile",
@@ -450,6 +483,7 @@
       "roof-metal-grey": {
         "category": "roofTile",
         "color": "#5b6066",
+        "doubleSided": false,
         "id": "roof-metal-grey",
         "metalness": 0.5,
         "name": "Grey metal roofing",
@@ -462,6 +496,7 @@
       "roof-slate": {
         "category": "roofTile",
         "color": "#3d4148",
+        "doubleSided": false,
         "id": "roof-slate",
         "metalness": 0.0,
         "name": "Slate roof tile",
@@ -474,6 +509,7 @@
       "roof-terracotta": {
         "category": "roofTile",
         "color": "#c0673d",
+        "doubleSided": false,
         "id": "roof-terracotta",
         "metalness": 0.0,
         "name": "Terracotta roof tile",
@@ -486,6 +522,7 @@
       "soil": {
         "category": "soil",
         "color": "#4a3a2c",
+        "doubleSided": false,
         "id": "soil",
         "metalness": 0.0,
         "name": "Soil",
@@ -498,6 +535,7 @@
       "stone-natural": {
         "category": "stone",
         "color": "#8c8273",
+        "doubleSided": false,
         "id": "stone-natural",
         "metalness": 0.0,
         "name": "Natural stone",
@@ -510,6 +548,7 @@
       "wood-cladding": {
         "category": "wood",
         "color": "#9b6b43",
+        "doubleSided": false,
         "id": "wood-cladding",
         "metalness": 0.0,
         "name": "Wood cladding",
@@ -522,6 +561,7 @@
       "wood-oak": {
         "category": "wood",
         "color": "#b98a5a",
+        "doubleSided": false,
         "id": "wood-oak",
         "metalness": 0.0,
         "name": "Oak wood",
@@ -534,6 +574,7 @@
       "wood-walnut": {
         "category": "wood",
         "color": "#6b4a33",
+        "doubleSided": false,
         "id": "wood-walnut",
         "metalness": 0.0,
         "name": "Walnut wood",
@@ -545,33 +586,33 @@
       }
     },
     "meta": {
-      "createdUnix": 1797951407,
+      "createdUnix": 1797953655,
       "description": "",
-      "modifiedUnix": 1797951407,
+      "modifiedUnix": 1797953655,
       "name": "UI test house"
     },
     "openings": {
-      "90ac13ad-c743-40f2-bc59-81c6637dc539": {
+      "e24bee76-0f95-4fc2-b86f-64496d36dfb2": {
         "flip": false,
         "height": 1.2,
-        "id": "90ac13ad-c743-40f2-bc59-81c6637dc539",
+        "id": "e24bee76-0f95-4fc2-b86f-64496d36dfb2",
         "kind": "window",
         "offset": 2.0,
         "sill": 0.9,
-        "wall": "063741cd-4eed-4b6b-80a9-4ec06d6cf107",
+        "wall": "30962f6a-e777-48e7-bd2d-3bc9f9b21c13",
         "width": 1.2
       }
     },
     "roofs": {
-      "ba59ac26-5fde-4807-ba76-07784cd38004": {
+      "ce94edf5-c510-4569-9ef7-326720b55450": {
         "baseOffset": 0.0,
         "center": [
           5.0,
           3.9999999999999996
         ],
         "followWalls": true,
-        "id": "ba59ac26-5fde-4807-ba76-07784cd38004",
-        "level": "759617c1-981b-418a-98ad-a51433453ab1",
+        "id": "ce94edf5-c510-4569-9ef7-326720b55450",
+        "level": "39cfec20-b2f7-459a-986d-1c8fa4e75dde",
         "material": "roof-clay",
         "outline": null,
         "overhang": 0.5,
@@ -602,16 +643,16 @@
     },
     "stairs": {},
     "structures": {
-      "2c3078b3-517a-40c4-a742-433efc04ac8f": {
+      "57b58cc3-81c3-419f-acc9-9b3c4f856764": {
         "center": [
           3.0,
           -3.0
         ],
         "coverMaterial": "wood-oak",
         "height": 2.6,
-        "id": "2c3078b3-517a-40c4-a742-433efc04ac8f",
+        "id": "57b58cc3-81c3-419f-acc9-9b3c4f856764",
         "kind": "pergola",
-        "level": "759617c1-981b-418a-98ad-a51433453ab1",
+        "level": "39cfec20-b2f7-459a-986d-1c8fa4e75dde",
         "material": "wood-oak",
         "pitch": 0.0,
         "posts": false,
@@ -625,45 +666,7 @@
       }
     },
     "walls": {
-      "063741cd-4eed-4b6b-80a9-4ec06d6cf107": {
-        "color": null,
-        "end": [
-          0.0,
-          8.0
-        ],
-        "exteriorMaterial": null,
-        "height": null,
-        "id": "063741cd-4eed-4b6b-80a9-4ec06d6cf107",
-        "kind": "exterior",
-        "level": "759617c1-981b-418a-98ad-a51433453ab1",
-        "material": "paint-white",
-        "start": [
-          10.0,
-          8.0
-        ],
-        "structural": true,
-        "thickness": 0.15
-      },
-      "5139a57a-0c55-45e4-809b-f3405cc552fb": {
-        "color": null,
-        "end": [
-          0.0,
-          0.0
-        ],
-        "exteriorMaterial": null,
-        "height": null,
-        "id": "5139a57a-0c55-45e4-809b-f3405cc552fb",
-        "kind": "exterior",
-        "level": "759617c1-981b-418a-98ad-a51433453ab1",
-        "material": "paint-white",
-        "start": [
-          0.0,
-          8.0
-        ],
-        "structural": true,
-        "thickness": 0.15
-      },
-      "5d43c1a7-1a25-4d3a-9df4-36947c5277cc": {
+      "21ffff95-736f-4910-ae9f-e26f60b15412": {
         "color": null,
         "end": [
           10.0,
@@ -671,9 +674,9 @@
         ],
         "exteriorMaterial": null,
         "height": null,
-        "id": "5d43c1a7-1a25-4d3a-9df4-36947c5277cc",
+        "id": "21ffff95-736f-4910-ae9f-e26f60b15412",
         "kind": "exterior",
-        "level": "759617c1-981b-418a-98ad-a51433453ab1",
+        "level": "39cfec20-b2f7-459a-986d-1c8fa4e75dde",
         "material": "paint-white",
         "start": [
           10.0,
@@ -682,7 +685,26 @@
         "structural": true,
         "thickness": 0.15
       },
-      "7e34b340-efe9-48b7-a116-553d6579623c": {
+      "30962f6a-e777-48e7-bd2d-3bc9f9b21c13": {
+        "color": null,
+        "end": [
+          0.0,
+          8.0
+        ],
+        "exteriorMaterial": null,
+        "height": null,
+        "id": "30962f6a-e777-48e7-bd2d-3bc9f9b21c13",
+        "kind": "exterior",
+        "level": "39cfec20-b2f7-459a-986d-1c8fa4e75dde",
+        "material": "paint-white",
+        "start": [
+          10.0,
+          8.0
+        ],
+        "structural": true,
+        "thickness": 0.15
+      },
+      "5b79aad3-cbef-4d44-92d9-d76694b60117": {
         "color": null,
         "end": [
           10.0,
@@ -690,9 +712,9 @@
         ],
         "exteriorMaterial": null,
         "height": null,
-        "id": "7e34b340-efe9-48b7-a116-553d6579623c",
+        "id": "5b79aad3-cbef-4d44-92d9-d76694b60117",
         "kind": "exterior",
-        "level": "759617c1-981b-418a-98ad-a51433453ab1",
+        "level": "39cfec20-b2f7-459a-986d-1c8fa4e75dde",
         "material": "paint-white",
         "start": [
           0.0,
@@ -701,7 +723,7 @@
         "structural": true,
         "thickness": 0.15
       },
-      "8257c844-dca1-4a2c-9b29-2e2b8eb04ba8": {
+      "7c09620b-625d-4044-9baf-ee4d1317dcdd": {
         "color": null,
         "end": [
           6.0,
@@ -709,9 +731,9 @@
         ],
         "exteriorMaterial": null,
         "height": null,
-        "id": "8257c844-dca1-4a2c-9b29-2e2b8eb04ba8",
+        "id": "7c09620b-625d-4044-9baf-ee4d1317dcdd",
         "kind": "interior",
-        "level": "759617c1-981b-418a-98ad-a51433453ab1",
+        "level": "39cfec20-b2f7-459a-986d-1c8fa4e75dde",
         "material": "paint-white",
         "start": [
           6.0,
@@ -719,6 +741,25 @@
         ],
         "structural": false,
         "thickness": 0.1
+      },
+      "bbd88e16-a615-4f63-b53f-02188ee6d933": {
+        "color": null,
+        "end": [
+          0.0,
+          0.0
+        ],
+        "exteriorMaterial": null,
+        "height": null,
+        "id": "bbd88e16-a615-4f63-b53f-02188ee6d933",
+        "kind": "exterior",
+        "level": "39cfec20-b2f7-459a-986d-1c8fa4e75dde",
+        "material": "paint-white",
+        "start": [
+          0.0,
+          8.0
+        ],
+        "structural": true,
+        "thickness": 0.15
       }
     }
   },
@@ -726,163 +767,9 @@
   "items": [
     {
       "clashes": [],
-      "id": "0ce1a867-c9aa-43f8-a8dc-9b12ad33bf6d",
+      "id": "4d4e806e-0ee2-4ede-aee1-cadcfa093222",
       "kind": "furniture",
-      "level": "759617c1-981b-418a-98ad-a51433453ab1",
-      "lines": [],
-      "outline": [
-        [
-          1.95,
-          0.07500000000000001
-        ],
-        [
-          4.05,
-          0.07500000000000001
-        ],
-        [
-          4.05,
-          0.9750000000000001
-        ],
-        [
-          1.95,
-          0.9750000000000001
-        ]
-      ],
-      "overhead": false,
-      "shapes": [
-        [
-          [
-            2.15,
-            0.273
-          ],
-          [
-            3.85,
-            0.273
-          ],
-          [
-            3.85,
-            0.9750000000000001
-          ],
-          [
-            2.15,
-            0.9750000000000001
-          ]
-        ],
-        [
-          [
-            1.95,
-            0.07500000000000001
-          ],
-          [
-            4.05,
-            0.07500000000000001
-          ],
-          [
-            4.05,
-            0.273
-          ],
-          [
-            1.95,
-            0.273
-          ]
-        ],
-        [
-          [
-            1.95,
-            0.273
-          ],
-          [
-            2.15,
-            0.273
-          ],
-          [
-            2.15,
-            0.9750000000000001
-          ],
-          [
-            1.95,
-            0.9750000000000001
-          ]
-        ],
-        [
-          [
-            3.85,
-            0.273
-          ],
-          [
-            4.05,
-            0.273
-          ],
-          [
-            4.05,
-            0.9750000000000001
-          ],
-          [
-            3.85,
-            0.9750000000000001
-          ]
-        ],
-        [
-          [
-            2.155,
-            0.273
-          ],
-          [
-            2.711666666666667,
-            0.273
-          ],
-          [
-            2.711666666666667,
-            0.9650000000000001
-          ],
-          [
-            2.155,
-            0.9650000000000001
-          ]
-        ],
-        [
-          [
-            2.7216666666666667,
-            0.273
-          ],
-          [
-            3.2783333333333333,
-            0.273
-          ],
-          [
-            3.2783333333333333,
-            0.9650000000000001
-          ],
-          [
-            2.7216666666666667,
-            0.9650000000000001
-          ]
-        ],
-        [
-          [
-            3.2883333333333336,
-            0.273
-          ],
-          [
-            3.845,
-            0.273
-          ],
-          [
-            3.845,
-            0.9650000000000001
-          ],
-          [
-            3.2883333333333336,
-            0.9650000000000001
-          ]
-        ]
-      ]
-    },
-    {
-      "clashes": [],
-      "id": "5c2f6de3-f4ac-467b-ac8a-28bdaf246584",
-      "kind": "furniture",
-      "level": "759617c1-981b-418a-98ad-a51433453ab1",
+      "level": "39cfec20-b2f7-459a-986d-1c8fa4e75dde",
       "lines": [],
       "outline": [
         [
@@ -1072,9 +959,163 @@
     },
     {
       "clashes": [],
-      "id": "1667ef7a-4ea9-4096-b6d7-0aa55a5a1ce3",
+      "id": "6713e934-eae4-4822-8222-f5949f292eca",
+      "kind": "furniture",
+      "level": "39cfec20-b2f7-459a-986d-1c8fa4e75dde",
+      "lines": [],
+      "outline": [
+        [
+          1.95,
+          0.07500000000000001
+        ],
+        [
+          4.05,
+          0.07500000000000001
+        ],
+        [
+          4.05,
+          0.9750000000000001
+        ],
+        [
+          1.95,
+          0.9750000000000001
+        ]
+      ],
+      "overhead": false,
+      "shapes": [
+        [
+          [
+            2.15,
+            0.273
+          ],
+          [
+            3.85,
+            0.273
+          ],
+          [
+            3.85,
+            0.9750000000000001
+          ],
+          [
+            2.15,
+            0.9750000000000001
+          ]
+        ],
+        [
+          [
+            1.95,
+            0.07500000000000001
+          ],
+          [
+            4.05,
+            0.07500000000000001
+          ],
+          [
+            4.05,
+            0.273
+          ],
+          [
+            1.95,
+            0.273
+          ]
+        ],
+        [
+          [
+            1.95,
+            0.273
+          ],
+          [
+            2.15,
+            0.273
+          ],
+          [
+            2.15,
+            0.9750000000000001
+          ],
+          [
+            1.95,
+            0.9750000000000001
+          ]
+        ],
+        [
+          [
+            3.85,
+            0.273
+          ],
+          [
+            4.05,
+            0.273
+          ],
+          [
+            4.05,
+            0.9750000000000001
+          ],
+          [
+            3.85,
+            0.9750000000000001
+          ]
+        ],
+        [
+          [
+            2.155,
+            0.273
+          ],
+          [
+            2.711666666666667,
+            0.273
+          ],
+          [
+            2.711666666666667,
+            0.9650000000000001
+          ],
+          [
+            2.155,
+            0.9650000000000001
+          ]
+        ],
+        [
+          [
+            2.7216666666666667,
+            0.273
+          ],
+          [
+            3.2783333333333333,
+            0.273
+          ],
+          [
+            3.2783333333333333,
+            0.9650000000000001
+          ],
+          [
+            2.7216666666666667,
+            0.9650000000000001
+          ]
+        ],
+        [
+          [
+            3.2883333333333336,
+            0.273
+          ],
+          [
+            3.845,
+            0.273
+          ],
+          [
+            3.845,
+            0.9650000000000001
+          ],
+          [
+            3.2883333333333336,
+            0.9650000000000001
+          ]
+        ]
+      ]
+    },
+    {
+      "clashes": [],
+      "id": "d983f0d8-26d8-4de4-940c-ee93b6af6e76",
       "kind": "fence",
-      "level": "759617c1-981b-418a-98ad-a51433453ab1",
+      "level": "39cfec20-b2f7-459a-986d-1c8fa4e75dde",
       "lines": [
         [
           [
@@ -1238,9 +1279,9 @@
     },
     {
       "clashes": [],
-      "id": "2c3078b3-517a-40c4-a742-433efc04ac8f",
+      "id": "57b58cc3-81c3-419f-acc9-9b3c4f856764",
       "kind": "pergola",
-      "level": "759617c1-981b-418a-98ad-a51433453ab1",
+      "level": "39cfec20-b2f7-459a-986d-1c8fa4e75dde",
       "lines": [],
       "outline": [
         [
@@ -1520,9 +1561,9 @@
   "lights": [
     {
       "color": "#ffd8a8",
-      "id": "5c2f6de3-f4ac-467b-ac8a-28bdaf246584",
+      "id": "4d4e806e-0ee2-4ede-aee1-cadcfa093222",
       "intensity": 40.0,
-      "level": "759617c1-981b-418a-98ad-a51433453ab1",
+      "level": "39cfec20-b2f7-459a-986d-1c8fa4e75dde",
       "position": [
         5.0,
         1.4500000000000002,
@@ -1531,6 +1572,7 @@
       "range": 6.0
     }
   ],
+  "missingAssets": [],
   "redoLabel": null,
   "revision": 8,
   "roofs": [
@@ -1554,8 +1596,8 @@
           8.575
         ]
       ],
-      "id": "ba59ac26-5fde-4807-ba76-07784cd38004",
-      "level": "759617c1-981b-418a-98ad-a51433453ab1",
+      "id": "ce94edf5-c510-4569-9ef7-326720b55450",
+      "level": "39cfec20-b2f7-459a-986d-1c8fa4e75dde",
       "lines": [
         [
           [
@@ -1675,9 +1717,9 @@
         3.0124999999999997,
         3.999999999999999
       ],
-      "key": "geo:759617c1-981b-418a-98ad-a51433453ab1:3.01:4.00",
+      "key": "geo:39cfec20-b2f7-459a-986d-1c8fa4e75dde:3.01:4.00",
       "kind": "generic",
-      "level": "759617c1-981b-418a-98ad-a51433453ab1",
+      "level": "39cfec20-b2f7-459a-986d-1c8fa4e75dde",
       "name": "Room 1",
       "netArea": 46.118750000000006,
       "perimeter": 27.450000000000003,
@@ -1686,35 +1728,35 @@
         7.85
       ],
       "sources": [
-        0,
         1,
+        2,
         3,
         4
       ],
       "tag": null,
       "walls": [
-        "063741cd-4eed-4b6b-80a9-4ec06d6cf107",
-        "5139a57a-0c55-45e4-809b-f3405cc552fb",
-        "7e34b340-efe9-48b7-a116-553d6579623c",
-        "8257c844-dca1-4a2c-9b29-2e2b8eb04ba8"
+        "30962f6a-e777-48e7-bd2d-3bc9f9b21c13",
+        "5b79aad3-cbef-4d44-92d9-d76694b60117",
+        "7c09620b-625d-4044-9baf-ee4d1317dcdd",
+        "bbd88e16-a615-4f63-b53f-02188ee6d933"
       ]
     },
     {
       "boundary": [
         [
           10.0,
-          8.0
-        ],
-        [
-          6.0,
-          8.0
-        ],
-        [
-          6.0,
           0.0
         ],
         [
           10.0,
+          8.0
+        ],
+        [
+          6.0,
+          8.0
+        ],
+        [
+          6.0,
           0.0
         ]
       ],
@@ -1722,6 +1764,10 @@
       "grossArea": 32.0,
       "holes": [],
       "inner": [
+        [
+          9.925,
+          0.075
+        ],
         [
           9.925,
           7.925
@@ -1733,20 +1779,16 @@
         [
           6.05,
           0.07500000000000018
-        ],
-        [
-          9.925,
-          0.075
         ]
       ],
       "innerHoles": [],
       "interiorPoint": [
         7.987500000000002,
-        4.0
+        3.9999999999999996
       ],
-      "key": "geo:759617c1-981b-418a-98ad-a51433453ab1:7.99:4.00",
+      "key": "geo:39cfec20-b2f7-459a-986d-1c8fa4e75dde:7.99:4.00",
       "kind": "generic",
-      "level": "759617c1-981b-418a-98ad-a51433453ab1",
+      "level": "39cfec20-b2f7-459a-986d-1c8fa4e75dde",
       "name": "Room 2",
       "netArea": 30.418749999999996,
       "perimeter": 23.450000000000003,
@@ -1756,16 +1798,16 @@
       ],
       "sources": [
         0,
+        1,
         2,
-        3,
-        4
+        3
       ],
       "tag": null,
       "walls": [
-        "063741cd-4eed-4b6b-80a9-4ec06d6cf107",
-        "5d43c1a7-1a25-4d3a-9df4-36947c5277cc",
-        "7e34b340-efe9-48b7-a116-553d6579623c",
-        "8257c844-dca1-4a2c-9b29-2e2b8eb04ba8"
+        "21ffff95-736f-4910-ae9f-e26f60b15412",
+        "30962f6a-e777-48e7-bd2d-3bc9f9b21c13",
+        "5b79aad3-cbef-4d44-92d9-d76694b60117",
+        "7c09620b-625d-4044-9baf-ee4d1317dcdd"
       ]
     }
   ],

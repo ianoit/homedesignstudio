@@ -5,6 +5,7 @@ import { useProject } from '../stores/project';
 import { useCurrentLevel } from '../stores/selectors';
 import { FENCE_STYLES, ROOF_SHAPES, type FenceStyle, type RoofShape } from '../types/model';
 import { FurnitureLibrary } from '../features/furniture/FurnitureLibrary';
+import { AssetLibrary } from '../features/assets/AssetLibrary';
 import { useState } from 'react';
 
 const TOOLS: { tool: Tool; label: string; key: string; help: string }[] = [
@@ -30,7 +31,7 @@ const TOOLS: { tool: Tool; label: string; key: string; help: string }[] = [
 export const TOOL_KEYS: Record<string, Tool> = Object.fromEntries(TOOLS.map((t) => [t.key.toLowerCase(), t.tool]));
 
 export function ToolPalette() {
-  const { tool, setTool, wallKind, set, sidebarTab, balconyKind, select, fenceStyle } = useEditor();
+  const { tool, setTool, wallKind, set, sidebarTab, balconyKind, select, fenceStyle, furnitureSource } = useEditor();
   const run = useProject((s) => s.run);
   const level = useCurrentLevel();
   const [autoShape, setAutoShape] = useState<RoofShape>('gable');
@@ -57,7 +58,11 @@ export function ToolPalette() {
     return (
       <aside className="sidebar-left">
         {tabs}
-        <FurnitureLibrary />
+        <div className="segmented segmented-fill mx-2 mb-2">
+          <button className={furnitureSource === 'catalog' ? 'on' : ''} onClick={() => set({ furnitureSource: 'catalog' })} data-testid="source-catalog">Built-in</button>
+          <button className={furnitureSource === 'library' ? 'on' : ''} onClick={() => set({ furnitureSource: 'library' })} data-testid="source-library">My models</button>
+        </div>
+        {furnitureSource === 'library' ? <AssetLibrary /> : <FurnitureLibrary />}
       </aside>
     );
   }

@@ -6,6 +6,7 @@
 //! - [`engine`]: owns the document + history and produces incremental
 //!   [`scene::ScenePatch`]es after every command.
 
+pub mod assets;
 pub mod engine;
 pub mod furnishing;
 pub mod rooms;
@@ -13,7 +14,7 @@ pub mod scene;
 pub mod stairs;
 
 pub use engine::{Engine, Snapshot, Update};
+pub use furnishing::{Assets, LightInfo, PlanItem, PlanItemKind};
 pub use rooms::Room;
 pub use scene::{ElementKind, RoofInfo, SceneElement, ScenePatch};
 pub use stairs::StairInfo;
-pub use furnishing::{LightInfo, PlanItem, PlanItemKind};

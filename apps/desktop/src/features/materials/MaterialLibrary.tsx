@@ -15,13 +15,14 @@ export function MaterialLibrary() {
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('all');
   const list = useMemo(() => {
-    const all = Object.values(materials ?? {});
+    // Materials of imported models belong to their models.
+    const all = Object.values(materials ?? {}).filter((m) => m.category !== 'imported');
     return all
       .filter((m) => cat === 'all' || m.category === cat)
       .filter((m) => m.name.toLowerCase().includes(q.trim().toLowerCase()))
       .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
   }, [materials, q, cat]);
-  const cats = useMemo(() => [...new Set(Object.values(materials ?? {}).map((m) => m.category))].sort(), [materials]);
+  const cats = useMemo(() => [...new Set(Object.values(materials ?? {}).map((m) => m.category))].filter((c) => c !== 'imported').sort(), [materials]);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-col gap-2 px-2">
