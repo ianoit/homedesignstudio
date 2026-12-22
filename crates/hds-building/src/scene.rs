@@ -11,7 +11,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
 use hds_core::materials as mats;
-use hds_core::{Document, Level, LevelId, OpeningKind};
+use hds_core::{Column, ColumnShape, Document, Level, LevelId, OpeningKind};
 use hds_geometry::mesh::Mesh;
 use hds_geometry::wall::{compute_footprints, extrude_wall, Footprint, OpeningCut, WallSeg};
 use hds_geometry::DVec2;
@@ -35,6 +35,7 @@ pub enum ElementKind {
     Frame,
     Glass,
     DoorLeaf,
+    Column,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -138,6 +139,24 @@ fn build_opening_part(m: &mut Mesh, part: Part, c: DVec2, d: DVec2, w: f64, dept
     }
 }
 
+/// Plan outline of a column (rotation is clockwise on screen, i.e. +angle in
+/// plan coordinates whose y axis points down).
+pub fn column_outline(c: &Column) -> Vec<DVec2> {
+    let a = c.rotation.to_radians();
+    let (sin, cos) = a.sin_cos();
+    let rot = |p: DVec2| c.position + DVec2::new(p.x * cos - p.y * sin, p.x * sin + p.y * cos);
+    let (hx, hy) = (c.size.x * 0.5, c.size.y * 0.5);
+    match c.shape {
+        ColumnShape::Rectangular => [(-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy)].iter().map(|&(x, y)| rot(DVec2::new(x, y))).collect(),
+        ColumnShape::Round => (0..24)
+            .map(|i| {
+                let t = i as f64 / 24.0 * std::f64::consts::TAU;
+                rot(DVec2::new(hx * t.cos(), hy * t.sin()))
+            })
+            .collect(),
+    }
+}
+
 /// Build all element specs for one level.
 pub fn level_specs(doc: &Document, level: &Level, rooms: &[Room]) -> Vec<ElementSpec> {
     let mut out = Vec::new();
@@ -186,6 +205,17 @@ pub fn level_specs(doc: &Document, level: &Level, rooms: &[Room]) -> Vec<Element
                 OpeningKind::Opening => {}
             }
         }
+    }
+    for c in doc.columns.values().filter(|c| c.level == level.id) {
+        out.push(ElementSpec {
+            key: format!("column:{}", c.id),
+            kind: ElementKind::Column,
+            entity: c.id.to_string(),
+            level: level.id,
+            material: c.material.clone(),
+            color: None,
+            spec: Spec::Slab { poly: column_outline(c), bottom: base, top: base + c.height.unwrap_or(level.height) },
+        });
     }
     for r in rooms {
         let g = &r.geometry;

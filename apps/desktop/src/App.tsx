@@ -81,6 +81,8 @@ export default function App() {
         const sel = useEditor.getState().selection;
         if (sel?.type === 'wall') void run({ type: 'deleteElements', walls: [sel.id] });
         else if (sel?.type === 'opening') void run({ type: 'deleteElements', openings: [sel.id] });
+        else if (sel?.type === 'column') void run({ type: 'deleteElements', columns: [sel.id] });
+        else if (sel?.type === 'annotation') void run({ type: 'deleteElements', annotations: [sel.id] });
         else return;
         useEditor.getState().select(null);
         e.preventDefault();

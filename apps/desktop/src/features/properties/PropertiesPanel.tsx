@@ -2,9 +2,10 @@ import { useMemo } from 'react';
 import { useEditor } from '../../stores/editor';
 import { useProject } from '../../stores/project';
 import { useCurrentLevel } from '../../stores/selectors';
-import { LengthField, ReadOnly, Section, SelectField, TextField, Toggle } from '../../components/fields';
+import { useState } from 'react';
+import { LengthField, NumberField, ReadOnly, Section, SelectField, TextField, Toggle } from '../../components/fields';
 import { formatArea, formatLength } from '../../lib/units';
-import { ROOM_KINDS, type Document, type LengthUnit, type Opening, type OpeningPatch, type Room, type Wall } from '../../types/model';
+import { ROOM_KINDS, type Document, type LengthUnit, type Annotation, type AnnotationKind, type Column, type ColumnPatch, type Opening, type OpeningPatch, type Room, type Wall } from '../../types/model';
 
 export function PropertiesPanel() {
   const snapshot = useProject((s) => s.snapshot);
@@ -18,7 +19,8 @@ export function PropertiesPanel() {
   else if (selection?.type === 'room') {
     const room = snapshot.rooms.find((r) => r.key === selection.key);
     if (room) body = <RoomProps room={room} doc={doc} unit={unit} />;
-  }
+  } else if (selection?.type === 'column' && doc.columns[selection.id]) body = <ColumnProps c={doc.columns[selection.id]} doc={doc} unit={unit} />;
+  else if (selection?.type === 'annotation' && doc.annotations[selection.id]) body = <AnnotationProps a={doc.annotations[selection.id]} unit={unit} />;
   return <div className="flex h-full flex-col overflow-y-auto" data-testid="properties">{body}</div>;
 }
 
@@ -72,6 +74,7 @@ function WallProps({ wall, doc, unit }: { wall: Wall; doc: Document; unit: Lengt
         <ReadOnly label="End" value={`${formatLength(wall.end[0], unit)}, ${formatLength(wall.end[1], unit)}`} />
         <ReadOnly label="Doors & windows" value={String(openings.length)} />
       </Section>
+      <MoveBy unit={unit} onMove={(d) => run({ type: 'moveWalls', ids: [wall.id], delta: d })} />
       <DeleteButton label="Delete wall" onClick={() => { void run({ type: 'deleteElements', walls: [wall.id] }); select(null); }} />
     </>
   );
@@ -173,6 +176,83 @@ function LevelAndProject({ doc, unit }: { doc: Document; unit: LengthUnit }) {
         <LengthField label="Grid size" value={s.gridSize} unit={unit} onCommit={(v) => run({ type: 'updateSettings', patch: { gridSize: v } })} />
       </Section>
       <p className="px-4 pb-4 text-xs text-[var(--muted)]">Select a wall, door, window or room to edit it.</p>
+    </>
+  );
+}
+
+/** Move by an exact distance; connected walls stretch to stay joined. */
+function MoveBy({ unit, onMove }: { unit: LengthUnit; onMove: (d: [number, number]) => Promise<boolean> }) {
+  const [dx, setDx] = useState(0);
+  const [dy, setDy] = useState(0);
+  return (
+    <Section title="Move by">
+      <LengthField label="X (right)" value={dx} unit={unit} onCommit={setDx} />
+      <LengthField label="Y (down)" value={dy} unit={unit} onCommit={setDy} />
+      <button className="btn w-full mt-1 mb-2" disabled={!dx && !dy}
+        onClick={() => void onMove([dx, dy]).then((ok) => { if (ok) { setDx(0); setDy(0); } })}>
+        Move
+      </button>
+    </Section>
+  );
+}
+
+function ColumnProps({ c, doc, unit }: { c: Column; doc: Document; unit: LengthUnit }) {
+  const run = useProject((s) => s.run);
+  const select = useEditor((s) => s.select);
+  const level = doc.levels.find((l) => l.id === c.level)!;
+  const patch = (p: ColumnPatch) => run({ type: 'updateColumn', id: c.id, patch: p });
+  const round = c.shape === 'round';
+  return (
+    <>
+      <Section title="Column">
+        <SelectField label="Shape" value={c.shape} options={[{ value: 'rectangular', label: 'Rectangular' }, { value: 'round', label: 'Round' }]}
+          onChange={(v) => patch(v === 'round' ? { shape: v, size: [c.size[0], c.size[0]] } : { shape: v })} />
+        {round ? (
+          <LengthField label="Diameter" value={c.size[0]} unit={unit} onCommit={(v) => patch({ size: [v, v] })} />
+        ) : (
+          <>
+            <LengthField label="Width" value={c.size[0]} unit={unit} onCommit={(v) => patch({ size: [v, c.size[1]] })} />
+            <LengthField label="Depth" value={c.size[1]} unit={unit} onCommit={(v) => patch({ size: [c.size[0], v] })} />
+            <NumberField label="Rotation" value={c.rotation} suffix="°" onCommit={(v) => patch({ rotation: v })} />
+          </>
+        )}
+        <LengthField label="Height" value={c.height ?? level.height} unit={unit} onCommit={(v) => patch({ height: v })} />
+        <Toggle label="Follow floor height" value={c.height === null} onChange={(v) => patch(v ? { followLevelHeight: true } : { height: level.height })} />
+        <Toggle label="Structural" value={c.structural} onChange={(v) => patch({ structural: v })} />
+        <SelectField label="Material" value={c.material} options={materialOptions(doc, ['concrete', 'brick', 'stone', 'wood', 'marble', 'granite', 'metal', 'paint'])}
+          onChange={(v) => patch({ material: v })} />
+      </Section>
+      <Section title="Position">
+        <LengthField label="X" value={c.position[0]} unit={unit} onCommit={(v) => patch({ position: [v, c.position[1]] })} />
+        <LengthField label="Y" value={c.position[1]} unit={unit} onCommit={(v) => patch({ position: [c.position[0], v] })} />
+      </Section>
+      <DeleteButton label="Delete column" onClick={() => { void run({ type: 'deleteElements', columns: [c.id] }); select(null); }} />
+    </>
+  );
+}
+
+function AnnotationProps({ a, unit }: { a: Annotation; unit: LengthUnit }) {
+  const run = useProject((s) => s.run);
+  const select = useEditor((s) => s.select);
+  const update = (next: Annotation) => {
+    const { id: _id, level: _level, ...kind } = next;
+    return run({ type: 'updateAnnotation', id: a.id, kind: kind as AnnotationKind });
+  };
+  return (
+    <>
+      {a.type === 'text' ? (
+        <Section title="Text">
+          <TextField label="Text" value={a.text} autoFocus onCommit={(v) => update({ ...a, text: v })} />
+          <LengthField label="Text height" value={a.size} unit={unit} onCommit={(v) => update({ ...a, size: v })} />
+        </Section>
+      ) : (
+        <Section title="Dimension">
+          <ReadOnly label="Measured" value={formatLength(Math.hypot(a.end[0] - a.start[0], a.end[1] - a.start[1]), unit)} />
+          <LengthField label="Offset" value={a.offset} unit={unit} hint="Distance of the dimension line from the measured points. Negative flips the side."
+            onCommit={(v) => update({ ...a, offset: v })} />
+        </Section>
+      )}
+      <DeleteButton label="Delete" onClick={() => { void run({ type: 'deleteElements', annotations: [a.id] }); select(null); }} />
     </>
   );
 }

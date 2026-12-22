@@ -39,6 +39,16 @@ export interface Opening {
 
 export interface RoomTag { id: Id; level: Id; anchor: Vec2; name: string; kind: RoomKind; floorMaterial: string | null }
 
+export type ColumnShape = 'rectangular' | 'round';
+export interface Column {
+  id: Id; level: Id; position: Vec2; size: Vec2; rotation: number; shape: ColumnShape;
+  height: number | null; structural: boolean; material: string;
+}
+export type AnnotationKind =
+  | { type: 'text'; position: Vec2; text: string; size: number }
+  | { type: 'dimension'; start: Vec2; end: Vec2; offset: number };
+export type Annotation = { id: Id; level: Id } & AnnotationKind;
+
 export interface Material {
   id: string; name: string; category: string; color: string; roughness: number; metalness: number;
   opacity: number; texture: string | null; textureScale: number;
@@ -52,6 +62,8 @@ export interface Document {
   walls: Record<Id, Wall>;
   openings: Record<Id, Opening>;
   roomTags: Record<Id, RoomTag>;
+  columns: Record<Id, Column>;
+  annotations: Record<Id, Annotation>;
   materials: Record<string, Material>;
 }
 
@@ -66,7 +78,7 @@ export interface Snapshot {
   undoLabel: string | null; redoLabel: string | null; dirty: boolean; filePath: string | null;
 }
 
-export type ElementKind = 'wall' | 'floor' | 'slab' | 'ceiling' | 'frame' | 'glass' | 'doorLeaf';
+export type ElementKind = 'wall' | 'floor' | 'slab' | 'ceiling' | 'frame' | 'glass' | 'doorLeaf' | 'column';
 
 export interface MeshData { positions: number[]; normals: number[]; uvs: number[]; indices: number[] }
 
@@ -84,6 +96,10 @@ export interface WallPatch {
   start?: Vec2; end?: Vec2; thickness?: number; height?: number; followLevelHeight?: boolean;
   kind?: WallKind; structural?: boolean; material?: string; color?: string;
 }
+export interface ColumnPatch {
+  position?: Vec2; size?: Vec2; rotation?: number; shape?: ColumnShape; height?: number;
+  followLevelHeight?: boolean; structural?: boolean; material?: string;
+}
 export interface OpeningPatch { kind?: OpeningKind; offset?: number; width?: number; height?: number; sill?: number; flip?: boolean }
 export interface LevelPatch { name?: string; elevation?: number; height?: number; slabThickness?: number; visible?: boolean }
 export interface SettingsPatch {
@@ -97,7 +113,11 @@ export type Command =
   | { type: 'setWallLength'; id: Id; length: number; anchor: 'start' | 'end' | 'center' }
   | { type: 'moveNode'; level: Id; from: Vec2; to: Vec2 }
   | { type: 'moveWalls'; ids: Id[]; delta: Vec2 }
-  | { type: 'deleteElements'; walls?: Id[]; openings?: Id[]; roomTags?: Id[] }
+  | { type: 'deleteElements'; walls?: Id[]; openings?: Id[]; roomTags?: Id[]; columns?: Id[]; annotations?: Id[] }
+  | { type: 'addColumn'; level: Id; position: Vec2; size: Vec2 | null; shape: ColumnShape }
+  | { type: 'updateColumn'; id: Id; patch: ColumnPatch }
+  | { type: 'addAnnotation'; level: Id; kind: AnnotationKind }
+  | { type: 'updateAnnotation'; id: Id; kind: AnnotationKind }
   | { type: 'addOpening'; wall: Id; kind: OpeningKind; offset: number; width: number | null; height: number | null; sill: number | null }
   | { type: 'updateOpening'; id: Id; patch: OpeningPatch }
   | { type: 'addLevel'; name: string | null; copyFrom: Id | null }

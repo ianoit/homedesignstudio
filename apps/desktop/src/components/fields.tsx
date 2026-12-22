@@ -35,13 +35,14 @@ export function LengthField({ label, value, unit, onCommit, hint }: {
   );
 }
 
-export function TextField({ label, value, onCommit }: { label: string; value: string; onCommit: (v: string) => void }) {
+export function TextField({ label, value, onCommit, autoFocus }: { label: string; value: string; onCommit: (v: string) => void; autoFocus?: boolean }) {
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
   return (
     <Row label={label}>
       <div className="field">
         <input
+          data-autofocus={autoFocus ? '' : undefined}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onBlur={() => text.trim() && text !== value ? onCommit(text.trim()) : setText(value)}
@@ -80,6 +81,26 @@ export function Row({ label, hint, children }: { label: string; hint?: string; c
       <span className="prop-label">{label}</span>
       {children}
     </label>
+  );
+}
+
+/** Plain number input (degrees, counts). Commits on Enter/blur. */
+export function NumberField({ label, value, suffix, onCommit }: { label: string; value: number; suffix?: string; onCommit: (v: number) => void }) {
+  const shown = String(Number(value.toFixed(2)));
+  const [text, setText] = useState(shown);
+  useEffect(() => setText(shown), [shown]);
+  const commit = () => {
+    const v = parseFloat(text.replace(',', '.'));
+    if (!Number.isFinite(v) || Math.abs(v - value) < 1e-9) return setText(shown);
+    onCommit(v);
+  };
+  return (
+    <Row label={label}>
+      <div className="field">
+        <input value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
+        {suffix && <span className="field-suffix">{suffix}</span>}
+      </div>
+    </Row>
   );
 }
 

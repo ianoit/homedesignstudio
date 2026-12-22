@@ -22,6 +22,10 @@ pub struct Document {
     pub walls: BTreeMap<WallId, Wall>,
     pub openings: BTreeMap<OpeningId, Opening>,
     pub room_tags: BTreeMap<RoomTagId, RoomTag>,
+    #[serde(default)]
+    pub columns: BTreeMap<ColumnId, Column>,
+    #[serde(default)]
+    pub annotations: BTreeMap<AnnotationId, Annotation>,
     pub materials: BTreeMap<String, Material>,
 }
 
@@ -221,6 +225,49 @@ pub struct RoomTag {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub enum ColumnShape {
+    Rectangular,
+    Round,
+}
+
+/// A free-standing column (structural or decorative).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Column {
+    pub id: ColumnId,
+    pub level: LevelId,
+    pub position: DVec2,
+    /// Width (x) and depth (y) before rotation; diameter = width for round.
+    pub size: DVec2,
+    /// Rotation in degrees (clockwise on screen).
+    pub rotation: f64,
+    pub shape: ColumnShape,
+    /// `None` follows the level height.
+    pub height: Option<f64>,
+    pub structural: bool,
+    pub material: String,
+}
+
+/// 2D-only drawing annotations.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum AnnotationKind {
+    Text { position: DVec2, text: String, size: f64 },
+    /// Measured distance between two points, drawn offset to the left.
+    Dimension { start: DVec2, end: DVec2, offset: f64 },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Annotation {
+    pub id: AnnotationId,
+    pub level: LevelId,
+    #[serde(flatten)]
+    pub kind: AnnotationKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum MaterialCategory {
     Concrete,
     Brick,
@@ -284,6 +331,8 @@ impl Document {
             walls: BTreeMap::new(),
             openings: BTreeMap::new(),
             room_tags: BTreeMap::new(),
+            columns: BTreeMap::new(),
+            annotations: BTreeMap::new(),
             materials: materials::builtin_materials().into_iter().map(|m| (m.id.clone(), m)).collect(),
         }
     }

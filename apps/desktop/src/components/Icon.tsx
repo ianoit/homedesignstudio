@@ -14,6 +14,9 @@ const PATHS: Record<string, string> = {
   window: 'M4 4h16v16H4z M12 4v16 M4 12h16',
   opening: 'M4 21V4h16v17 M8 21V9h8v12',
   pan: 'M12 3v18 M3 12h18 M12 3l-3 3 M12 3l3 3 M12 21l-3-3 M12 21l3-3 M3 12l3-3 M3 12l3 3 M21 12l-3-3 M21 12l-3 3',
+  column: 'M8 3h8v18H8z M6 3h12 M6 21h12',
+  dimension: 'M4 8v8 M20 8v8 M4 12h16 M7 9l-3 3 3 3 M17 9l3 3-3 3',
+  text: 'M5 6V4h14v2 M12 4v16 M9 20h6',
   fit: 'M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5',
 };
 

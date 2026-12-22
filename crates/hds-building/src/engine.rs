@@ -235,6 +235,16 @@ mod tests {
     }
 
     #[test]
+    fn column_generates_prism_of_level_height() {
+        let (mut e, l) = house();
+        let up = e.execute(Command::AddColumn { level: l, position: v(2.0, 2.0), size: None, shape: hds_core::ColumnShape::Rectangular }).unwrap();
+        assert_eq!(up.scene.upserts.len(), 1);
+        let (min, max) = up.scene.upserts[0].mesh.bounds().unwrap();
+        assert!((max.y - 3.0).abs() < 1e-5 && min.y.abs() < 1e-5);
+        assert!((max.x - min.x - 0.3).abs() < 1e-5);
+    }
+
+    #[test]
     fn multi_level_elevation() {
         let (mut e, l) = house();
         e.execute(Command::AddLevel { name: None, copy_from: Some(l) }).unwrap();

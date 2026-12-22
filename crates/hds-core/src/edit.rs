@@ -13,6 +13,8 @@ pub enum Change {
     Wall { id: WallId, before: Option<Wall>, after: Option<Wall> },
     Opening { id: OpeningId, before: Option<Opening>, after: Option<Opening> },
     RoomTag { id: RoomTagId, before: Option<RoomTag>, after: Option<RoomTag> },
+    Column { id: ColumnId, before: Option<Column>, after: Option<Column> },
+    Annotation { id: AnnotationId, before: Option<Annotation>, after: Option<Annotation> },
     Material { id: String, before: Option<Material>, after: Option<Material> },
     Levels { before: Vec<Level>, after: Vec<Level> },
     Meta { before: ProjectMeta, after: ProjectMeta },
@@ -42,6 +44,8 @@ impl ChangeSet {
                 Change::Wall { id, before, after } => set(&mut doc.walls, *id, pick(before, after, forward)),
                 Change::Opening { id, before, after } => set(&mut doc.openings, *id, pick(before, after, forward)),
                 Change::RoomTag { id, before, after } => set(&mut doc.room_tags, *id, pick(before, after, forward)),
+                Change::Column { id, before, after } => set(&mut doc.columns, *id, pick(before, after, forward)),
+                Change::Annotation { id, before, after } => set(&mut doc.annotations, *id, pick(before, after, forward)),
                 Change::Material { id, before, after } => set(&mut doc.materials, id.clone(), pick(before, after, forward)),
                 Change::Levels { before, after } => doc.levels = if forward { after.clone() } else { before.clone() },
                 Change::Meta { before, after } => doc.meta = if forward { after.clone() } else { before.clone() },
@@ -69,6 +73,8 @@ impl ChangeSet {
                     }
                 }
                 Change::RoomTag { before, after, .. } => out.extend(before.iter().chain(after.iter()).map(|t| t.level)),
+                Change::Column { before, after, .. } => out.extend(before.iter().chain(after.iter()).map(|c| c.level)),
+                Change::Annotation { before, after, .. } => out.extend(before.iter().chain(after.iter()).map(|a| a.level)),
                 Change::Meta { .. } => {}
                 Change::Levels { .. } | Change::Settings { .. } | Change::Material { .. } => return None,
             }
@@ -94,6 +100,8 @@ pub struct Editor<'a> {
     walls: BTreeMap<WallId, Option<Wall>>,
     openings: BTreeMap<OpeningId, Option<Opening>>,
     tags: BTreeMap<RoomTagId, Option<RoomTag>>,
+    columns: BTreeMap<ColumnId, Option<Column>>,
+    annotations: BTreeMap<AnnotationId, Option<Annotation>>,
     materials: BTreeMap<String, Option<Material>>,
     levels: Option<Vec<Level>>,
     meta: Option<ProjectMeta>,
@@ -107,6 +115,8 @@ impl<'a> Editor<'a> {
             walls: BTreeMap::new(),
             openings: BTreeMap::new(),
             tags: BTreeMap::new(),
+            columns: BTreeMap::new(),
+            annotations: BTreeMap::new(),
             materials: BTreeMap::new(),
             levels: None,
             meta: None,
@@ -140,6 +150,24 @@ impl<'a> Editor<'a> {
     pub fn remove_tag(&mut self, id: RoomTagId) {
         let prev = self.doc.room_tags.remove(&id);
         self.tags.entry(id).or_insert(prev);
+    }
+    pub fn put_column(&mut self, c: Column) {
+        let prev = self.doc.columns.get(&c.id).cloned();
+        self.columns.entry(c.id).or_insert(prev);
+        self.doc.columns.insert(c.id, c);
+    }
+    pub fn remove_column(&mut self, id: ColumnId) {
+        let prev = self.doc.columns.remove(&id);
+        self.columns.entry(id).or_insert(prev);
+    }
+    pub fn put_annotation(&mut self, a: Annotation) {
+        let prev = self.doc.annotations.get(&a.id).cloned();
+        self.annotations.entry(a.id).or_insert(prev);
+        self.doc.annotations.insert(a.id, a);
+    }
+    pub fn remove_annotation(&mut self, id: AnnotationId) {
+        let prev = self.doc.annotations.remove(&id);
+        self.annotations.entry(id).or_insert(prev);
     }
     pub fn put_material(&mut self, m: Material) {
         let prev = self.doc.materials.get(&m.id).cloned();
@@ -182,6 +210,14 @@ impl<'a> Editor<'a> {
             let after = doc.room_tags.get(&id).cloned();
             if before != after { changes.push(Change::RoomTag { id, before, after }); }
         }
+        for (id, before) in self.columns {
+            let after = doc.columns.get(&id).cloned();
+            if before != after { changes.push(Change::Column { id, before, after }); }
+        }
+        for (id, before) in self.annotations {
+            let after = doc.annotations.get(&id).cloned();
+            if before != after { changes.push(Change::Annotation { id, before, after }); }
+        }
         for (id, before) in self.materials {
             let after = doc.materials.get(&id).cloned();
             if before != after { changes.push(Change::Material { id, before, after }); }
@@ -200,7 +236,9 @@ impl<'a> Editor<'a> {
 
     /// Restore every touched entity (used when a command fails mid-way).
     pub fn rollback(self) {
-        let Editor { doc, walls, openings, tags, materials, levels, meta, settings } = self;
+        let Editor { doc, walls, openings, tags, columns, annotations, materials, levels, meta, settings } = self;
+        for (k, v) in columns { set(&mut doc.columns, k, v); }
+        for (k, v) in annotations { set(&mut doc.annotations, k, v); }
         for (k, v) in walls { set(&mut doc.walls, k, v); }
         for (k, v) in openings { set(&mut doc.openings, k, v); }
         for (k, v) in tags { set(&mut doc.room_tags, k, v); }

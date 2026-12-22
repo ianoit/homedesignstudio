@@ -2,7 +2,7 @@
 import { create } from 'zustand';
 import type { Id, Vec2, WallKind } from '../types/model';
 
-export type Tool = 'select' | 'wall' | 'room' | 'door' | 'window' | 'opening' | 'pan';
+export type Tool = 'select' | 'wall' | 'room' | 'door' | 'window' | 'opening' | 'column' | 'text' | 'dimension' | 'pan';
 export type ViewMode = '2d' | '3d' | 'split';
 export type CameraPreset = 'perspective' | 'top' | 'front' | 'back' | 'left' | 'right';
 
@@ -10,6 +10,8 @@ export type Selection =
   | { type: 'wall'; id: Id }
   | { type: 'opening'; id: Id }
   | { type: 'room'; key: string }
+  | { type: 'column'; id: Id }
+  | { type: 'annotation'; id: Id }
   | null;
 
 interface EditorState {

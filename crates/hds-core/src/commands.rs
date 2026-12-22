@@ -65,6 +65,19 @@ pub struct SettingsPatch {
     pub grid_size: Option<f64>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ColumnPatch {
+    pub position: Option<DVec2>,
+    pub size: Option<DVec2>,
+    pub rotation: Option<f64>,
+    pub shape: Option<ColumnShape>,
+    pub height: Option<f64>,
+    pub follow_level_height: Option<bool>,
+    pub structural: Option<bool>,
+    pub material: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum WallAnchor {
@@ -88,7 +101,13 @@ pub enum Command {
         #[serde(default)] walls: Vec<WallId>,
         #[serde(default)] openings: Vec<OpeningId>,
         #[serde(default)] room_tags: Vec<RoomTagId>,
+        #[serde(default)] columns: Vec<ColumnId>,
+        #[serde(default)] annotations: Vec<AnnotationId>,
     },
+    AddColumn { level: LevelId, position: DVec2, size: Option<DVec2>, shape: ColumnShape },
+    UpdateColumn { id: ColumnId, patch: ColumnPatch },
+    AddAnnotation { level: LevelId, kind: AnnotationKind },
+    UpdateAnnotation { id: AnnotationId, kind: AnnotationKind },
     AddOpening { wall: WallId, kind: OpeningKind, offset: f64, width: Option<f64>, height: Option<f64>, sill: Option<f64> },
     UpdateOpening { id: OpeningId, patch: OpeningPatch },
     AddLevel { name: Option<String>, copy_from: Option<LevelId> },
@@ -110,6 +129,11 @@ impl Command {
             Command::MoveNode { .. } => "Move corner",
             Command::MoveWalls { .. } => "Move walls",
             Command::DeleteElements { .. } => "Delete",
+            Command::AddColumn { .. } => "Add column",
+            Command::UpdateColumn { .. } => "Edit column",
+            Command::AddAnnotation { kind: AnnotationKind::Text { .. }, .. } => "Add text",
+            Command::AddAnnotation { .. } => "Add dimension",
+            Command::UpdateAnnotation { .. } => "Edit annotation",
             Command::AddOpening { kind, .. } => match kind {
                 OpeningKind::Door => "Add door",
                 OpeningKind::Window => "Add window",
@@ -255,7 +279,9 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
             // level moved together.
             Ok(())
         }
-        Command::DeleteElements { walls, openings, room_tags } => {
+        Command::DeleteElements { walls, openings, room_tags, columns, annotations } => {
+            for id in columns { ed.remove_column(id); }
+            for id in annotations { ed.remove_annotation(id); }
             for id in walls {
                 let hosted: Vec<OpeningId> = ed.doc.openings_on_wall(id).map(|o| o.id).collect();
                 for o in hosted { ed.remove_opening(o); }
@@ -263,6 +289,51 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
             }
             for id in openings { ed.remove_opening(id); }
             for id in room_tags { ed.remove_tag(id); }
+            Ok(())
+        }
+        Command::AddColumn { level, position, size, shape } => {
+            ed.doc.level(level).ok_or(CoreError::NotFound { kind: "floor" })?;
+            let size = size.unwrap_or(DVec2::splat(0.3));
+            let c = Column {
+                id: ColumnId::new(), level, position: finite(position)?, size, rotation: 0.0, shape,
+                height: None, structural: true, material: crate::materials::DEFAULT_SLAB_MATERIAL.into(),
+            };
+            validate_column(&c)?;
+            ed.put_column(c);
+            Ok(())
+        }
+        Command::UpdateColumn { id, patch } => {
+            let mut c = ed.doc.columns.get(&id).cloned().ok_or(CoreError::NotFound { kind: "column" })?;
+            if let Some(v) = patch.position { c.position = finite(v)?; }
+            if let Some(v) = patch.size { c.size = v; }
+            if let Some(v) = patch.rotation {
+                if !v.is_finite() { return Err(CoreError::InvalidValue("Invalid rotation.".into())); }
+                c.rotation = v.rem_euclid(360.0);
+            }
+            if let Some(v) = patch.shape { c.shape = v; }
+            if let Some(v) = patch.height { c.height = Some(positive("Column height", v, 0.1, 30.0)?); }
+            if patch.follow_level_height == Some(true) { c.height = None; }
+            if let Some(v) = patch.structural { c.structural = v; }
+            if let Some(m) = patch.material {
+                if !ed.doc.materials.contains_key(&m) { return Err(CoreError::NotFound { kind: "material" }); }
+                c.material = m;
+            }
+            validate_column(&c)?;
+            ed.put_column(c);
+            Ok(())
+        }
+        Command::AddAnnotation { level, kind } => {
+            ed.doc.level(level).ok_or(CoreError::NotFound { kind: "floor" })?;
+            let a = Annotation { id: AnnotationId::new(), level, kind };
+            validate_annotation(&a.kind)?;
+            ed.put_annotation(a);
+            Ok(())
+        }
+        Command::UpdateAnnotation { id, kind } => {
+            let mut a = ed.doc.annotations.get(&id).cloned().ok_or(CoreError::NotFound { kind: "annotation" })?;
+            validate_annotation(&kind)?;
+            a.kind = kind;
+            ed.put_annotation(a);
             Ok(())
         }
         Command::AddOpening { wall, kind, offset, width, height, sill } => {
@@ -325,6 +396,10 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
                 for t in tags {
                     ed.put_tag(RoomTag { id: RoomTagId::new(), level: new_id, ..t });
                 }
+                let cols: Vec<Column> = ed.doc.columns.values().filter(|c| c.level == src).cloned().collect();
+                for c in cols {
+                    ed.put_column(Column { id: ColumnId::new(), level: new_id, ..c });
+                }
             }
             Ok(())
         }
@@ -364,6 +439,10 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
             }
             let tags: Vec<RoomTagId> = ed.doc.room_tags.values().filter(|t| t.level == id).map(|t| t.id).collect();
             for t in tags { ed.remove_tag(t); }
+            let cols: Vec<ColumnId> = ed.doc.columns.values().filter(|c| c.level == id).map(|c| c.id).collect();
+            for c in cols { ed.remove_column(c); }
+            let anns: Vec<AnnotationId> = ed.doc.annotations.values().filter(|a| a.level == id).map(|a| a.id).collect();
+            for a in anns { ed.remove_annotation(a); }
             ed.levels_mut().retain(|l| l.id != id);
             Ok(())
         }
@@ -517,6 +596,35 @@ fn clamp_opening(doc: &Document, mut o: Opening) -> CoreResult<Opening> {
     Ok(o)
 }
 
+fn validate_column(c: &Column) -> CoreResult<()> {
+    positive("Column width", c.size.x, 0.05, 5.0)?;
+    positive("Column depth", c.size.y, 0.05, 5.0)?;
+    Ok(())
+}
+
+fn validate_annotation(k: &AnnotationKind) -> CoreResult<()> {
+    match k {
+        AnnotationKind::Text { position, text, size } => {
+            finite(*position)?;
+            if text.trim().is_empty() {
+                return Err(CoreError::InvalidValue("Text cannot be empty.".into()));
+            }
+            positive("Text size", *size, 0.05, 5.0)?;
+        }
+        AnnotationKind::Dimension { start, end, offset } => {
+            finite(*start)?;
+            finite(*end)?;
+            if start.distance(*end) < 0.01 {
+                return Err(CoreError::InvalidValue("A dimension needs two different points.".into()));
+            }
+            if !offset.is_finite() {
+                return Err(CoreError::InvalidValue("Invalid offset.".into()));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Check that an opening lies within its wall and does not overlap others.
 pub fn validate_opening(doc: &Document, o: &Opening) -> CoreResult<()> {
     let w = doc.walls.get(&o.wall).ok_or(CoreError::NotFound { kind: "wall" })?;
@@ -650,6 +758,37 @@ mod tests {
         let up = d.levels[1].elevation;
         execute(&mut d, Command::UpdateLevel { id: l, patch: LevelPatch { height: Some(3.5), ..Default::default() } }).unwrap();
         assert!((d.levels[1].elevation - (up + 0.5)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn columns_and_annotations_lifecycle() {
+        let (mut d, l) = doc();
+        execute(&mut d, Command::AddColumn { level: l, position: v(1.0, 1.0), size: None, shape: ColumnShape::Round }).unwrap();
+        let cid = *d.columns.keys().next().unwrap();
+        execute(&mut d, Command::UpdateColumn { id: cid, patch: ColumnPatch { rotation: Some(-90.0), ..Default::default() } }).unwrap();
+        assert!((d.columns[&cid].rotation - 270.0).abs() < 1e-9);
+        assert!(execute(&mut d, Command::UpdateColumn { id: cid, patch: ColumnPatch { size: Some(v(0.0, 1.0)), ..Default::default() } }).is_err());
+        execute(&mut d, Command::AddAnnotation { level: l, kind: AnnotationKind::Dimension { start: v(0.0, 0.0), end: v(3.0, 0.0), offset: 0.5 } }).unwrap();
+        assert!(execute(&mut d, Command::AddAnnotation { level: l, kind: AnnotationKind::Text { position: v(0.0, 0.0), text: "  ".into(), size: 0.3 } }).is_err());
+        // Duplicating a floor copies columns; deleting a floor removes its items.
+        execute(&mut d, Command::AddLevel { name: None, copy_from: Some(l) }).unwrap();
+        assert_eq!(d.columns.len(), 2);
+        let up = d.levels[1].id;
+        execute(&mut d, Command::DeleteLevel { id: up }).unwrap();
+        assert_eq!(d.columns.len(), 1);
+        let aid = *d.annotations.keys().next().unwrap();
+        execute(&mut d, Command::DeleteElements { walls: vec![], openings: vec![], room_tags: vec![], columns: vec![cid], annotations: vec![aid] }).unwrap();
+        assert!(d.columns.is_empty() && d.annotations.is_empty());
+    }
+
+    #[test]
+    fn old_documents_without_new_fields_still_load() {
+        let d = Document::new("x");
+        let mut v = serde_json::to_value(&d).unwrap();
+        v.as_object_mut().unwrap().remove("columns");
+        v.as_object_mut().unwrap().remove("annotations");
+        let back: Document = serde_json::from_value(v).unwrap();
+        assert!(back.columns.is_empty());
     }
 
     #[test]

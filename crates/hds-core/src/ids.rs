@@ -24,3 +24,5 @@ id_type!(LevelId);
 id_type!(WallId);
 id_type!(OpeningId);
 id_type!(RoomTagId);
+id_type!(ColumnId);
+id_type!(AnnotationId);

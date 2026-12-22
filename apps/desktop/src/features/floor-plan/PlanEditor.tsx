@@ -4,7 +4,8 @@
  * state (previews); all committed geometry comes from the Rust engine.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { Opening, OpeningKind, Room, Vec2, Wall } from '../../types/model';
+import type { Annotation, AnnotationKind, Opening, OpeningKind, Room, Vec2, Wall } from '../../types/model';
+import { columnOutline, dimensionLine } from '../../lib/shapes';
 import { useEditor } from '../../stores/editor';
 import { useProject } from '../../stores/project';
 import { useCurrentLevel, useLevelRooms, useLevelWalls } from '../../stores/selectors';
@@ -18,7 +19,8 @@ type Drag =
   | { kind: 'pan'; sx: number; sy: number; view: View }
   | { kind: 'node'; from: Vec2; to: Vec2 }
   | { kind: 'moveWalls'; ids: string[]; origin: Vec2; delta: Vec2 }
-  | { kind: 'room'; a: Vec2; b: Vec2 };
+  | { kind: 'room'; a: Vec2; b: Vec2 }
+  | { kind: 'moveItem'; item: { type: 'column' | 'annotation'; id: string }; origin: Vec2; delta: Vec2 };
 
 const ROOM_FILL: Record<string, string> = {
   generic: '#efe9df', livingRoom: '#f3e6cf', bedroom: '#e3e9f3', bathroom: '#dcefee', kitchen: '#f4e1d6',
@@ -31,9 +33,14 @@ export function PlanEditor() {
   const level = useCurrentLevel();
   const walls = useLevelWalls(level?.id);
   const rooms = useLevelRooms(level?.id);
+  const setTool = useEditor((s) => s.setTool);
   const { tool, selection, select, wallKind, snapGrid, snapEndpoints, snapAngle, set } = useEditor();
   const unit = doc?.settings.displayUnit ?? 'meters';
   const gridSize = doc?.settings.gridSize ?? 0.1;
+
+  const columns = useMemo(() => (doc && level ? Object.values(doc.columns).filter((c) => c.level === level.id) : []), [doc, level]);
+  const annotations = useMemo(() => (doc && level ? Object.values(doc.annotations).filter((a) => a.level === level.id) : []), [doc, level]);
+  const [dimStart, setDimStart] = useState<Vec2 | null>(null);
 
   const below = useMemo(() => {
     if (!doc || !level) return [] as Wall[];
@@ -113,6 +120,7 @@ export function PlanEditor() {
   useEffect(() => {
     setChain([]);
     setDrag(null);
+    setDimStart(null);
     set({ measure: null });
   }, [tool, level?.id, set]);
 
@@ -128,7 +136,8 @@ export function PlanEditor() {
       if ((e.target as HTMLElement)?.closest('input,textarea,select')) return;
       if (e.code === 'Space') setSpace(true);
       if (e.key === 'Escape' || e.key === 'Enter') {
-        if (chain.length) finishChain();
+        if (dimStart) setDimStart(null);
+        else if (chain.length) finishChain();
         else if (drag) setDrag(null);
         else if (e.key === 'Escape') select(null);
       }
@@ -140,7 +149,7 @@ export function PlanEditor() {
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
     };
-  }, [chain.length, drag, finishChain, select]);
+  }, [chain.length, drag, finishChain, select, dimStart]);
 
   const openingTool: OpeningKind | null = tool === 'door' ? 'door' : tool === 'window' ? 'window' : tool === 'opening' ? 'opening' : null;
 
@@ -162,6 +171,18 @@ export function PlanEditor() {
   const hitTest = useCallback(
     (p: Vec2) => {
       const tol = 6 / view.s;
+      for (const a of annotations) {
+        if (a.type === 'text') {
+          const halfW = (a.text.length * a.size * 0.3) + tol;
+          if (Math.abs(p[0] - a.position[0]) < halfW && Math.abs(p[1] - a.position[1]) < a.size * 0.6 + tol) return { type: 'annotation' as const, id: a.id };
+        } else {
+          const [s, e] = dimensionLine(a.start, a.end, a.offset);
+          if (distToSegment(p, s, e) < tol * 1.5) return { type: 'annotation' as const, id: a.id };
+        }
+      }
+      for (const c of columns) {
+        if (pointInPolygon(p, columnOutline(c)) || dist(p, c.position) < tol) return { type: 'column' as const, id: c.id };
+      }
       for (const w of walls) {
         for (const o of openingsByWall.get(w.id) ?? []) {
           const d = normalize(sub(w.end, w.start));
@@ -181,7 +202,7 @@ export function PlanEditor() {
       if (room) return { type: 'room' as const, key: room.key };
       return null;
     },
-    [walls, rooms, openingsByWall, view.s],
+    [walls, rooms, openingsByWall, view.s, columns, annotations],
   );
 
   const selectedWall = selection?.type === 'wall' ? walls.find((w) => w.id === selection.id) : undefined;
@@ -215,6 +236,8 @@ export function PlanEditor() {
         select(hit);
         if (hit?.type === 'wall') {
           setDrag({ kind: 'moveWalls', ids: [hit.id], origin: raw, delta: [0, 0] });
+        } else if (hit?.type === 'column' || hit?.type === 'annotation') {
+          setDrag({ kind: 'moveItem', item: hit, origin: raw, delta: [0, 0] });
         }
         return;
       }
@@ -236,6 +259,39 @@ export function PlanEditor() {
           if (closes) finishChain();
           else setChain((c) => [...c, p]);
         });
+        return;
+      }
+      case 'column': {
+        const p = snapPoint(raw, walls, { ...snapOpts, angle: false }).point;
+        const before = new Set(columns.map((c) => c.id));
+        void run({ type: 'addColumn', level: level.id, position: p, size: null, shape: 'rectangular' }).then((ok) => {
+          const added = ok && Object.values(useProject.getState().snapshot!.document.columns).find((c) => !before.has(c.id));
+          if (added) select({ type: 'column', id: added.id });
+        });
+        return;
+      }
+      case 'text': {
+        const p = snapPoint(raw, [], { ...snapOpts, angle: false, endpoints: false }).point;
+        const before = new Set(annotations.map((a) => a.id));
+        void run({ type: 'addAnnotation', level: level.id, kind: { type: 'text', position: p, text: 'Label', size: 0.3 } }).then((ok) => {
+          const added = ok && Object.values(useProject.getState().snapshot!.document.annotations).find((a) => !before.has(a.id));
+          if (added) {
+            select({ type: 'annotation', id: added.id });
+            setTool('select');
+            setTimeout(() => document.querySelector<HTMLInputElement>('[data-autofocus]')?.select(), 50);
+          }
+        });
+        return;
+      }
+      case 'dimension': {
+        const p = snapPoint(raw, walls, snapOpts, dimStart ?? undefined).point;
+        if (!dimStart) {
+          setDimStart(p);
+        } else if (dist(dimStart, p) >= 0.01) {
+          void run({ type: 'addAnnotation', level: level.id, kind: { type: 'dimension', start: dimStart, end: p, offset: 0.4 } });
+          setDimStart(null);
+          set({ measure: null });
+        }
         return;
       }
       case 'room': {
@@ -276,14 +332,21 @@ export function PlanEditor() {
       set({ measure: `Move ${formatLength(Math.hypot(delta[0], delta[1]), unit)}` });
       return;
     }
+    if (drag?.kind === 'moveItem') {
+      let delta = sub(raw, drag.origin);
+      if (snapGrid) delta = snapToGrid(delta, gridSize);
+      setDrag({ ...drag, delta });
+      return;
+    }
     if (drag?.kind === 'room') {
       const b = snapPoint(raw, walls, { ...snapOpts, angle: false }).point;
       setDrag({ ...drag, b });
       set({ measure: `${formatLength(Math.abs(b[0] - drag.a[0]), unit)} × ${formatLength(Math.abs(b[1] - drag.a[1]), unit)}` });
       return;
     }
-    const s = snapPoint(raw, walls, snapOpts, tool === 'wall' ? chain[chain.length - 1] : undefined);
+    const s = snapPoint(raw, walls, snapOpts, tool === 'wall' ? chain[chain.length - 1] : tool === 'dimension' ? dimStart ?? undefined : undefined);
     setHover(s);
+    if (tool === 'dimension' && dimStart) set({ measure: `Distance ${formatLength(dist(dimStart, s.point), unit)}` });
     if (tool === 'wall' && chain.length) {
       const last = chain[chain.length - 1];
       const d = sub(s.point, last);
@@ -301,6 +364,14 @@ export function PlanEditor() {
       void run({ type: 'moveNode', level: level.id, from: d.from, to: d.to });
     } else if (d.kind === 'moveWalls' && Math.hypot(d.delta[0], d.delta[1]) > 1e-6) {
       void run({ type: 'moveWalls', ids: d.ids, delta: d.delta });
+    } else if (d.kind === 'moveItem' && Math.hypot(d.delta[0], d.delta[1]) > 1e-6) {
+      if (d.item.type === 'column') {
+        const c = doc?.columns[d.item.id];
+        if (c) void run({ type: 'updateColumn', id: c.id, patch: { position: add(c.position, d.delta) } });
+      } else {
+        const a = doc?.annotations[d.item.id];
+        if (a) void run({ type: 'updateAnnotation', id: a.id, kind: moveAnnotation(a, d.delta) });
+      }
     } else if (d.kind === 'room') {
       const [a, b] = [d.a, d.b];
       if (Math.abs(b[0] - a[0]) >= 0.3 && Math.abs(b[1] - a[1]) >= 0.3) {
@@ -412,6 +483,22 @@ export function PlanEditor() {
             o={{ id: 'preview', wall: openingPreview.wall.id, kind: openingTool!, offset: openingPreview.offset, width: openingPreview.width, height: 2, sill: 0, flip: false }}
             px={px} selected preview
           />
+        )}
+
+        {columns.map((c) => {
+          const moved = drag?.kind === 'moveItem' && drag.item.id === c.id ? { ...c, position: add(c.position, drag.delta) } : c;
+          const sel = selection?.type === 'column' && selection.id === c.id;
+          return (
+            <polygon key={c.id} points={columnOutline(moved).map((p) => p.join(',')).join(' ')}
+              fill={sel ? 'var(--accent)' : 'var(--wall-ext)'} stroke="var(--wall-outline)" strokeWidth={px} />
+          );
+        })}
+        {annotations.map((a) => {
+          const moved = drag?.kind === 'moveItem' && drag.item.id === a.id ? { ...a, ...moveAnnotation(a, drag.delta) } as Annotation : a;
+          return <AnnotationShape key={a.id} a={moved} px={px} unit={unit} selected={selection?.type === 'annotation' && selection.id === a.id} />;
+        })}
+        {tool === 'dimension' && dimStart && hover && (
+          <AnnotationShape a={{ id: 'p', level: level.id, type: 'dimension', start: dimStart, end: hover.point, offset: 0.4 }} px={px} unit={unit} selected />
         )}
 
         {selectedWall && drag?.kind !== 'moveWalls' &&
@@ -540,6 +627,44 @@ function SnapMarker({ s, px }: { s: SnapResult; px: number }) {
     <g stroke={color} strokeWidth={1.5 * px}>
       <line x1={x - r} x2={x + r} y1={y} y2={y} />
       <line y1={y - r} y2={y + r} x1={x} x2={x} />
+    </g>
+  );
+}
+
+function moveAnnotation(a: Annotation, d: Vec2): AnnotationKind {
+  if (a.type === 'text') return { type: 'text', position: add(a.position, d), text: a.text, size: a.size };
+  return { type: 'dimension', start: add(a.start, d), end: add(a.end, d), offset: a.offset };
+}
+
+function AnnotationShape({ a, px, unit, selected }: { a: Annotation; px: number; unit: Parameters<typeof formatLength>[1]; selected: boolean }) {
+  const color = selected ? 'var(--accent)' : 'var(--dim)';
+  if (a.type === 'text') {
+    return (
+      <text x={a.position[0]} y={a.position[1]} fontSize={a.size} textAnchor="middle" dominantBaseline="middle"
+        fill={selected ? 'var(--accent)' : 'var(--text)'} fontFamily="var(--font)">{a.text}</text>
+    );
+  }
+  const [s, e] = dimensionLine(a.start, a.end, a.offset);
+  const d = normalize(sub(e, s));
+  const n: Vec2 = [-d[1], d[0]];
+  const tick = 6 * px;
+  const mid = lerp(s, e, 0.5);
+  let ang = (Math.atan2(d[1], d[0]) * 180) / Math.PI;
+  if (ang > 90) ang -= 180;
+  if (ang <= -90) ang += 180;
+  const label = add(mid, scale(n, Math.sign(a.offset || 1) * 9 * px));
+  return (
+    <g stroke={color} strokeWidth={1.2 * px}>
+      <line x1={a.start[0]} y1={a.start[1]} x2={s[0]} y2={s[1]} strokeDasharray={`${3 * px} ${2 * px}`} />
+      <line x1={a.end[0]} y1={a.end[1]} x2={e[0]} y2={e[1]} strokeDasharray={`${3 * px} ${2 * px}`} />
+      <line x1={s[0]} y1={s[1]} x2={e[0]} y2={e[1]} />
+      {[s, e].map((p, i) => (
+        <line key={i} x1={p[0] - (d[0] + n[0]) * tick} y1={p[1] - (d[1] + n[1]) * tick} x2={p[0] + (d[0] + n[0]) * tick} y2={p[1] + (d[1] + n[1]) * tick} />
+      ))}
+      <text transform={`translate(${label[0]} ${label[1]}) rotate(${ang})`} fontSize={11 * px} textAnchor="middle" dominantBaseline="middle"
+        fill={color} stroke="var(--canvas)" strokeWidth={3 * px} paintOrder="stroke" fontFamily="var(--font)">
+        {formatLength(dist(a.start, a.end), unit)}
+      </text>
     </g>
   );
 }
