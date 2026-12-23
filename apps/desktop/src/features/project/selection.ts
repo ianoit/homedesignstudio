@@ -1,58 +1,70 @@
 /** Actions on the current selection shared by keyboard shortcuts and panels. */
-import type { ElementSet, FurnitureKind } from '../../types/model';
+import type { FurnitureKind } from '../../types/model';
 import { assetIdOf, type Pose } from '../../lib/furniture';
 import { backend } from '../../services/backend';
 import { useLibrary } from '../../stores/library';
-import { useEditor, type Selection } from '../../stores/editor';
+import { COLL, allSelected, elementSet, type Coll, type ElementSel } from '../../lib/multiselect';
+import { useEditor } from '../../stores/editor';
 import { useProject } from '../../stores/project';
 
-type Coll = 'walls' | 'columns' | 'stairs' | 'annotations' | 'roofs' | 'balconies' | 'furniture' | 'fences' | 'structures';
-const COLL: Partial<Record<NonNullable<Selection>['type'], Coll>> = {
-  wall: 'walls', column: 'columns', stair: 'stairs', annotation: 'annotations', roof: 'roofs', balcony: 'balconies',
-  furniture: 'furniture', fence: 'fences', structure: 'structures',
-};
+const selectedElements = () => allSelected(useEditor.getState());
 
-function selected(): { sel: NonNullable<Selection>; id: string; coll: Coll } | null {
-  const sel = useEditor.getState().selection;
-  if (!sel || !('id' in sel)) return null;
-  const coll = COLL[sel.type];
-  return coll ? { sel, id: sel.id, coll } : null;
-}
-
-/** Delete the selected element. Returns false when nothing deletable is selected. */
+/** Delete everything selected. Returns false when nothing deletable is selected. */
 export function deleteSelection(): boolean {
-  const sel = useEditor.getState().selection;
-  if (!sel) return false;
-  const { run } = useProject.getState();
-  if (sel.type === 'opening') void run({ type: 'deleteElements', openings: [sel.id] });
-  else {
-    const s = selected();
-    if (!s) return false;
-    void run({ type: 'deleteElements', [s.coll]: [s.id] });
-  }
+  const els = selectedElements();
+  if (!els.length) return false;
+  const openings = els.filter((e) => e.type === 'opening').map((e) => e.id);
+  void useProject.getState().run({ type: 'deleteElements', ...elementSet(els), ...(openings.length ? { openings } : {}) });
   useEditor.getState().select(null);
   return true;
 }
 
-/** Copy the selected element 30 cm down-right and select the copy. */
+/** Copy the selected elements 30 cm down-right and select the copies. */
 export async function duplicateSelection(): Promise<boolean> {
-  const s = selected();
-  if (!s) return false;
-  const { run } = useProject.getState();
-  const before = new Set(Object.keys(useProject.getState().snapshot?.document[s.coll] ?? {}));
-  const elements: ElementSet = { [s.coll]: [s.id] };
-  const ok = await run({ type: 'duplicateElements', elements, offset: [0.3, 0.3] });
-  const added = ok && Object.keys(useProject.getState().snapshot!.document[s.coll]).find((id) => !before.has(id));
-  if (added) useEditor.getState().select({ ...s.sel, id: added } as Selection);
-  return !!added;
+  const elements = elementSet(selectedElements());
+  const colls = Object.keys(elements) as Coll[];
+  if (!colls.length) return false;
+  const doc = () => useProject.getState().snapshot!.document;
+  const before = new Set(colls.flatMap((c) => Object.keys(doc()[c])));
+  if (!(await useProject.getState().run({ type: 'duplicateElements', elements, offset: [0.3, 0.3] }))) return false;
+  const added = colls.flatMap((c) => {
+    const type = (Object.keys(COLL) as (keyof typeof COLL)[]).find((t) => COLL[t] === c)!;
+    return Object.keys(doc()[c]).filter((id) => !before.has(id)).map((id) => ({ type, id }) as ElementSel);
+  });
+  if (added.length) useEditor.getState().selectMany(added);
+  return added.length > 0;
 }
+
+/** Entity ids of the selection for hiding or isolating in 3D (walls bring their doors and windows). */
+export function selectedEntities(): string[] {
+  const s = useEditor.getState();
+  if (s.selection?.type === 'room') return [s.selection.key];
+  const ids = allSelected(s).map((e) => e.id);
+  const openings = Object.values(useProject.getState().snapshot?.document.openings ?? {});
+  return [...ids, ...openings.filter((o) => ids.includes(o.wall) && !ids.includes(o.id)).map((o) => o.id)];
+}
+
+export function hideSelection() {
+  const ids = selectedEntities();
+  if (!ids.length) return;
+  const ed = useEditor.getState();
+  ed.set({ hidden: [...new Set([...ed.hidden, ...ids])] });
+  ed.select(null);
+}
+
+export function isolateSelection() {
+  const ids = selectedEntities();
+  if (ids.length) useEditor.getState().set({ isolated: ids });
+}
+
+export const showEverything = () => useEditor.getState().set({ hidden: [], isolated: null });
 
 /** Turn the selected furniture or structure by `deg` (clockwise). */
 export function rotateSelection(deg: number): boolean {
-  const sel = useEditor.getState().selection;
+  const { selection: sel, extra } = useEditor.getState();
   const doc = useProject.getState().snapshot?.document;
   const { run } = useProject.getState();
-  if (!doc || !sel) return false;
+  if (!doc || !sel || extra.length) return false; // turning is for single items
   const turn = (r: number) => (((r + deg) % 360) + 360) % 360;
   if (sel.type === 'furniture' && doc.furniture[sel.id]) {
     void run({ type: 'updateFurniture', id: sel.id, patch: { rotation: turn(doc.furniture[sel.id].rotation) } });

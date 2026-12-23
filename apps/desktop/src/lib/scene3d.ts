@@ -96,3 +96,9 @@ export function itemBase(doc: Document, item: { kind: 'furniture'; f: Furniture 
   const f = item.f;
   return catalogItem(f.kind).mount === 'ceiling' ? elev + (lvl?.height ?? 2.7) - f.elevation - f.size[2] : elev + f.elevation;
 }
+
+/** Plane of a section cut: keeps the lower-coordinate side, or the other when flipped. */
+export function sectionPlane(s: { axis: 'x' | 'y' | 'z'; at: number; flip: boolean }): THREE.Plane {
+  const n = new THREE.Vector3(Number(s.axis === 'x'), Number(s.axis === 'y'), Number(s.axis === 'z')).multiplyScalar(s.flip ? 1 : -1);
+  return new THREE.Plane(n, s.flip ? -s.at : s.at);
+}

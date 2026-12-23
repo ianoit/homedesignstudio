@@ -484,3 +484,64 @@ fn models_round_trip_through_the_importers() {
     assert!(bare.triangles < glb.triangles);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_users_picture_travels_with_the_project_and_the_model() {
+    let mut e = house();
+    let jpeg = include_bytes!("data/four-by-two.jpg").to_vec();
+    let (id, model, cmd) = hds_building::assets::image_material(
+        "batik_biru.jpg",
+        jpeg.clone(),
+        hds_core::MaterialCategory::Ceramic,
+        1.5,
+    )
+    .unwrap();
+    e.insert_asset(id.clone(), Arc::new(model));
+    e.execute(cmd).unwrap();
+    let mat = e
+        .document()
+        .materials
+        .values()
+        .find(|m| m.name == "batik biru")
+        .unwrap()
+        .id
+        .clone();
+    let wall = *e.document().walls.keys().next().unwrap();
+    e.execute(Command::UpdateWall {
+        id: wall,
+        patch: hds_core::commands::WallPatch {
+            material: Some(mat.clone()),
+            exterior_material: Some(mat),
+            ..Default::default()
+        },
+    })
+    .unwrap();
+    // Save, open, export.
+    let path = std::env::temp_dir().join(format!("hds-texture-{}.hds", std::process::id()));
+    hds_project::save(e.document(), e.assets(), &path, "test").unwrap();
+    let l = hds_project::load(&path).unwrap();
+    let _ = std::fs::remove_file(&path);
+    assert!(l.warnings.is_empty(), "{:?}", l.warnings);
+    assert_eq!(l.assets[&id].textures[0].bytes, jpeg);
+    let mut e = Engine::with_assets(l.doc, None, l.assets);
+    let scene = e.full_scene();
+    let x = export_model(
+        &scene.upserts,
+        e.document(),
+        e.assets(),
+        &PatternImages::new(),
+        &ModelOptions {
+            format: ModelFormat::Gltf,
+            ..Default::default()
+        },
+        "h",
+    );
+    assert!(x.files.iter().any(|f| f.bytes == jpeg), "picture exported");
+    assert!(hds_building::assets::image_material(
+        "x.txt",
+        b"nope".to_vec(),
+        hds_core::MaterialCategory::Paint,
+        1.0
+    )
+    .is_err());
+}

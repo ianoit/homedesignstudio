@@ -168,6 +168,21 @@ pub struct ProjectAsset {
 }
 
 /// Document material id of an imported model's material.
+/// Material texture reference to a user's own image: `image:<id>/<file>`,
+/// tiled every `texture_scale` metres. The bytes live with the project's
+/// other assets (`ProjectAsset::format` is `"image"`).
+pub fn image_texture_ref(asset: &str, file: &str) -> String {
+    format!("image:{asset}/{file}")
+}
+
+/// Asset id of an `image:<id>/<file>` texture reference.
+pub fn image_texture_asset(texture: &str) -> Option<&str> {
+    texture
+        .strip_prefix("image:")?
+        .split_once('/')
+        .map(|(a, _)| a)
+}
+
 pub fn asset_material_id(asset: &str, index: usize) -> String {
     format!("asset:{asset}:{index}")
 }
@@ -499,10 +514,13 @@ pub struct Roof {
     pub overhang: f64,
     pub thickness: f64,
     pub material: String,
+    /// Colour override (`#rrggbb`) of this roof's covering.
+    #[serde(default)]
+    pub color: Option<String>,
     /// Raise (or lower) the roof relative to the top of the floor's walls.
     #[serde(default)]
     pub base_offset: f64,
-    /// Orthogonal wall-face outline (L, T, U …) in the roof's local frame
+    /// Wall-face outline (L, T, U or free-form) in the roof's local frame
     /// (relative to `center`, before rotation). `None` = the `size` rectangle.
     #[serde(default)]
     #[ts(as = "Option<Vec<[f64; 2]>>")]
@@ -719,6 +737,9 @@ pub struct Material {
     /// Texture rotation in degrees.
     #[serde(default)]
     pub texture_rotation: f64,
+    /// Texture shift in metres along its own axes.
+    #[serde(default)]
+    pub texture_offset: [f64; 2],
     /// Render both faces (imported models often have single-sided faces).
     #[serde(default)]
     pub double_sided: bool,

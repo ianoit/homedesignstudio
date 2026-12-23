@@ -17,12 +17,17 @@ connection is needed.
   automatically with net and gross areas, doors, windows, openings, garage
   doors, columns, stairs, dimensions and notes, snapping and exact numeric
   input. Multi-storey buildings with stairwells.
+- **Two ways to work**: a beginner mode that guides you from the house size to
+  the finished pictures, and an advanced mode with every tool.
 - **3D**: generated live from the plan and always in sync; roofs (flat,
-  shed, gable, hip, pyramid, mansard, L/T/U outlines), balconies, terraces,
-  canopies, pergolas, fences, facade styles, an elevation editor.
-- **Interior**: 46 parametric furniture and lighting items with collision
+  shed, gable, hip, pyramid, mansard, L/T/U and free outlines), balconies, terraces,
+  canopies, pergolas, fences, facade styles and decoration, an elevation editor. Walk through
+  the house at eye level, cut it open, or view it without perspective.
+- **Interior**: 54 parametric furniture, lighting and facade items with collision
   checks, and your own models (GLB, glTF, Collada/SketchUp 3D Warehouse,
   OBJ, STL, ZIP; FBX and more through Blender) in a local library.
+- **Materials**: built-in finishes with procedural patterns, and your own
+  pictures as textures.
 - **Light**: sun from date, time and place, a physical sky, four quality
   presets, ambient occlusion, lamps, spotlights and LED panels, day and night,
   saved views.

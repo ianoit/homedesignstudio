@@ -27,16 +27,22 @@ body { font-family: var(--font); font-size: 13px; color: var(--text); background
 button { cursor: pointer; }
 button:disabled { cursor: default; opacity: 0.4; }
 
-.app { display: grid; grid-template-rows: auto 1fr auto; height: 100%; }
+.app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto; height: 100%; }
 .workspace { display: grid; grid-template-columns: 224px 1fr 288px; min-height: 0; }
 .viewports { display: grid; min-height: 0; min-width: 0; gap: 1px; background: var(--border); }
 .viewports.mode-split { grid-template-columns: 1fr 1fr; }
 .pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--canvas); }
 
-.toolbar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--border); }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--border); }
 .logo { width: 28px; height: 28px; border-radius: 7px; background: var(--accent); color: white; display: grid; place-items: center; font-weight: 700; }
 .tb-group { display: flex; align-items: center; gap: 4px; padding-left: 10px; border-left: 1px solid var(--border); }
 .tb-btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 7px; border: 1px solid transparent; background: transparent; color: var(--text); font-size: 13px; }
+.toolbar .tb-btn { flex: none; padding: 0 8px; white-space: nowrap; }
+.toolbar .segmented button { padding: 0 11px; }
+.toolbar-name { max-width: 150px; line-height: 1.25; }
+.toolbar-name div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Icons beside a label are the first thing to go in a narrow window. */
+@media (max-width: 1500px) { .toolbar .tb-text svg { display: none; } }
 .tb-btn:hover:not(:disabled) { background: #f0eee9; }
 
 .segmented { display: inline-flex; padding: 2px; border-radius: 8px; background: #efece6; }
@@ -145,3 +151,34 @@ button:disabled { cursor: default; opacity: 0.4; }
 .about-muted { color: var(--muted); font-size: 12px; }
 .about-logo { width: 44px; height: 44px; margin: 0 auto; font-size: 20px; border-radius: 10px; }
 .logo-btn { border: 0; padding: 0; background: none; cursor: pointer; }
+
+/* Walking through the house */
+.walk-bar { position: absolute; left: 50%; bottom: 14px; z-index: 20; display: flex; align-items: center; gap: 6px; max-width: calc(100% - 24px); padding: 7px 12px; border-radius: 10px; background: rgb(255 255 255 / 0.95); box-shadow: 0 4px 18px rgb(0 0 0 / 0.18); font-size: 12px; transform: translateX(-50%); }
+.walk-bar .chip { flex: none; }
+
+/* Beginner mode, start screen and recent projects */
+.guide-steps { margin: 0; padding: 8px 8px 0; list-style: none; }
+.guide-step { display: flex; width: 100%; align-items: center; gap: 8px; padding: 4px 6px; border: 0; border-radius: 7px; background: none; color: var(--muted); font: inherit; text-align: left; }
+.guide-step:hover { background: #f3f1ec; }
+.guide-step.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.guide-dot { display: grid; place-items: center; width: 20px; height: 20px; flex: none; border: 1px solid var(--border); border-radius: 50%; background: white; font-size: 11px; font-weight: 600; }
+.guide-dot.done { border-color: var(--accent); background: var(--accent); color: white; }
+.guide-body { flex: 1; padding: 0 12px 12px; }
+.guide-body .prop-row { grid-template-columns: 60px minmax(0, 1fr); }
+.guide-note { margin: 8px 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.guide-room { display: grid; grid-template-columns: minmax(0, 1fr) 104px; align-items: center; gap: 6px; min-height: 36px; }
+.guide-room span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.guide-room small { display: block; color: var(--muted); }
+.guide-nav { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); background: var(--panel); }
+.recent-menu { top: 34px; left: 0; width: 320px; max-height: 60vh; z-index: 40; }
+.recent-list { max-height: 260px; overflow: auto; }
+.recent-row { display: block; width: 100%; padding: 6px 8px; border: 0; border-radius: 7px; background: none; color: var(--text); font: inherit; text-align: left; }
+.recent-row:hover { background: #f3f1ec; }
+.recent-row small { display: block; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.welcome { display: flex; flex-direction: column; gap: 14px; width: min(560px, calc(100vw - 48px)); max-height: calc(100vh - 48px); padding: 24px; overflow: auto; border-radius: 12px; background: white; box-shadow: 0 18px 60px rgb(0 0 0 / 0.25); }
+.welcome h2 { margin: 0; font-size: 20px; font-weight: 600; }
+.welcome-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.welcome-card { display: flex; flex-direction: column; gap: 6px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: white; color: var(--text); font: inherit; line-height: 1.45; text-align: left; }
+.welcome-card:hover, .welcome-card:focus-visible { border-color: var(--accent); background: var(--accent-soft); }
+.welcome-card strong { font-size: 14px; }
+.welcome-card span { color: var(--muted); }

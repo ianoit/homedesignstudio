@@ -3,7 +3,7 @@ import { useEditor } from '../../stores/editor';
 import { useProject } from '../../stores/project';
 import { useCurrentLevel } from '../../stores/selectors';
 import { useEffect, useState } from 'react';
-import { PATTERNS, PATTERN_LABELS, parsePattern, swatch } from '../../lib/textures';
+import { PATTERNS, PATTERN_LABELS, parsePattern } from '../../lib/textures';
 import { LengthField, NumberField, ReadOnly, Row, Section, SelectField, TextField, Toggle } from '../../components/fields';
 import { formatArea, formatLength } from '../../lib/units';
 import { FACADE_STYLES, ROOF_SHAPES, ROOM_KINDS, type Balcony, type BalconyPatch, type FacadeStyle, type Roof, type RoofPatch, type RoofShape, type Document, type LengthUnit, type Annotation, type AnnotationKind, type Column, type ColumnPatch, type ElementSet, type Material, type Stair, type StairInfo, type StairPatch, type Opening, type OpeningPatch, type Room, type Wall, type Furniture, type FurniturePatch, type Fence, type FencePatch, type Structure, type StructurePatch, FENCE_STYLES } from '../../types/model';
@@ -11,17 +11,21 @@ import { catalogItem } from '../../lib/furniture';
 import { useLibrary } from '../../stores/library';
 import { AssetDetails, SizeFields } from '../assets/AssetDetails';
 import { openExternal } from '../assets/AssetLibrary';
-import { deleteSelection, duplicateSelection } from '../project/selection';
+import { deleteSelection, duplicateSelection, hideSelection, isolateSelection } from '../project/selection';
+import { COLL, allSelected, elementSet } from '../../lib/multiselect';
+import { MaterialSwatch, MATERIAL_CATEGORIES } from '../materials/MaterialLibrary';
 
 export function PropertiesPanel() {
   const snapshot = useProject((s) => s.snapshot);
   const selection = useEditor((s) => s.selection);
+  const extra = useEditor((s) => s.extra);
   const libraryAsset = useLibrary((s) => (selection?.type === 'libraryAsset' ? s.entries.find((e) => e.id === selection.id) : undefined));
   if (!snapshot) return null;
   const doc = snapshot.document;
   const unit = doc.settings.displayUnit;
   let body: React.ReactNode = <LevelAndProject doc={doc} unit={unit} />;
-  if (selection?.type === 'wall' && doc.walls[selection.id]) body = <WallProps wall={doc.walls[selection.id]} doc={doc} unit={unit} />;
+  if (extra.length) body = <MultiProps doc={doc} unit={unit} />;
+  else if (selection?.type === 'wall' && doc.walls[selection.id]) body = <WallProps wall={doc.walls[selection.id]} doc={doc} unit={unit} />;
   else if (selection?.type === 'opening' && doc.openings[selection.id]) body = <OpeningProps o={doc.openings[selection.id]} doc={doc} unit={unit} />;
   else if (selection?.type === 'room') {
     const room = snapshot.rooms.find((r) => r.key === selection.key);
@@ -94,7 +98,7 @@ function WallProps({ wall, doc, unit }: { wall: Wall; doc: Document; unit: Lengt
           </div>
         </label>
       </Section>
-      <Section title="Position">
+      <Section title="Position" advanced>
         <ReadOnly label="Start" value={`${formatLength(wall.start[0], unit)}, ${formatLength(wall.start[1], unit)}`} />
         <ReadOnly label="End" value={`${formatLength(wall.end[0], unit)}, ${formatLength(wall.end[1], unit)}`} />
         <ReadOnly label="Doors & windows" value={String(openings.length)} />
@@ -227,7 +231,7 @@ function MoveBy({ unit, onMove }: { unit: LengthUnit; onMove: (d: [number, numbe
   const [dx, setDx] = useState(0);
   const [dy, setDy] = useState(0);
   return (
-    <Section title="Move by">
+    <Section title="Move by" advanced>
       <LengthField label="X (right)" value={dx} unit={unit} onCommit={setDx} />
       <LengthField label="Y (down)" value={dy} unit={unit} onCommit={setDy} />
       <button className="btn w-full mt-1 mb-2" disabled={!dx && !dy}
@@ -264,7 +268,7 @@ function ColumnProps({ c, doc, unit }: { c: Column; doc: Document; unit: LengthU
         <SelectField label="Material" value={c.material} options={materialOptions(doc, ['concrete', 'brick', 'stone', 'wood', 'marble', 'granite', 'metal', 'paint'])}
           onChange={(v) => patch({ material: v })} />
       </Section>
-      <Section title="Position">
+      <Section title="Position" advanced>
         <LengthField label="X" value={c.position[0]} unit={unit} onCommit={(v) => patch({ position: [v, c.position[1]] })} />
         <LengthField label="Y" value={c.position[1]} unit={unit} onCommit={(v) => patch({ position: [c.position[0], v] })} />
       </Section>
@@ -323,6 +327,8 @@ function MaterialProps({ m, doc, unit }: { m: Material; doc: Document; unit: Len
   const select = useEditor((s) => s.select);
   const upsert = (p: Partial<Material>) => run({ type: 'upsertMaterial', material: { ...m, ...p } });
   const pattern = parsePattern(m.texture);
+  const picture = !!m.texture?.startsWith('image:');
+  const own = m.id.startsWith('custom-');
   const usage = useMemo(() => {
     const walls = Object.values(doc.walls).filter((w) => w.material === m.id || (w.exteriorMaterial ?? doc.settings.defaultExteriorMaterial) === m.id).length;
     const cols = Object.values(doc.columns).filter((c) => c.material === m.id).length;
@@ -339,10 +345,13 @@ function MaterialProps({ m, doc, unit }: { m: Material; doc: Document; unit: Len
   return (
     <>
       <div className="px-4 pt-4">
-        <img src={swatch(pattern, m.color)} alt="" className="h-24 w-full rounded-lg border border-[var(--border)] object-cover" />
+        <MaterialSwatch m={m} className="h-24 w-full rounded-lg border border-[var(--border)] object-cover" />
       </div>
       <Section title="Material">
         <TextField label="Name" value={m.name} onCommit={(v) => upsert({ name: v })} />
+        {own && (
+          <SelectField label="Category" value={m.category} options={MATERIAL_CATEGORIES} onChange={(v) => upsert({ category: v })} />
+        )}
         <label className="prop-row">
           <span className="prop-label">Colour</span>
           <input type="color" className="color" value={m.color} onChange={(e) => upsert({ color: e.target.value })} />
@@ -352,20 +361,28 @@ function MaterialProps({ m, doc, unit }: { m: Material; doc: Document; unit: Len
         <Slider label="Opacity" value={m.opacity} onCommit={(v) => upsert({ opacity: v })} />
       </Section>
       <Section title="Texture">
-        <SelectField label="Pattern" value={pattern ?? ''}
-          options={[{ value: '', label: 'None (plain colour)' }, ...PATTERNS.map((p) => ({ value: p, label: PATTERN_LABELS[p] }))]}
-          onChange={(v) => upsert({ texture: v ? `procedural:${v}` : null })} />
-        {pattern && (
+        <SelectField label="Pattern" value={picture ? 'picture' : pattern ?? ''}
+          options={[...(picture ? [{ value: 'picture', label: 'Own picture' }] : []), { value: '', label: 'None (plain colour)' }, ...PATTERNS.map((p) => ({ value: p, label: PATTERN_LABELS[p] }))]}
+          onChange={(v) => v !== 'picture' && upsert({ texture: v ? `procedural:${v}` : null })} />
+        {(pattern || picture) && (
           <>
             <LengthField label="Tile size" value={m.textureScale} unit={unit} hint="Real-world size of one texture repeat." onCommit={(v) => upsert({ textureScale: v })} />
             <NumberField label="Rotation" value={m.textureRotation} suffix="°" onCommit={(v) => upsert({ textureRotation: v })} />
+            <LengthField label="Shift across" value={m.textureOffset[0]} unit={unit} hint="Slide the texture along its width, to line up tiles or boards." onCommit={(v) => upsert({ textureOffset: [v, m.textureOffset[1]] })} />
+            <LengthField label="Shift up" value={m.textureOffset[1]} unit={unit} onCommit={(v) => upsert({ textureOffset: [m.textureOffset[0], v] })} />
           </>
         )}
       </Section>
-      <Section title="Usage">
+      <Section title="Usage" advanced>
         <ReadOnly label="Used by" value={usage} />
       </Section>
-      <div className="px-4 pb-4"><button className="btn w-full" onClick={duplicate}>Duplicate as new material</button></div>
+      <div className="flex flex-col gap-2 px-4 pb-4">
+        <button className="btn w-full" onClick={duplicate}>Duplicate as new material</button>
+        {own && (
+          <button className="btn btn-danger w-full" data-testid="delete-material"
+            onClick={() => void run({ type: 'deleteMaterial', id: m.id }).then((ok) => ok && select(null))}>Delete material</button>
+        )}
+      </div>
     </>
   );
 }
@@ -390,7 +407,7 @@ function TransferSection({ doc, from, elements, note, title = 'Other floor', cop
     }
   };
   return (
-    <Section title={title}>
+    <Section title={title} advanced>
       <Row label="Floor">
         <select className="select" value={target} onChange={(e) => setTarget(e.target.value)}>
           {targets.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
@@ -432,14 +449,14 @@ function StairProps({ s, info, doc, unit }: { s: Stair; info: StairInfo; doc: Do
           onChange={(v) => patch({ material: v })} />
         <Toggle label="Handrails" value={s.railing} onChange={(v) => patch({ railing: v })} />
       </Section>
-      <Section title="Calculated">
+      <Section title="Calculated" advanced>
         <ReadOnly label="Connects" value={`${levelName(s.level)} → ${levelName(info.topLevel)}`} />
         <ReadOnly label="Total rise" value={formatLength(info.rise, unit)} />
         <ReadOnly label="Risers" value={`${info.risers} × ${formatLength(info.riserHeight, unit)}`} />
         <ReadOnly label="Tread depth" value={formatLength(info.treadDepth, unit) + (info.secondTreadDepth ? ` / ${formatLength(info.secondTreadDepth, unit)}` : '')} />
         {info.warnings.map((w, i) => <p key={i} className="my-1 rounded-md bg-[#fbf1df] p-2 text-[12px] text-[#7a5212]">{w}</p>)}
       </Section>
-      <Section title="Position">
+      <Section title="Position" advanced>
         <LengthField label="X" value={s.position[0]} unit={unit} onCommit={(v) => patch({ position: [v, s.position[1]] })} />
         <LengthField label="Y" value={s.position[1]} unit={unit} onCommit={(v) => patch({ position: [s.position[0], v] })} />
       </Section>
@@ -469,7 +486,7 @@ function AutoRoofSection({ levelId, levelName }: { levelId: string; levelName: s
   );
 }
 
-function FacadeStyleSection({ doc }: { doc: Document }) {
+export function FacadeStyleSection({ doc }: { doc: Document }) {
   const run = useProject((s) => s.run);
   const [style, setStyle] = useState<FacadeStyle>(doc.settings.facadeStyle ?? 'modernMinimalist');
   const [roofs, setRoofs] = useState(true);
@@ -509,14 +526,21 @@ function RoofProps({ r, doc, unit }: { r: Roof; doc: Document; unit: LengthUnit 
         <LengthField label="Thickness" value={r.thickness} unit={unit} onCommit={(v) => patch({ thickness: v })} />
         <SelectField label="Covering" value={r.material} options={materialOptions(doc, ['roofTile', 'metal', 'concrete', 'wood', 'stone', 'grass'])}
           onChange={(v) => patch({ material: v })} />
+        <Row label="Colour" hint="Tints the covering of this roof only.">
+          <div className="flex items-center gap-2">
+            <input type="color" className="color" value={r.color ?? doc.materials[r.material]?.color ?? '#888888'} data-testid="roof-color"
+              onChange={(e) => patch({ color: e.target.value })} />
+            {r.color && <button className="link" onClick={() => patch({ color: '' })}>Reset</button>}
+          </div>
+        </Row>
         {info && <ReadOnly label="Top above walls" value={formatLength(info.ridgeHeight, unit)} />}
       </Section>
-      <Section title="Size & position">
+      <Section title="Size & position" advanced>
         <Toggle label="Follow walls" value={r.followWalls} onChange={(v) => patch({ followWalls: v })} />
         <p className="pb-1 text-[11px] text-[var(--muted)]" data-testid="roof-follow-note">
           {r.followWalls
-            ? `Refits to the walls of this floor whenever they change${polygon ? ', following their L/T/U shape' : ''}. Moving or resizing the roof by hand turns this off.`
-            : polygon ? 'Keeps its L/T/U shape; changing the size scales it. Turn on Follow walls to fit it to the walls again.' : 'Placed by hand. Turn on Follow walls to fit it to the walls of this floor.'}
+            ? `Refits to the walls of this floor whenever they change${polygon ? ', following the outline of the house' : ''}. Moving or resizing the roof by hand turns this off.`
+            : polygon ? 'Keeps its own outline; changing the size scales it. Turn on Follow walls to fit it to the walls again.' : 'Placed by hand. Turn on Follow walls to fit it to the walls of this floor.'}
         </p>
         <LengthField label="Length" value={r.size[0]} unit={unit} hint="Along the ridge, to the outer wall face." onCommit={(v) => patch({ size: [v, r.size[1]] })} />
         <LengthField label="Width" value={r.size[1]} unit={unit} onCommit={(v) => patch({ size: [r.size[0], v] })} />
@@ -550,7 +574,7 @@ function BalconyProps({ b, doc, unit }: { b: Balcony; doc: Document; unit: Lengt
         <LengthField label="Depth" value={b.size[1]} unit={unit} onCommit={(v) => patch({ size: [b.size[0], v] })} />
         <LengthField label="Thickness" value={b.thickness} unit={unit} onCommit={(v) => patch({ thickness: v })} />
         <NumberField label="Rotation" value={b.rotation} suffix="°" onCommit={(v) => patch({ rotation: v })} />
-        <SelectField label="Floor finish" value={b.material} options={materialOptions(doc, ['ceramic', 'stone', 'wood', 'concrete', 'marble', 'granite'])}
+        <SelectField label="Floor finish" value={b.material} options={materialOptions(doc, ['ceramic', 'stone', 'wood', 'concrete', 'marble', 'granite', 'grass', 'water'])}
           onChange={(v) => patch({ material: v })} />
       </Section>
       <Section title="Railing">
@@ -558,7 +582,7 @@ function BalconyProps({ b, doc, unit }: { b: Balcony; doc: Document; unit: Lengt
         {b.railing && <LengthField label="Height" value={b.railingHeight} unit={unit} onCommit={(v) => patch({ railingHeight: v })} />}
         <p className="pb-1 text-[11px] text-[var(--muted)]">Railings run along every edge that is not against a wall of this floor.</p>
       </Section>
-      <Section title="Position">
+      <Section title="Position" advanced>
         <LengthField label="Centre X" value={b.center[0]} unit={unit} onCommit={(v) => patch({ center: [v, b.center[1]] })} />
         <LengthField label="Centre Y" value={b.center[1]} unit={unit} onCommit={(v) => patch({ center: [b.center[0], v] })} />
       </Section>
@@ -567,6 +591,39 @@ function BalconyProps({ b, doc, unit }: { b: Balcony; doc: Document; unit: Lengt
     </>
   );
 }
+
+/** Several elements selected: move, copy, show and delete them together. */
+function MultiProps({ doc, unit }: { doc: Document; unit: LengthUnit }) {
+  const run = useProject((s) => s.run);
+  const { selection, extra } = useEditor();
+  const els = allSelected({ selection, extra });
+  const set = elementSet(els);
+  const counts = new Map<string, number>();
+  for (const e of els) counts.set(e.type, (counts.get(e.type) ?? 0) + 1);
+  const level = els.map((e) => (e.type === 'opening' ? undefined : doc[COLL[e.type]][e.id]?.level)).find(Boolean);
+  return (
+    <>
+      <Section title={`${els.length} objects selected`}>
+        {[...counts].map(([type, n]) => <ReadOnly key={type} label={MULTI_LABEL[type] ?? type} value={String(n)} />)}
+        <p className="py-1 text-[11px] text-[var(--muted)]">Drag any of them on the plan to move all. Shift-click adds or removes one.</p>
+        <div className="flex gap-2 pb-2">
+          <button className="btn flex-1" onClick={hideSelection}>Hide in 3D</button>
+          <button className="btn flex-1" onClick={isolateSelection}>Isolate in 3D</button>
+        </div>
+      </Section>
+      {Object.keys(set).length > 0 && (
+        <MoveBy unit={unit} onMove={(delta) => run({ type: 'moveElements', elements: set, delta })} />
+      )}
+      {level && <TransferSection doc={doc} from={level} elements={set} />}
+      <ItemActions what="all" />
+    </>
+  );
+}
+
+const MULTI_LABEL: Record<string, string> = {
+  wall: 'Walls', opening: 'Doors & windows', column: 'Columns', stair: 'Stairs', annotation: 'Notes', roof: 'Roofs', balcony: 'Balconies',
+  furniture: 'Furniture', fence: 'Fences', structure: 'Canopies & pergolas',
+};
 
 /** Duplicate (Ctrl/Cmd+D) and delete buttons for the selected element. */
 function ItemActions({ what }: { what: string }) {
@@ -624,7 +681,7 @@ function ImportedProps({ f, doc, unit }: { f: Furniture; doc: Document; unit: Le
           <ReadOnly label="Triangles" value={asset.triangles.toLocaleString()} />
         </Section>
       )}
-      <Section title="Position">
+      <Section title="Position" advanced>
         <LengthField label="X" value={f.position[0]} unit={unit} onCommit={(v) => patch({ position: [v, f.position[1]] })} />
         <LengthField label="Y" value={f.position[1]} unit={unit} onCommit={(v) => patch({ position: [f.position[0], v] })} />
         <NumberField label="Rotation" value={f.rotation} suffix="°" onCommit={(v) => patch({ rotation: v })} />
@@ -700,7 +757,7 @@ function CatalogFurnitureProps({ f, doc, unit }: { f: Furniture; doc: Document; 
           <p className="pb-1 text-[11px] text-[var(--muted)]">Switch the 3D view to night (or set the time under Lighting) to judge the lighting.</p>
         </Section>
       )}
-      <Section title="Position">
+      <Section title="Position" advanced>
         <LengthField label="X" value={f.position[0]} unit={unit} onCommit={(v) => patch({ position: [v, f.position[1]] })} />
         <LengthField label="Y" value={f.position[1]} unit={unit} onCommit={(v) => patch({ position: [f.position[0], v] })} />
         <NumberField label="Rotation" value={f.rotation} suffix="°" onCommit={(v) => patch({ rotation: v })} />
@@ -763,7 +820,7 @@ function StructureProps({ s, doc, unit }: { s: Structure; doc: Document; unit: L
             onChange={(v) => patch({ coverMaterial: v })} />
         )}
       </Section>
-      <Section title="Position">
+      <Section title="Position" advanced>
         <LengthField label="Centre X" value={s.center[0]} unit={unit} onCommit={(v) => patch({ center: [v, s.center[1]] })} />
         <LengthField label="Centre Y" value={s.center[1]} unit={unit} onCommit={(v) => patch({ center: [s.center[0], v] })} />
         <NumberField label="Rotation" value={s.rotation} suffix="°" onCommit={(v) => patch({ rotation: v })} />

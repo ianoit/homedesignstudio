@@ -563,7 +563,12 @@ pub fn roof_spec(doc: &Document, level: &Level, r: &Roof) -> ElementSpec {
         entity: r.id.to_string(),
         level: level.id,
         outputs: vec![
-            out(key.clone(), ElementKind::Roof, r.material.clone(), None),
+            out(
+                key.clone(),
+                ElementKind::Roof,
+                r.material.clone(),
+                r.color.clone(),
+            ),
             out(format!("{key}:gables"), ElementKind::Roof, gable, None),
         ],
         spec: Spec::Roof {

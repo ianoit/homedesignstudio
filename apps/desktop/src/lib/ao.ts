@@ -8,7 +8,7 @@
  * 3. Blur at half resolution with a depth-aware (bilateral) filter.
  * 4. Multiply the scene colour by the occlusion.
  *
- * Works with perspective cameras. Lines, sprites and transparent surfaces
+ * Works with perspective and orthographic cameras. Lines, sprites and transparent surfaces
  * (glass, the grid) neither receive nor cast occlusion.
  */
 import * as THREE from 'three';
@@ -44,7 +44,9 @@ void main() {
   vec3 p = viewPos(vUv, d);
   vec3 n = normalize(texture2D(tNormal, vUv).xyz * 2.0 - 1.0);
   // Radius in UV units (vertical), shrinking with distance.
-  float r = radius * projection[1][1] * 0.5 / max(-p.z, 0.05);
+  // (Orthographic cameras have no foreshortening.)
+  float near = projection[2][3] < -0.5 ? max(-p.z, 0.05) : 1.0;
+  float r = radius * projection[1][1] * 0.5 / near;
   r = min(r, 0.25);
   vec2 aspect = vec2(resolution.y / resolution.x, 1.0);
   float a0 = hash(gl_FragCoord.xy) * 6.2831853;
@@ -79,7 +81,7 @@ void main() {
   for (int k = -4; k <= 4; k++) {
     vec2 uv = vUv + step * float(k);
     float z = -viewPos(uv, texture2D(tDepth, uv).x).z;
-    float w = exp(-float(k * k) / 8.0) * max(0.0, 1.0 - abs(z - z0) / (0.05 * z0 + 0.02));
+    float w = exp(-float(k * k) / 8.0) * max(0.0, 1.0 - abs(z - z0) / (0.05 * abs(z0) + 0.02));
     sum += texture2D(tAO, uv).r * w;
     wsum += w;
   }

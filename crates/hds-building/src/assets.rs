@@ -44,6 +44,7 @@ pub fn asset_materials(id: &str, model: &Model) -> Vec<Material> {
                 .map(|t| format!("asset:{id}/{}", t.file)),
             texture_scale: 1.0,
             texture_rotation: 0.0,
+            texture_offset: [0.0, 0.0],
             double_sided: m.double_sided,
         })
         .collect()
@@ -85,6 +86,85 @@ pub fn place_command(
         size: DVec3::new(entry.size[0], entry.size[1], entry.size[2]),
         elevation: 0.0,
     }
+}
+
+/// Largest picture accepted as a texture (bytes and pixels per side).
+const MAX_TEXTURE_BYTES: usize = 40 << 20;
+const MAX_TEXTURE_SIDE: usize = 8192;
+
+/// Turn a PNG or JPEG file into a tiled material: the picture as a project
+/// asset (no geometry, one texture) and the command that adds both.
+/// `tile` is the width of one repeat in metres.
+pub fn image_material(
+    file_name: &str,
+    bytes: Vec<u8>,
+    category: hds_core::MaterialCategory,
+    tile: f64,
+) -> Result<(String, Model, Command), String> {
+    if bytes.len() > MAX_TEXTURE_BYTES {
+        return Err("The picture is larger than 40 MB. Save a smaller version first.".into());
+    }
+    let img = hds_assets::thumbnail::decode_image(&bytes)
+        .ok_or("This file is not a PNG or JPEG picture the app can read.")?;
+    if img.width.max(img.height) > MAX_TEXTURE_SIDE {
+        return Err(format!(
+            "The picture is {} × {} pixels. Use one of at most {MAX_TEXTURE_SIDE} pixels per side.",
+            img.width, img.height
+        ));
+    }
+    let sha = hds_assets::sha256_hex(&bytes);
+    let id = format!("img-{}", &sha[..16]);
+    let file = if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        "texture.png"
+    } else {
+        "texture.jpg"
+    };
+    let stem = std::path::Path::new(file_name)
+        .file_stem()
+        .map(|s| {
+            s.to_string_lossy()
+                .replace(['_', '-'], " ")
+                .trim()
+                .to_string()
+        })
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "My texture".into());
+    let asset = ProjectAsset {
+        id: id.clone(),
+        name: stem.clone(),
+        format: "image".into(),
+        file_name: file_name.into(),
+        sha256: sha,
+        native_size: [img.width as f64, img.height as f64, 0.0],
+        license: String::new(),
+        license_note: None,
+        author: None,
+        source_url: None,
+        triangles: 0,
+        materials: vec![],
+    };
+    let material = Material {
+        id: format!("custom-{}", hds_core::FurnitureId::new()),
+        name: stem,
+        category,
+        color: "#ffffff".into(),
+        roughness: 0.8,
+        metalness: 0.0,
+        opacity: 1.0,
+        texture: Some(hds_core::image_texture_ref(&id, file)),
+        texture_scale: tile,
+        texture_rotation: 0.0,
+        texture_offset: [0.0, 0.0],
+        double_sided: false,
+    };
+    let model = Model {
+        textures: vec![hds_assets::model::ModelTexture {
+            file: file.into(),
+            bytes,
+        }],
+        ..Default::default()
+    };
+    Ok((id, model, Command::AddImageMaterial { asset, material }))
 }
 
 #[cfg(test)]

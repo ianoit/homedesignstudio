@@ -22,6 +22,7 @@ export const FURNITURE_CATEGORIES: { id: FurnitureCategory; label: string }[] = 
   { id: 'lighting', label: 'Lighting' },
   { id: 'decor', label: 'Comfort & decor' },
   { id: 'outdoor', label: 'Outdoor' },
+  { id: 'facade', label: 'Facade decoration' },
 ];
 
 export function catalogItem(kind: FurnitureKind): CatalogItem {

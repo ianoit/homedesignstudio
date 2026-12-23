@@ -8,10 +8,22 @@ furniture, and 3D models you import yourself. Everything works offline.
 > architectural or structural construction documents; have plans checked by
 > a qualified professional before building.
 
+## Starting
+
+With nothing open yet, the start screen offers **Step by step** (beginner
+mode), **Empty plan**, **Open file…** and your recent projects. Recent
+projects are also under **Recent** in the toolbar.
+
+**Beginner mode** replaces the left panel with eight steps: house size,
+rooms, doors and windows, roof and 3D view, facade style, furniture,
+materials, save and export. A tick shows what your design already has. You
+can do the steps in any order and switch to **Advanced** (top right) and back
+at any time; both work on the same design.
+
 ## The window
 
-- **Toolbar** (top): project (New, Open, Save, Save as, Export), undo and
-  redo, the current floor, and the view switch **2D / Split / 3D**
+- **Toolbar** (top): project (New, Open, Recent, Save, Save as, Export), undo and
+  redo, the current floor, Beginner / Advanced, and the view switch **2D / Split / 3D**
   (keys `1`, `2`, `3`).
 - **Left panel**: drawing tools, the furniture library and your imported
   models, and materials.
@@ -33,7 +45,7 @@ unexpectedly, it offers to restore your work the next time it starts.
 | Door / Window / Opening / Garage | `D` / `N` / `O` / `G` | Click on a wall. |
 | Column | `C` | Click to place. |
 | Stair | `S` | Drag in the walking-up direction; steps follow the floor height. |
-| Roof | `F` | Drag a rectangle, or press **Auto roof** to fit the exterior walls. |
+| Roof | `F` | Press **Auto roof** to fit the exterior walls, drag a rectangle, or choose **Any shape** and click the corners. |
 | Balcony / Terrace | `B` | Drag outside the walls; railings appear on free edges. |
 | Fence | `E` | Click points; double-click or `Enter` to finish. |
 | Canopy / Pergola | `K` / `P` | Drag a rectangle. |
@@ -48,6 +60,15 @@ Type exact lengths, thicknesses and positions in the properties panel
 Rooms are found automatically from closed walls. Select a room to name it,
 choose its type and its floor finish; its area and size are shown.
 
+**Several objects at once.** `Shift`-click adds or removes an object; dragging
+a box over empty floor or a room selects everything completely inside it.
+Drag any of them to move all; delete, duplicate, move to another floor, hide
+or isolate them in the right panel. Doors and windows move with their wall.
+
+**Roofs of any shape.** Flat, shed and hip roofs can have any outline without
+crossing lines and with up to six inner corners. Every roof has its own
+covering and, if you like, its own colour.
+
 **Floors.** Add a floor (empty, or a copy of the current one) next to the
 floor selector. Stairs cut their opening into the floor above.
 
@@ -57,7 +78,9 @@ window tool to insert one.
 
 ## Furniture and your own 3D models
 
-The **Furniture** tab has built-in items in seven categories. Drag one onto
+The **Furniture** tab has built-in items in eight categories, including facade
+decoration (panels, slats, cornices, window surrounds, shutters, planters,
+columns). Drag one onto
 the plan or the 3D view, or click it and then click where it goes. Items
 turn their back to a nearby wall (hold `Alt` to place freely). `[` and `]`
 turn the selected item by 90° (`Alt` for 15°), `Ctrl/⌘+D` duplicates.
@@ -72,6 +95,29 @@ model in your browser, download it as **Collada File (.dae)** (a ZIP), and
 drop the ZIP on the app. SketchUp `.skp` files cannot be read directly;
 in SketchUp, use *File › Export › 3D Model* (Collada or OBJ). Check each
 model's licence (shown in its details) before using it in client work.
+
+## Materials and your own textures
+
+Select a wall, room, roof or other object to choose its finish. In the
+**Materials** tab, click a material to change its colour, gloss, pattern,
+tile size, rotation and shift (to line tiles up with a corner or window).
+**Import texture…** turns a PNG or JPEG picture into a material: choose its
+category (this decides where it is offered) and set the size of one repeat
+to the real size of what the picture shows. The picture is stored in the
+project. For a pool, draw a terrace and give it the finish *Pool water*.
+
+## Looking at the house
+
+- **Ortho** shows the house without perspective, so parallel lines stay
+  parallel.
+- **Walk** puts you in the house at eye level. `W` `A` `S` `D` or the arrow
+  keys move, dragging looks around, `Shift` hurries, `Esc` leaves. Walls stop
+  you, doors open as you come near, and stairs take you up. Select a room
+  first to start there, or choose **Outside**.
+- **Section** cuts the model across, along its length or at a height. The cut
+  only changes the view, not the design.
+- **Hide** and **Isolate** act on the selected objects in the 3D view;
+  **Show all** brings everything back. They are not saved with the project.
 
 ## Lighting the 3D view
 

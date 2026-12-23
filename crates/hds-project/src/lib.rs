@@ -130,6 +130,10 @@ pub fn from_bytes(bytes: &[u8]) -> Result<Loaded, ProjectError> {
     let value = migrate(value, manifest.format_version)?;
     let mut doc: Document = serde_json::from_value(value)?;
     doc.format_version = FORMAT_VERSION;
+    // Built-in materials added to the app after this project was made.
+    for m in hds_core::materials::builtin_materials() {
+        doc.materials.entry(m.id.clone()).or_insert(m);
+    }
     let mut assets = AssetMap::new();
     let mut warnings = Vec::new();
     for (id, meta) in &doc.assets {
@@ -144,10 +148,7 @@ pub fn from_bytes(bytes: &[u8]) -> Result<Loaded, ProjectError> {
             Ok(m) => {
                 assets.insert(id.clone(), std::sync::Arc::new(m));
             }
-            Err(e) => warnings.push(format!(
-                "The model \"{}\" could not be loaded: {e}",
-                meta.name
-            )),
+            Err(e) => warnings.push(format!("\"{}\" could not be loaded: {e}", meta.name)),
         }
     }
     Ok(Loaded {
@@ -437,6 +438,7 @@ mod tests {
             texture: Some(format!("asset:{id}/oak.jpg")),
             texture_scale: 1.0,
             texture_rotation: 0.0,
+            texture_offset: [0.0, 0.0],
             double_sided: true,
         };
         execute(

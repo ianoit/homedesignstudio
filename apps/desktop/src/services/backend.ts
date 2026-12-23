@@ -1,7 +1,7 @@
 /** Typed IPC client for the Rust backend. The only place that calls `invoke`. */
 import { invoke } from '@tauri-apps/api/core';
 import type {
-  AssetEntry, AssetPatch, Bootstrap, Command, ElevationFrame, ExportReport, ImportMeta, ImportResult, LevelId, LibraryState, MeshData, ModelOptions, PlanExportOptions,
+  AssetEntry, AssetPatch, Bootstrap, Command, ElevationFrame, ExportReport, ImportMeta, ImportResult, LevelId, LibraryState, MaterialCategory, MeshData, ModelOptions, PlanExportOptions,
   PlanOptions, PresentationOptions, RecentEntry, Report, ReportTable, ScenePatch, SheetOptions, Snapshot, SvgSheet, Update,
 } from '../types/model';
 
@@ -95,6 +95,8 @@ export const backend = {
   placeAsset: (id: string, level: string, position: [number, number], rotation: number) =>
     callBinary<Update | null>('place_asset', { id, level, position, rotation }),
   assetTexture: (asset: string, file: string) => callBytes('asset_texture', { asset, file }),
+  /** Add a picture file as a tiled material (`tile`: width of one repeat in metres). */
+  importTexture: (path: string, category: MaterialCategory, tile: number) => callBinary<Update | null>('import_texture', { path, category, tile }),
   openExternal: (url: string) => call<void>('open_external', { url }),
   /** Write a UI error to the log file in the app data folder. */
   logClientError: (message: string) => call<void>('log_client_error', { message }),

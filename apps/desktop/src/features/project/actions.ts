@@ -12,7 +12,7 @@ async function confirmDiscard(): Promise<boolean> {
 }
 
 function resetEditor() {
-  useEditor.getState().set({ selection: null, levelId: null, tool: 'select' });
+  useEditor.getState().set({ selection: null, extra: [], hidden: [], isolated: null, section: null, walk: null, welcome: false, levelId: null, tool: 'select', guideStep: 0 });
   window.dispatchEvent(new Event('hds:fit-plan'));
 }
 
@@ -61,4 +61,17 @@ export const saveProject = () =>
     if (!useProject.getState().snapshot?.filePath) return saveProjectAs();
     useProject.getState().setSnapshot(await backend.saveProject());
     useProject.getState().notify('Project saved.', 'info');
+  });
+
+/** Pick a picture and add it as a material (1 m per repeat to start with), then show it for editing. */
+export const importTexture = () =>
+  guard(async () => {
+    const path = await open({ multiple: false, directory: false, filters: [{ name: 'Picture', extensions: ['png', 'jpg', 'jpeg'] }] });
+    if (typeof path !== 'string') return;
+    const before = new Set(Object.keys(useProject.getState().snapshot?.document.materials ?? {}));
+    const u = await backend.importTexture(path, 'paint', 1);
+    if (!u) return;
+    useProject.getState().applyUpdate(u);
+    const added = Object.keys(u.snapshot.document.materials).find((id) => !before.has(id));
+    if (added) useEditor.getState().set({ sidebarTab: 'materials', selection: { type: 'material', id: added }, extra: [] });
   });

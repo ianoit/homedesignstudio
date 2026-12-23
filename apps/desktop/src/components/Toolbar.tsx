@@ -4,13 +4,14 @@ import { useCurrentLevel } from '../stores/selectors';
 import { newProject, openProject, saveProject, saveProjectAs } from '../features/project/actions';
 import { ask } from '@tauri-apps/plugin-dialog';
 import { Icon } from './Icon';
+import { RecentMenu } from '../features/project/Recent';
 import { AboutDialog } from './AboutDialog';
 import { useState } from 'react';
 
 export function Toolbar() {
   const snapshot = useProject((s) => s.snapshot);
   const { undo, redo, run } = useProject();
-  const { viewMode, setViewMode, setLevel } = useEditor();
+  const { viewMode, setViewMode, setLevel, mode, setMode } = useEditor();
   const level = useCurrentLevel();
   const levels = snapshot?.document.levels ?? [];
   const mod = navigator.platform.includes('Mac') ? '⌘' : 'Ctrl+';
@@ -41,15 +42,16 @@ export function Toolbar() {
       <div className="flex items-center gap-2 pr-3">
         <button className="logo-btn" onClick={() => setAbout(true)} title="About Home Design Studio" data-testid="about-open"><div className="logo">H</div></button>
         {about && <AboutDialog onClose={() => setAbout(false)} />}
-        <div className="leading-tight">
+        <div className="toolbar-name">
           <div className="text-[13px] font-semibold">{snapshot?.document.meta.name ?? 'Home Design Studio'}{snapshot?.dirty ? ' •' : ''}</div>
           <div className="text-[11px] text-[var(--muted)]">{snapshot?.filePath ?? 'Not saved yet'}</div>
         </div>
       </div>
       <div className="tb-group">
-        <button className="tb-btn" onClick={newProject} title={`New project (${mod}N)`}><Icon name="file" />New</button>
-        <button className="tb-btn" onClick={openProject} title={`Open project (${mod}O)`}><Icon name="folder" />Open</button>
-        <button className="tb-btn" onClick={saveProject} title={`Save (${mod}S)`}><Icon name="save" />Save</button>
+        <button className="tb-btn tb-text" onClick={newProject} title={`New project (${mod}N)`}><Icon name="file" />New</button>
+        <button className="tb-btn tb-text" onClick={openProject} title={`Open project (${mod}O)`}><Icon name="folder" />Open</button>
+        <RecentMenu />
+        <button className="tb-btn tb-text" onClick={saveProject} title={`Save (${mod}S)`}><Icon name="save" />Save</button>
         <button className="tb-btn" onClick={saveProjectAs} title={`Save as (${mod}⇧S)`}>Save as</button>
         <button className="tb-btn" onClick={() => useEditor.getState().set({ exportPage: useEditor.getState().exportPage ?? 'plans' })} title={`Export plans, elevations, 3D model, pictures and schedules (${mod}E)`} data-testid="export-open">Export</button>
       </div>
@@ -58,15 +60,18 @@ export function Toolbar() {
         <button className="tb-btn" onClick={redo} disabled={!snapshot?.canRedo} title={snapshot?.redoLabel ? `Redo ${snapshot.redoLabel} (${mod}⇧Z)` : 'Nothing to redo'}><Icon name="redo" /></button>
       </div>
       <div className="tb-group">
-        <span className="text-xs text-[var(--muted)]">Floor</span>
-        <select className="select w-40" value={level?.id ?? ''} onChange={(e) => setLevel(e.target.value)} data-testid="level-select">
+        <select className="select w-36" aria-label="Floor" value={level?.id ?? ''} onChange={(e) => setLevel(e.target.value)} data-testid="level-select">
           {[...levels].reverse().map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
         </select>
-        <button className="tb-btn" onClick={() => addLevel(false)} title="Add an empty floor on top"><Icon name="plus" />Floor</button>
+        <button className="tb-btn tb-text" onClick={() => addLevel(false)} title="Add an empty floor on top"><Icon name="plus" />Add floor</button>
         <button className="tb-btn" onClick={() => addLevel(true)} title="Add a floor on top with a copy of the current floor plan">Duplicate</button>
         <button className="tb-btn" onClick={deleteLevel} disabled={levels.length <= 1} title="Delete current floor"><Icon name="trash" /></button>
       </div>
       <div className="flex-1" />
+      <div className="segmented" title="Beginner: guided steps and the essentials. Advanced: every tool and measurement.">
+        <button className={mode === 'beginner' ? 'on' : ''} onClick={() => setMode('beginner')} data-testid="mode-beginner">Beginner</button>
+        <button className={mode === 'advanced' ? 'on' : ''} onClick={() => setMode('advanced')} data-testid="mode-advanced">Advanced</button>
+      </div>
       <div className="segmented" role="tablist">
         {modes.map((x) => (
           <button key={x.m} role="tab" aria-selected={viewMode === x.m} className={viewMode === x.m ? 'on' : ''} onClick={() => setViewMode(x.m)}>

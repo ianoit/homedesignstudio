@@ -21,6 +21,7 @@ fn m(
         texture: None,
         texture_scale: 1.0,
         texture_rotation: 0.0,
+        texture_offset: [0.0, 0.0],
         double_sided: false,
     }
 }
@@ -43,6 +44,7 @@ pub const PROCEDURAL_PATTERNS: &[&str] = &[
     "roofTiles",
     "grass",
     "plaster",
+    "water",
 ];
 
 /// Default materials shipped with every new project.
@@ -387,6 +389,11 @@ pub fn builtin_materials() -> Vec<Material> {
         m("mirror", "Mirror", Glass, "#dfe6ea", 0.02, 1.0, 1.0),
         m("foliage", "Foliage", Grass, "#4b7a3a", 0.9, 0.0, 1.0),
         m("soil", "Soil", Soil, "#4a3a2c", 1.0, 0.0, 1.0),
+        tex(
+            m("water", "Pool water", Water, "#4fa3b8", 0.05, 0.0, 0.85),
+            "water",
+            2.0,
+        ),
         m("lamp-shade", "Lamp shade", Fabric, "#f3ead8", 0.9, 0.0, 1.0),
     ]
 }

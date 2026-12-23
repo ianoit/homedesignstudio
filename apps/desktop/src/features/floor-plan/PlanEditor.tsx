@@ -8,6 +8,7 @@ import type { Annotation, AnnotationKind, Opening, OpeningKind, PlanItem, Room, 
 import { catalogItem, FURNITURE_MIME, placeableItem, placementPose as poseAt, placePoint, snapToWall, type PlaceKey, type Pose } from '../../lib/furniture';
 import { placeFurniture } from '../project/selection';
 import { columnOutline, dimensionLine, rectOutline } from '../../lib/shapes';
+import { allSelected, elementSet, elementsInBox, isElement, sameSel, type ElementSel } from '../../lib/multiselect';
 import { useEditor } from '../../stores/editor';
 import { useProject } from '../../stores/project';
 import { useCurrentLevel, useLevelRooms, useLevelWalls } from '../../stores/selectors';
@@ -25,7 +26,11 @@ type Drag =
   | { kind: 'moveItem'; item: { type: 'column' | 'annotation' | 'stair' | 'roof' | 'balcony' | 'structure' | 'fence'; id: string }; origin: Vec2; delta: Vec2 }
   | { kind: 'moveFurniture'; id: string; origin: Vec2; start: Vec2; rot0: number; size: [number, number]; pos: Vec2; rot: number }
   | { kind: 'area'; what: 'roof' | 'balcony' | 'canopy' | 'pergola'; a: Vec2; b: Vec2 }
-  | { kind: 'stair'; a: Vec2; b: Vec2 };
+  | { kind: 'stair'; a: Vec2; b: Vec2 }
+  /** Everything selected, moved together. */
+  | { kind: 'moveGroup'; els: ElementSel[]; origin: Vec2; delta: Vec2 }
+  /** Box selection. */
+  | { kind: 'marquee'; a: Vec2; b: Vec2; add: boolean };
 
 export const OPENING_WIDTH: Record<OpeningKind, number> = { door: 0.9, window: 1.2, opening: 1.0, garageDoor: 2.5 };
 
@@ -43,7 +48,7 @@ export function PlanEditor() {
   const walls = useLevelWalls(level?.id);
   const rooms = useLevelRooms(level?.id);
   const setTool = useEditor((s) => s.setTool);
-  const { tool, selection, select, wallKind, snapGrid, snapEndpoints, snapAngle, set } = useEditor();
+  const { tool, selection, extra, select, wallKind, snapGrid, snapEndpoints, snapAngle, roofDraw, roofShape, set } = useEditor();
   const unit = doc?.settings.displayUnit ?? 'meters';
   const gridSize = doc?.settings.gridSize ?? 0.1;
 
@@ -149,7 +154,7 @@ export function PlanEditor() {
     setDrag(null);
     setDimStart(null);
     set({ measure: null });
-  }, [tool, level?.id, set]);
+  }, [tool, level?.id, roofDraw, set]);
 
   // Walls used for snapping: this floor, plus the floor below as an alignment guide.
   const snapWalls = useMemo(() => (snapBelow ? [...walls, ...below] : walls), [walls, below, snapBelow]);
@@ -174,6 +179,25 @@ export function PlanEditor() {
     [level, run, fenceStyle, select, set],
   );
 
+  /** Clicking corners of a free roof outline uses the same chain as fences. */
+  const outlining = tool === 'roof' && roofDraw === 'outline';
+  const finishRoof = useCallback(
+    (pts: Vec2[]) => {
+      if (!level || pts.length < 3) {
+        useProject.getState().notify('A roof outline needs at least three corners.', 'info');
+        return;
+      }
+      setFenceChain([]);
+      set({ measure: null });
+      const before = new Set(Object.keys(useProject.getState().snapshot?.document.roofs ?? {}));
+      void run({ type: 'addRoofOutline', level: level.id, points: pts, shape: roofShape }).then((ok) => {
+        const added = ok && Object.keys(useProject.getState().snapshot!.document.roofs).find((id) => !before.has(id));
+        if (added) select({ type: 'roof', id: added });
+      });
+    },
+    [level, run, roofShape, select, set],
+  );
+
   /** Where a catalog item goes when dropped at `raw` (snapped to a wall unless Alt is held). */
   const placementPose = useCallback(
     (kind: PlaceKey, raw: Vec2, free: boolean): Pose =>
@@ -190,7 +214,7 @@ export function PlanEditor() {
       if (e.key === 'Escape' || e.key === 'Enter') {
         if (dimStart) setDimStart(null);
         else if (fenceChain.length) {
-          if (e.key === 'Enter') finishFence(fenceChain);
+          if (e.key === 'Enter') (outlining ? finishRoof : finishFence)(fenceChain);
           else setFenceChain([]);
         } else if (chain.length) finishChain();
         else if (tool === 'furniture' && e.key === 'Escape') setTool('select');
@@ -205,7 +229,7 @@ export function PlanEditor() {
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
     };
-  }, [chain.length, drag, finishChain, select, dimStart, fenceChain, finishFence, tool, setTool]);
+  }, [chain.length, drag, finishChain, select, dimStart, fenceChain, finishFence, finishRoof, outlining, tool, setTool]);
 
   const openingTool: OpeningKind | null =
     tool === 'door' ? 'door' : tool === 'window' ? 'window' : tool === 'opening' ? 'opening' : tool === 'garageDoor' ? 'garageDoor' : null;
@@ -292,7 +316,13 @@ export function PlanEditor() {
     [walls, rooms, openingsByWall, view.s, columns, annotations, stairsHere, balconies, roofs, items],
   );
 
-  const selectedWall = selection?.type === 'wall' ? walls.find((w) => w.id === selection.id) : undefined;
+  /** Whether an element is part of the selection. */
+  const isSel = (type: ElementSel['type'], id: string) => allSelected({ selection, extra }).some((x) => x.type === type && x.id === id);
+  /** How far an element is shown from its place while it is dragged. */
+  const shiftOf = (id: string): Vec2 =>
+    (drag?.kind === 'moveItem' && drag.item.id === id) || (drag?.kind === 'moveGroup' && drag.els.some((x) => x.id === id)) ? drag.delta : [0, 0];
+
+  const selectedWall = selection?.type === 'wall' && !extra.length ? walls.find((w) => w.id === selection.id) : undefined;
 
   // ---- Pointer handlers ----
   const onPointerDown = (e: React.PointerEvent) => {
@@ -306,6 +336,7 @@ export function PlanEditor() {
     if (e.button === 2) {
       if (tool === 'wall') finishChain();
       if (tool === 'fence') finishFence(fenceChain);
+      if (outlining && fenceChain.length) finishRoof(fenceChain);
       return;
     }
     if (e.button !== 0) return;
@@ -321,7 +352,18 @@ export function PlanEditor() {
           }
         }
         const hit = hitTest(raw);
-        select(hit);
+        if (e.shiftKey && isElement(hit)) {
+          useEditor.getState().toggleSelect(hit);
+          return;
+        }
+        const group = allSelected({ selection, extra });
+        if (group.length > 1 && isElement(hit) && group.some((x) => sameSel(x, hit))) {
+          setDrag({ kind: 'moveGroup', els: group, origin: raw, delta: [0, 0] });
+          return;
+        }
+        if (!e.shiftKey) select(hit);
+        // Dragging over empty floor draws a selection box.
+        if (!hit || hit.type === 'room') setDrag({ kind: 'marquee', a: raw, b: raw, add: e.shiftKey });
         if (hit?.type === 'wall') {
           setDrag({ kind: 'moveWalls', ids: [hit.id], origin: raw, delta: [0, 0] });
         } else if (hit?.type === 'furniture') {
@@ -399,6 +441,19 @@ export function PlanEditor() {
         if (furnitureKind) place(placementPose(furnitureKind, raw, e.altKey));
         return;
       }
+      case 'roof': {
+        if (!outlining) {
+          const p = snapPoint(raw, snapWalls, { ...snapOpts, angle: false }).point;
+          setDrag({ kind: 'area', what: 'roof', a: p, b: p });
+          return;
+        }
+        const last = fenceChain[fenceChain.length - 1];
+        const p = snapPoint(raw, snapWalls, snapOpts, last).point;
+        // Back on the first corner, or a double click, closes the outline.
+        if (fenceChain.length >= 3 && (dist(fenceChain[0], p) < 0.05 || dist(last, p) < 0.05)) finishRoof(fenceChain);
+        else if (!last || dist(last, p) >= 0.05) setFenceChain([...fenceChain, p]);
+        return;
+      }
       case 'fence': {
         const s = snapPoint(raw, snapWalls, snapOpts, fenceChain[fenceChain.length - 1]);
         const last = fenceChain[fenceChain.length - 1];
@@ -409,7 +464,6 @@ export function PlanEditor() {
       }
       case 'canopy':
       case 'pergola':
-      case 'roof':
       case 'balcony': {
         const p = snapPoint(raw, snapWalls, { ...snapOpts, angle: false }).point;
         setDrag({ kind: 'area', what: tool, a: p, b: p });
@@ -442,7 +496,11 @@ export function PlanEditor() {
       set({ measure: `Corner → ${formatLength(to[0], unit)}, ${formatLength(to[1], unit)}` });
       return;
     }
-    if (drag?.kind === 'moveWalls') {
+    if (drag?.kind === 'marquee') {
+      setDrag({ ...drag, b: raw });
+      return;
+    }
+    if (drag?.kind === 'moveWalls' || drag?.kind === 'moveGroup') {
       let delta = sub(raw, drag.origin);
       if (snapGrid) delta = snapToGrid(delta, gridSize);
       setDrag({ ...drag, delta });
@@ -488,7 +546,7 @@ export function PlanEditor() {
       setHover(null);
       return;
     }
-    const anchor = tool === 'wall' ? chain[chain.length - 1] : tool === 'fence' ? fenceChain[fenceChain.length - 1] : tool === 'dimension' ? dimStart ?? undefined : undefined;
+    const anchor = tool === 'wall' ? chain[chain.length - 1] : tool === 'fence' || outlining ? fenceChain[fenceChain.length - 1] : tool === 'dimension' ? dimStart ?? undefined : undefined;
     const s = snapPoint(raw, snapWalls, snapOpts, anchor);
     setHover(s);
     if (tool === 'fence' && fenceChain.length) {
@@ -509,6 +567,20 @@ export function PlanEditor() {
     if (!d || !level) return;
     setDrag(null);
     set({ measure: null });
+    if (d.kind === 'marquee') {
+      // A plain click keeps what pointer-down selected.
+      const snap = useProject.getState().snapshot;
+      if (!snap || dist(d.a, d.b) * view.s < 5) return;
+      const found = elementsInBox(snap, level.id, d.a, d.b);
+      const kept = d.add ? allSelected({ selection, extra }) : [];
+      useEditor.getState().selectMany([...kept, ...found.filter((f) => !kept.some((x) => sameSel(x, f)))]);
+      return;
+    }
+    if (d.kind === 'moveGroup') {
+      const els = elementSet(d.els);
+      if (Math.hypot(d.delta[0], d.delta[1]) > 1e-6 && Object.keys(els).length) void run({ type: 'moveElements', elements: els, delta: d.delta });
+      return;
+    }
     if (d.kind === 'node' && !eq(d.from, d.to, 1e-6)) {
       void run({ type: 'moveNode', level: level.id, from: d.from, to: d.to });
     } else if (d.kind === 'moveWalls' && Math.hypot(d.delta[0], d.delta[1]) > 1e-6) {
@@ -602,8 +674,9 @@ export function PlanEditor() {
         end: eq(w.end, drag.from, 0.005) ? drag.to : w.end,
       }));
     }
-    if (drag?.kind === 'moveWalls' && (drag.delta[0] || drag.delta[1])) {
-      const nodes = walls.filter((w) => drag.ids.includes(w.id)).flatMap((w) => [w.start, w.end]);
+    if ((drag?.kind === 'moveWalls' || drag?.kind === 'moveGroup') && (drag.delta[0] || drag.delta[1])) {
+      const ids = drag.kind === 'moveWalls' ? drag.ids : drag.els.filter((x) => x.type === 'wall').map((x) => x.id);
+      const nodes = walls.filter((w) => ids.includes(w.id)).flatMap((w) => [w.start, w.end]);
       const moved = (p: Vec2) => (nodes.some((n) => eq(n, p, 0.005)) ? add(p, drag.delta) : p);
       return walls.map((w) => ({ ...w, start: moved(w.start), end: moved(w.end) }));
     }
@@ -627,7 +700,8 @@ export function PlanEditor() {
 
   /** Where an item is drawn while it is being dragged. */
   const itemTransform = (it: PlanItem): ((q: Vec2) => Vec2) | null => {
-    if (drag?.kind === 'moveItem' && drag.item.id === it.id) return (q) => add(q, drag.delta);
+    const off = shiftOf(it.id);
+    if (off[0] || off[1]) return (q) => add(q, off);
     if (drag?.kind === 'moveFurniture' && drag.id === it.id) {
       const f = doc?.furniture[it.id];
       if (!f) return null;
@@ -635,9 +709,7 @@ export function PlanEditor() {
     }
     return null;
   };
-  const isSelected = (it: PlanItem) =>
-    !!selection && 'id' in selection && selection.id === it.id &&
-    (selection.type === 'furniture' || selection.type === 'fence' || selection.type === 'structure');
+  const isSelected = (it: PlanItem) => isSel(it.kind === 'furniture' ? 'furniture' : it.kind === 'fence' ? 'fence' : 'structure', it.id);
   const renderItem = (it: PlanItem) => (
     <ItemShape key={it.id} item={it} px={px} selected={isSelected(it)} map={itemTransform(it)} />
   );
@@ -705,8 +777,8 @@ export function PlanEditor() {
         {items.filter((it) => it.kind === 'furniture' && !it.overhead).map(renderItem)}
 
         {balconies.map((b) => {
-          const off = drag?.kind === 'moveItem' && drag.item.id === b.id ? drag.delta : ([0, 0] as Vec2);
-          const sel = selection?.type === 'balcony' && selection.id === b.id;
+          const off = shiftOf(b.id);
+          const sel = isSel('balcony', b.id);
           const pts = rectOutline(add(b.center, off), b.size, b.rotation);
           return (
             <polygon key={b.id} points={pts.map((q) => q.join(',')).join(' ')} fill={b.kind === 'terrace' ? '#e8e2d6' : '#dfe6ea'}
@@ -718,7 +790,7 @@ export function PlanEditor() {
           <line key={`o${w.id}`} x1={w.start[0]} y1={w.start[1]} x2={w.end[0]} y2={w.end[1]} stroke="var(--wall-outline)" strokeWidth={w.thickness + 2 * px} strokeLinecap="square" />
         ))}
         {displayWalls.map((w) => {
-          const sel = selection?.type === 'wall' && selection.id === w.id;
+          const sel = isSel('wall', w.id);
           return (
             <line key={w.id} x1={w.start[0]} y1={w.start[1]} x2={w.end[0]} y2={w.end[1]}
               stroke={sel ? 'var(--accent)' : w.kind === 'exterior' ? 'var(--wall-ext)' : 'var(--wall-int)'}
@@ -727,7 +799,7 @@ export function PlanEditor() {
         })}
         {displayWalls.map((w) =>
           (openingsByWall.get(w.id) ?? []).map((o) => (
-            <OpeningSymbol key={o.id} wall={w} o={o} px={px} selected={selection?.type === 'opening' && selection.id === o.id} rooms={rooms} />
+            <OpeningSymbol key={o.id} wall={w} o={o} px={px} selected={isSel('opening', o.id)} rooms={rooms} />
           )),
         )}
         {openingPreview && (
@@ -745,9 +817,9 @@ export function PlanEditor() {
           </g>
         ))}
         {stairsHere.map((s) => {
-          const off = drag?.kind === 'moveItem' && drag.item.id === s.id ? drag.delta : ([0, 0] as Vec2);
+          const off = shiftOf(s.id);
           const mv = (q: Vec2) => add(q, off).join(',');
-          const sel = selection?.type === 'stair' && selection.id === s.id;
+          const sel = isSel('stair', s.id);
           const color = sel ? 'var(--accent)' : 'var(--symbol)';
           const end = s.path[s.path.length - 1];
           const prev = s.path[s.path.length - 2];
@@ -771,8 +843,8 @@ export function PlanEditor() {
           return <polygon points={corners.map((q) => q.join(',')).join(' ')} fill="var(--accent)" fillOpacity={0.1} stroke="var(--accent)" strokeWidth={2 * px} strokeDasharray={`${6 * px} ${4 * px}`} />;
         })()}
         {columns.map((c) => {
-          const moved = drag?.kind === 'moveItem' && drag.item.id === c.id ? { ...c, position: add(c.position, drag.delta) } : c;
-          const sel = selection?.type === 'column' && selection.id === c.id;
+          const moved = { ...c, position: add(c.position, shiftOf(c.id)) };
+          const sel = isSel('column', c.id);
           return (
             <polygon key={c.id} points={columnOutline(moved).map((p) => p.join(',')).join(' ')}
               fill={sel ? 'var(--accent)' : 'var(--wall-ext)'} stroke="var(--wall-outline)" strokeWidth={px} />
@@ -792,21 +864,29 @@ export function PlanEditor() {
             </g>
           );
         })()}
+        {drag?.kind === 'marquee' && (
+          <rect data-testid="marquee" x={Math.min(drag.a[0], drag.b[0])} y={Math.min(drag.a[1], drag.b[1])} width={Math.abs(drag.b[0] - drag.a[0])} height={Math.abs(drag.b[1] - drag.a[1])}
+            fill="var(--accent)" fillOpacity={0.07} stroke="var(--accent)" strokeWidth={px} strokeDasharray={`${4 * px} ${3 * px}`} />
+        )}
+        {outlining && fenceChain.length > 0 && (
+          <polygon points={[...fenceChain, ...(hover ? [hover.point] : [])].map((q) => q.join(',')).join(' ')} fill="#b4552f" fillOpacity={0.08}
+            stroke="#b4552f" strokeWidth={2 * px} strokeDasharray={`${8 * px} ${4 * px}`} />
+        )}
         {tool === 'fence' && fenceChain.length > 0 && (
           <polyline points={[...fenceChain, ...(hover ? [hover.point] : [])].map((q) => q.join(',')).join(' ')} fill="none"
             stroke="#8a6a45" strokeWidth={Math.max(3 * px, 0.06)} strokeDasharray={`${8 * px} ${4 * px}`} />
         )}
         {annotations.map((a) => {
-          const moved = drag?.kind === 'moveItem' && drag.item.id === a.id ? { ...a, ...moveAnnotation(a, drag.delta) } as Annotation : a;
-          return <AnnotationShape key={a.id} a={moved} px={px} unit={unit} selected={selection?.type === 'annotation' && selection.id === a.id} />;
+          const moved = { ...a, ...moveAnnotation(a, shiftOf(a.id)) } as Annotation;
+          return <AnnotationShape key={a.id} a={moved} px={px} unit={unit} selected={isSel('annotation', a.id)} />;
         })}
         {tool === 'dimension' && dimStart && hover && (
           <AnnotationShape a={{ id: 'p', level: level.id, type: 'dimension', start: dimStart, end: hover.point, offset: 0.4 }} px={px} unit={unit} selected />
         )}
 
         {roofs.map((r) => {
-          const off = drag?.kind === 'moveItem' && drag.item.id === r.id ? drag.delta : ([0, 0] as Vec2);
-          const sel = selection?.type === 'roof' && selection.id === r.id;
+          const off = shiftOf(r.id);
+          const sel = isSel('roof', r.id);
           const color = sel ? 'var(--accent)' : '#b4552f';
           const arrow = r.arrow;
           return (

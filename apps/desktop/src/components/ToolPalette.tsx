@@ -6,10 +6,11 @@ import { useCurrentLevel } from '../stores/selectors';
 import { FENCE_STYLES, ROOF_SHAPES, type FenceStyle, type RoofShape } from '../types/model';
 import { FurnitureLibrary } from '../features/furniture/FurnitureLibrary';
 import { AssetLibrary } from '../features/assets/AssetLibrary';
+import { Guide } from '../features/guide/Guide';
 import { useState } from 'react';
 
 const TOOLS: { tool: Tool; label: string; key: string; help: string }[] = [
-  { tool: 'select', label: 'Select', key: 'V', help: 'Click to select. Drag a wall to move it, drag its end points to reshape.' },
+  { tool: 'select', label: 'Select', key: 'V', help: 'Click to select. Drag to move, drag wall ends to reshape. Shift-click or drag a box to select several.' },
   { tool: 'wall', label: 'Wall', key: 'W', help: 'Click to place points. Click the first point to close, double-click or Esc to finish.' },
   { tool: 'room', label: 'Room', key: 'R', help: 'Drag to draw a rectangular room. Shared walls are merged automatically.' },
   { tool: 'door', label: 'Door', key: 'D', help: 'Click on a wall to place a door.' },
@@ -31,7 +32,7 @@ const TOOLS: { tool: Tool; label: string; key: string; help: string }[] = [
 export const TOOL_KEYS: Record<string, Tool> = Object.fromEntries(TOOLS.map((t) => [t.key.toLowerCase(), t.tool]));
 
 export function ToolPalette() {
-  const { tool, setTool, wallKind, set, sidebarTab, balconyKind, select, fenceStyle, furnitureSource } = useEditor();
+  const { tool, setTool, wallKind, set, sidebarTab, balconyKind, select, fenceStyle, furnitureSource, roofDraw, roofShape, mode } = useEditor();
   const run = useProject((s) => s.run);
   const level = useCurrentLevel();
   const [autoShape, setAutoShape] = useState<RoofShape>('gable');
@@ -46,6 +47,7 @@ export function ToolPalette() {
       }
     }
   };
+  if (mode === 'beginner') return <Guide />;
   const current = TOOLS.find((t) => t.tool === tool);
   const tabs = (
     <div className="segmented segmented-fill m-2">
@@ -103,6 +105,21 @@ export function ToolPalette() {
           <button className="tb-btn mt-2 w-full justify-center" onClick={autoRoof} data-testid="auto-roof" title="Fit a roof over the exterior walls of this floor">
             <Icon name="roof" />Auto roof on {level?.name ?? 'floor'}
           </button>
+          <div className="panel-title !px-0">Draw by hand</div>
+          <div className="segmented segmented-fill w-full">
+            <button className={roofDraw === 'rectangle' ? 'on' : ''} onClick={() => set({ roofDraw: 'rectangle' })}>Rectangle</button>
+            <button className={roofDraw === 'outline' ? 'on' : ''} onClick={() => set({ roofDraw: 'outline' })} data-testid="roof-outline">Any shape</button>
+          </div>
+          {roofDraw === 'outline' && (
+            <>
+              <select className="select mt-2 w-full" value={roofShape} onChange={(e) => set({ roofShape: e.target.value as 'hip' })} aria-label="Roof shape" data-testid="roof-outline-shape">
+                <option value="hip">Hip</option>
+                <option value="flat">Flat</option>
+                <option value="shed">Shed</option>
+              </select>
+              <p className="help !px-0">Click the corners along the outer walls. Click the first corner again, press Enter or right-click to finish.</p>
+            </>
+          )}
         </div>
       )}
       {tool === 'balcony' && (

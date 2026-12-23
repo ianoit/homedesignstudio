@@ -17,6 +17,7 @@ import { deleteSelection, duplicateSelection, rotateSelection } from './features
 import { useLibrary } from './stores/library';
 import { showAsset } from './features/assets/AssetLibrary';
 import { ExportDialog } from './features/export/ExportDialog';
+import { Welcome } from './features/guide/Welcome';
 import { ErrorBoundary, reportError } from './components/ErrorBoundary';
 
 export default function App() {
@@ -43,6 +44,9 @@ export default function App() {
           if (restore) useProject.getState().applyUpdate(await backend.restoreRecovery());
           else await backend.discardRecovery();
         }
+        // Nothing opened, restored or drawn yet: offer the start screen.
+        const now = useProject.getState().snapshot;
+        if (now && !now.filePath && !now.dirty && !Object.keys(now.document.walls).length) useEditor.getState().set({ welcome: true });
       } catch (e) {
         setFatal((e as Error).message);
       }
@@ -128,6 +132,13 @@ export default function App() {
         return;
       }
       if (inField) return;
+      const editor = useEditor.getState();
+      // While walking the keys move the visitor; the start screen has no plan to edit.
+      if (editor.welcome) return;
+      if (editor.walk) {
+        if (k === 'escape') editor.set({ walk: null });
+        return;
+      }
       if (k === 'delete' || k === 'backspace') {
         if (deleteSelection()) e.preventDefault();
         return;
@@ -167,6 +178,7 @@ export default function App() {
       </div>
       <StatusBar />
       <ErrorBoundary area="export dialog" compact><ExportDialog /></ErrorBoundary>
+      <ErrorBoundary area="start screen" compact><Welcome /></ErrorBoundary>
       <Toasts />
     </div>
   );

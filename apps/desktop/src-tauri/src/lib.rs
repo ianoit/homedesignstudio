@@ -425,6 +425,29 @@ async fn asset_texture(
     Ok(tauri::ipc::Response::new(t.bytes.clone()))
 }
 
+/// Import a picture (PNG/JPEG) as a tiled material of the project.
+#[tauri::command]
+async fn import_texture(
+    state: State<'_, AppState>,
+    path: String,
+    category: hds_core::MaterialCategory,
+    tile: f64,
+) -> CmdResult<tauri::ipc::Response> {
+    let p = PathBuf::from(&path);
+    let bytes = std::fs::read(&p).map_err(|e| format!("Could not read {}: {e}", p.display()))?;
+    let name = p
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let (id, model, cmd) = hds_building::assets::image_material(&name, bytes, category, tile)?;
+    let mut e = lock(&state);
+    e.insert_asset(id, std::sync::Arc::new(model));
+    match e.execute(cmd) {
+        Ok(u) => bin(&Some(u)),
+        Err(err) => Err(err.to_string()),
+    }
+}
+
 /// Sites the app may open in the system browser. Downloads happen there,
 /// under the site's own terms and sign-in; the app never scrapes them.
 const EXTERNAL_SITES: &[&str] = &[
@@ -932,6 +955,7 @@ pub fn run() {
             library_thumbnail,
             place_asset,
             asset_texture,
+            import_texture,
             open_external,
             stage_blob,
             clear_staged,

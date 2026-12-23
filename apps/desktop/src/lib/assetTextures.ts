@@ -13,9 +13,9 @@ const state = new Map<string, 'loading' | 'ready' | 'failed'>();
 
 export const useAssetTextures = create<{ version: number }>(() => ({ version: 0 }));
 
-/** `asset:<id>/<file>` → [id, file]. */
+/** `asset:<id>/<file>` (model texture) or `image:<id>/<file>` (own picture) → [id, file]. */
 export function parseAssetTexture(ref: string | null | undefined): [string, string] | null {
-  if (!ref?.startsWith('asset:')) return null;
+  if (!ref?.startsWith('asset:') && !ref?.startsWith('image:')) return null;
   const rest = ref.slice('asset:'.length);
   const slash = rest.indexOf('/');
   return slash > 0 ? [rest.slice(0, slash), rest.slice(slash + 1)] : null;
@@ -63,4 +63,26 @@ export function assetTexture(ref: string): THREE.Texture | null {
 /** Try failed textures again (after a project with the data was opened). */
 export function retryFailedAssetTextures() {
   for (const [k, v] of state) if (v === 'failed') state.delete(k);
+}
+
+const previews = new Map<string, string>();
+/** Small data-URL preview of a loaded texture, tinted like the material. */
+export function texturePreview(ref: string, color: string): string | null {
+  const key = `${ref}|${color}`;
+  const known = previews.get(key);
+  if (known) return known;
+  const img = assetTexture(ref)?.image as HTMLImageElement | undefined;
+  if (!img) return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 96;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const s = Math.min(img.naturalWidth, img.naturalHeight);
+  ctx.drawImage(img, 0, 0, s, s, 0, 0, 96, 96);
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, 96, 96);
+  const url = canvas.toDataURL();
+  previews.set(key, url);
+  return url;
 }

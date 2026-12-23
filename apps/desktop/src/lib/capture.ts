@@ -25,11 +25,14 @@ export interface CameraSpec {
   fov: number;
 }
 
+/** Field of view of the free 3D camera (degrees). */
+export const DEFAULT_FOV = 45;
+
 /** Registered by the 3D view while it is open. */
 export interface ViewportHandle {
   gl: THREE.WebGLRenderer;
   scene: THREE.Scene;
-  camera: THREE.PerspectiveCamera;
+  camera: THREE.PerspectiveCamera | THREE.OrthographicCamera;
   target: () => THREE.Vector3;
   invalidate: () => void;
 }
@@ -45,7 +48,7 @@ export function currentCamera(): CameraSpec | null {
   if (!handle) return null;
   const p = handle.camera.position;
   const t = handle.target();
-  return { position: [p.x, p.y, p.z], target: [t.x, t.y, t.z], fov: handle.camera.fov };
+  return { position: [p.x, p.y, p.z], target: [t.x, t.y, t.z], fov: 'fov' in handle.camera ? handle.camera.fov : DEFAULT_FOV };
 }
 
 /**
@@ -100,11 +103,19 @@ export async function render3D(o: Render3DOptions): Promise<Blob> {
   const { gl, scene } = h;
   const max = Math.min(gl.capabilities.maxTextureSize, 8192);
   if (o.width > max || o.height > max) throw new Error(`This computer's graphics can make pictures up to ${max} pixels wide.`);
-  const cam = h.camera.clone();
   const spec = o.camera ?? currentCamera()!;
+  const live = h.camera;
+  let cam: THREE.PerspectiveCamera | THREE.OrthographicCamera;
+  if (!o.camera && live instanceof THREE.OrthographicCamera) {
+    // Same height of view as on screen, widened to the picture's shape.
+    cam = live.clone();
+    const half = ((live.top - live.bottom) / 2 / live.zoom) * (o.width / o.height);
+    cam.left = -half * live.zoom;
+    cam.right = half * live.zoom;
+  } else {
+    cam = new THREE.PerspectiveCamera(spec.fov, o.width / o.height, 0.05, 2000);
+  }
   cam.position.set(...spec.position);
-  cam.fov = spec.fov;
-  cam.aspect = o.width / o.height;
   cam.up.set(0, 1, 0);
   cam.lookAt(new THREE.Vector3(...spec.target));
   cam.updateProjectionMatrix();

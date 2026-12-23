@@ -915,6 +915,7 @@ mod tests {
                 texture: None,
                 texture_scale: 1.0,
                 texture_rotation: 0.0,
+                texture_offset: [0.0, 0.0],
                 double_sided: true,
             })
             .collect();

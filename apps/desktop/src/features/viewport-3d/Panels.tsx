@@ -9,7 +9,7 @@ import { useEditor } from '../../stores/editor';
 import type { RenderPatch, RenderPreset, SavedView, SunInfo } from '../../types/model';
 import { MONTHS, PLACES, PRESETS, PRESET_ORDER, daysInMonth, formatTime, placeOf } from '../../lib/render';
 import { currentCamera } from '../../lib/capture';
-import { NumberField, Row } from '../../components/fields';
+import { LengthField, NumberField, Row, Toggle } from '../../components/fields';
 
 const setRender = (patch: RenderPatch) => useProject.getState().run({ type: 'updateRender', patch });
 
@@ -207,3 +207,41 @@ export function ViewsPanel() {
 }
 
 const NO_VIEWS: SavedView[] = [];
+
+/** Section cut: which way, where, and which side stays. */
+export function SectionPanel({ center, radius }: { center: [number, number, number]; radius: number }) {
+  const { section, set } = useEditor();
+  const unit = useProject((s) => s.snapshot?.document.settings.displayUnit ?? 'meters');
+  const axes = [
+    { axis: 'x', label: 'Across', i: 0 },
+    { axis: 'z', label: 'Length', i: 2 },
+    { axis: 'y', label: 'Height', i: 1 },
+  ] as const;
+  const i = axes.find((a) => a.axis === section?.axis)?.i ?? 0;
+  // A height cut starts at the usual 1.2 m of a floor plan.
+  const start = (axis: 'x' | 'y' | 'z', k: number) => set({ section: { axis, at: axis === 'y' ? 1.2 : Math.round(center[k] * 100) / 100, flip: false } });
+  const lo = section?.axis === 'y' ? 0 : center[i] - radius;
+  const hi = section?.axis === 'y' ? radius * 2 : center[i] + radius;
+  return (
+    <div className="popover right-3 top-12 w-80" data-testid="section-panel">
+      <div className="popover-title">Section cut</div>
+      <div className="segmented segmented-fill mb-2 w-full" role="tablist" aria-label="Section direction">
+        <button role="tab" aria-selected={!section} className={!section ? 'on' : ''} onClick={() => set({ section: null })}>Off</button>
+        {axes.map((a) => (
+          <button key={a.axis} role="tab" aria-selected={section?.axis === a.axis} className={section?.axis === a.axis ? 'on' : ''} onClick={() => start(a.axis, a.i)}>{a.label}</button>
+        ))}
+      </div>
+      {section ? (
+        <>
+          <Row label="Position">
+            <input type="range" min={lo} max={hi} step={0.05} value={section.at} onChange={(e) => set({ section: { ...section, at: parseFloat(e.target.value) } })} aria-label="Section position" />
+          </Row>
+          <LengthField label="Exactly at" value={section.at} unit={unit} onCommit={(at) => set({ section: { ...section, at } })} />
+          <Toggle label="Keep other side" value={section.flip} onChange={(flip) => set({ section: { ...section, flip } })} />
+        </>
+      ) : (
+        <p className="text-[12px] text-[var(--muted)]">Cut the house open to look inside. Pictures you export show the cut too.</p>
+      )}
+    </div>
+  );
+}

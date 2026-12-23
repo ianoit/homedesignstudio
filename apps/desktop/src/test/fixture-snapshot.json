@@ -8,10 +8,10 @@
     "balconies": {},
     "columns": {},
     "fences": {
-      "2709d6f6-e4f1-4d37-a478-f506e29a90d6": {
+      "78908e57-298c-41ec-b23a-af575fb0660c": {
         "height": 1.2,
-        "id": "2709d6f6-e4f1-4d37-a478-f506e29a90d6",
-        "level": "4e79c180-f419-4451-801f-6de54605502d",
+        "id": "78908e57-298c-41ec-b23a-af575fb0660c",
+        "level": "09f1d170-d8e2-4a04-a72c-ff2f69b85730",
         "material": "paint-white",
         "points": [
           [
@@ -29,14 +29,36 @@
     },
     "formatVersion": 1,
     "furniture": {
-      "45ea2523-80f4-46ca-a063-a1e5efe98bc4": {
+      "8b187c5d-d6fc-4105-a7a5-940323c6fd36": {
+        "accentMaterial": "wood-walnut",
+        "asset": null,
+        "color": null,
+        "elevation": 0.0,
+        "id": "8b187c5d-d6fc-4105-a7a5-940323c6fd36",
+        "kind": "sofa",
+        "level": "09f1d170-d8e2-4a04-a72c-ff2f69b85730",
+        "light": null,
+        "material": "fabric-grey",
+        "name": "Sofa",
+        "position": [
+          3.0,
+          0.525
+        ],
+        "rotation": 0.0,
+        "size": [
+          2.1,
+          0.9,
+          0.85
+        ]
+      },
+      "c698b8fe-b4d0-4efb-ac84-eb14597ea450": {
         "accentMaterial": "metal-black",
         "asset": null,
         "color": null,
         "elevation": 0.0,
-        "id": "45ea2523-80f4-46ca-a063-a1e5efe98bc4",
+        "id": "c698b8fe-b4d0-4efb-ac84-eb14597ea450",
         "kind": "floorLamp",
-        "level": "4e79c180-f419-4451-801f-6de54605502d",
+        "level": "09f1d170-d8e2-4a04-a72c-ff2f69b85730",
         "light": {
           "beam": null,
           "color": "#ffd8a8",
@@ -56,35 +78,13 @@
           0.4,
           1.6
         ]
-      },
-      "d9ac421e-1299-4e20-84aa-3b1724393373": {
-        "accentMaterial": "wood-walnut",
-        "asset": null,
-        "color": null,
-        "elevation": 0.0,
-        "id": "d9ac421e-1299-4e20-84aa-3b1724393373",
-        "kind": "sofa",
-        "level": "4e79c180-f419-4451-801f-6de54605502d",
-        "light": null,
-        "material": "fabric-grey",
-        "name": "Sofa",
-        "position": [
-          3.0,
-          0.525
-        ],
-        "rotation": 0.0,
-        "size": [
-          2.1,
-          0.9,
-          0.85
-        ]
       }
     },
     "levels": [
       {
         "elevation": 0.0,
         "height": 3.0,
-        "id": "4e79c180-f419-4451-801f-6de54605502d",
+        "id": "09f1d170-d8e2-4a04-a72c-ff2f69b85730",
         "name": "Ground floor",
         "slabThickness": 0.12,
         "visible": true
@@ -101,6 +101,10 @@
         "opacity": 1.0,
         "roughness": 0.95,
         "texture": "procedural:brick",
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 0.8
       },
@@ -114,6 +118,10 @@
         "opacity": 1.0,
         "roughness": 0.4,
         "texture": "procedural:tiles",
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 0.6
       },
@@ -127,6 +135,10 @@
         "opacity": 1.0,
         "roughness": 0.35,
         "texture": "procedural:tiles",
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.2
       },
@@ -140,6 +152,10 @@
         "opacity": 1.0,
         "roughness": 0.15,
         "texture": null,
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.0
       },
@@ -153,6 +169,10 @@
         "opacity": 1.0,
         "roughness": 0.95,
         "texture": "procedural:concrete",
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 2.0
       },
@@ -166,6 +186,10 @@
         "opacity": 1.0,
         "roughness": 1.0,
         "texture": null,
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.0
       },
@@ -179,6 +203,10 @@
         "opacity": 1.0,
         "roughness": 1.0,
         "texture": null,
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.0
       },
@@ -192,6 +220,10 @@
         "opacity": 1.0,
         "roughness": 1.0,
         "texture": null,
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.0
       },
@@ -205,6 +237,10 @@
         "opacity": 1.0,
         "roughness": 1.0,
         "texture": null,
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.0
       },
@@ -218,6 +254,10 @@
         "opacity": 1.0,
         "roughness": 0.9,
         "texture": null,
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.0
       },
@@ -231,6 +271,10 @@
         "opacity": 0.3,
         "roughness": 0.05,
         "texture": null,
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.0
       },
@@ -244,6 +288,10 @@
         "opacity": 1.0,
         "roughness": 0.4,
         "texture": "procedural:speckle",
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 0.6
       },
@@ -257,6 +305,10 @@
         "opacity": 1.0,
         "roughness": 1.0,
         "texture": "procedural:grass",
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.0
       },
@@ -270,6 +322,10 @@
         "opacity": 1.0,
         "roughness": 0.5,
         "texture": null,
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.0
       },
@@ -283,6 +339,10 @@
         "opacity": 1.0,
         "roughness": 0.9,
         "texture": null,
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.0
       },
@@ -296,6 +356,10 @@
         "opacity": 1.0,
         "roughness": 0.55,
         "texture": null,
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.0
       },
@@ -309,6 +373,10 @@
         "opacity": 1.0,
         "roughness": 0.25,
         "texture": "procedural:marble",
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.2
       },
@@ -322,6 +390,10 @@
         "opacity": 1.0,
         "roughness": 0.35,
         "texture": null,
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.0
       },
@@ -335,6 +407,10 @@
         "opacity": 1.0,
         "roughness": 0.45,
         "texture": null,
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.0
       },
@@ -348,6 +424,10 @@
         "opacity": 1.0,
         "roughness": 0.15,
         "texture": null,
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.0
       },
@@ -361,6 +441,10 @@
         "opacity": 1.0,
         "roughness": 0.4,
         "texture": null,
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.0
       },
@@ -374,6 +458,10 @@
         "opacity": 1.0,
         "roughness": 0.02,
         "texture": null,
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.0
       },
@@ -387,6 +475,10 @@
         "opacity": 1.0,
         "roughness": 0.9,
         "texture": null,
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.0
       },
@@ -400,6 +492,10 @@
         "opacity": 1.0,
         "roughness": 0.9,
         "texture": null,
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.0
       },
@@ -413,6 +509,10 @@
         "opacity": 1.0,
         "roughness": 0.9,
         "texture": null,
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.0
       },
@@ -426,6 +526,10 @@
         "opacity": 1.0,
         "roughness": 0.95,
         "texture": "procedural:plaster",
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.5
       },
@@ -439,6 +543,10 @@
         "opacity": 1.0,
         "roughness": 0.95,
         "texture": "procedural:plaster",
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.5
       },
@@ -452,6 +560,10 @@
         "opacity": 1.0,
         "roughness": 0.95,
         "texture": "procedural:plaster",
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.5
       },
@@ -465,6 +577,10 @@
         "opacity": 1.0,
         "roughness": 0.35,
         "texture": null,
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.0
       },
@@ -478,6 +594,10 @@
         "opacity": 1.0,
         "roughness": 0.85,
         "texture": "procedural:roofTiles",
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 0.9
       },
@@ -491,6 +611,10 @@
         "opacity": 1.0,
         "roughness": 0.45,
         "texture": null,
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.0
       },
@@ -504,6 +628,10 @@
         "opacity": 1.0,
         "roughness": 0.7,
         "texture": "procedural:roofTiles",
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 0.6
       },
@@ -517,6 +645,10 @@
         "opacity": 1.0,
         "roughness": 0.85,
         "texture": "procedural:roofTiles",
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 0.9
       },
@@ -530,6 +662,10 @@
         "opacity": 1.0,
         "roughness": 1.0,
         "texture": null,
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.0
       },
@@ -543,8 +679,29 @@
         "opacity": 1.0,
         "roughness": 0.9,
         "texture": "procedural:stone",
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.2
+      },
+      "water": {
+        "category": "water",
+        "color": "#4fa3b8",
+        "doubleSided": false,
+        "id": "water",
+        "metalness": 0.0,
+        "name": "Pool water",
+        "opacity": 0.85,
+        "roughness": 0.05,
+        "texture": "procedural:water",
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
+        "textureRotation": 0.0,
+        "textureScale": 2.0
       },
       "wood-cladding": {
         "category": "wood",
@@ -556,6 +713,10 @@
         "opacity": 1.0,
         "roughness": 0.75,
         "texture": "procedural:wood",
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 0.8
       },
@@ -569,6 +730,10 @@
         "opacity": 1.0,
         "roughness": 0.7,
         "texture": "procedural:wood",
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.2
       },
@@ -582,25 +747,29 @@
         "opacity": 1.0,
         "roughness": 0.65,
         "texture": "procedural:wood",
+        "textureOffset": [
+          0.0,
+          0.0
+        ],
         "textureRotation": 0.0,
         "textureScale": 1.2
       }
     },
     "meta": {
-      "createdUnix": 1798013335,
+      "createdUnix": 1798032497,
       "description": "",
-      "modifiedUnix": 1798013335,
+      "modifiedUnix": 1798032497,
       "name": "UI test house"
     },
     "openings": {
-      "9f8dc4c6-d6d9-4f49-a02b-2d2006dce14c": {
+      "b4d720eb-cec7-456d-8cc0-7b20be010006": {
         "flip": false,
         "height": 1.2,
-        "id": "9f8dc4c6-d6d9-4f49-a02b-2d2006dce14c",
+        "id": "b4d720eb-cec7-456d-8cc0-7b20be010006",
         "kind": "window",
         "offset": 2.0,
         "sill": 0.9,
-        "wall": "3068aaf8-296b-485b-8a34-9e708018707f",
+        "wall": "eaa8d0cb-abdf-43c2-b6ae-f8f2e6de6eba",
         "width": 1.2
       }
     },
@@ -616,15 +785,16 @@
       "utcOffset": 7.0
     },
     "roofs": {
-      "1929ce8a-ca33-4ba5-bff3-461291c5dc60": {
+      "9c784c7c-09fb-4f29-a498-963f4c0ebe78": {
         "baseOffset": 0.0,
         "center": [
           5.0,
           4.0
         ],
+        "color": null,
         "followWalls": true,
-        "id": "1929ce8a-ca33-4ba5-bff3-461291c5dc60",
-        "level": "4e79c180-f419-4451-801f-6de54605502d",
+        "id": "9c784c7c-09fb-4f29-a498-963f4c0ebe78",
+        "level": "09f1d170-d8e2-4a04-a72c-ff2f69b85730",
         "material": "roof-clay",
         "outline": null,
         "overhang": 0.5,
@@ -655,16 +825,16 @@
     },
     "stairs": {},
     "structures": {
-      "8abee3b9-7970-486d-8993-190423fdac40": {
+      "0a8eb52a-8e70-471b-803f-8d4b43936229": {
         "center": [
           3.0,
           -3.0
         ],
         "coverMaterial": "wood-oak",
         "height": 2.6,
-        "id": "8abee3b9-7970-486d-8993-190423fdac40",
+        "id": "0a8eb52a-8e70-471b-803f-8d4b43936229",
         "kind": "pergola",
-        "level": "4e79c180-f419-4451-801f-6de54605502d",
+        "level": "09f1d170-d8e2-4a04-a72c-ff2f69b85730",
         "material": "wood-oak",
         "pitch": 0.0,
         "posts": false,
@@ -679,45 +849,26 @@
     },
     "views": [],
     "walls": {
-      "281f926e-0bac-46b5-b342-dec12a84bebc": {
+      "1e2b27fb-a94a-4186-bfe3-b99b1cb6e604": {
         "color": null,
         "end": [
-          10.0,
+          0.0,
           0.0
         ],
         "exteriorMaterial": null,
         "height": null,
-        "id": "281f926e-0bac-46b5-b342-dec12a84bebc",
+        "id": "1e2b27fb-a94a-4186-bfe3-b99b1cb6e604",
         "kind": "exterior",
-        "level": "4e79c180-f419-4451-801f-6de54605502d",
+        "level": "09f1d170-d8e2-4a04-a72c-ff2f69b85730",
         "material": "paint-white",
         "start": [
           0.0,
-          0.0
-        ],
-        "structural": true,
-        "thickness": 0.15
-      },
-      "3068aaf8-296b-485b-8a34-9e708018707f": {
-        "color": null,
-        "end": [
-          0.0,
-          8.0
-        ],
-        "exteriorMaterial": null,
-        "height": null,
-        "id": "3068aaf8-296b-485b-8a34-9e708018707f",
-        "kind": "exterior",
-        "level": "4e79c180-f419-4451-801f-6de54605502d",
-        "material": "paint-white",
-        "start": [
-          10.0,
           8.0
         ],
         "structural": true,
         "thickness": 0.15
       },
-      "982b40f3-b1eb-4339-84c4-4ec73e2b1a0d": {
+      "5638201f-b089-42ac-b7eb-7125124591b5": {
         "color": null,
         "end": [
           6.0,
@@ -725,9 +876,9 @@
         ],
         "exteriorMaterial": null,
         "height": null,
-        "id": "982b40f3-b1eb-4339-84c4-4ec73e2b1a0d",
+        "id": "5638201f-b089-42ac-b7eb-7125124591b5",
         "kind": "interior",
-        "level": "4e79c180-f419-4451-801f-6de54605502d",
+        "level": "09f1d170-d8e2-4a04-a72c-ff2f69b85730",
         "material": "paint-white",
         "start": [
           6.0,
@@ -736,26 +887,26 @@
         "structural": false,
         "thickness": 0.1
       },
-      "dcc7ead6-0c49-4236-928d-3f05cdecd1d7": {
+      "59343cfc-a31e-41c9-99cd-8e4984571c4c": {
         "color": null,
         "end": [
-          0.0,
+          10.0,
           0.0
         ],
         "exteriorMaterial": null,
         "height": null,
-        "id": "dcc7ead6-0c49-4236-928d-3f05cdecd1d7",
+        "id": "59343cfc-a31e-41c9-99cd-8e4984571c4c",
         "kind": "exterior",
-        "level": "4e79c180-f419-4451-801f-6de54605502d",
+        "level": "09f1d170-d8e2-4a04-a72c-ff2f69b85730",
         "material": "paint-white",
         "start": [
           0.0,
-          8.0
+          0.0
         ],
         "structural": true,
         "thickness": 0.15
       },
-      "dff683fb-07f6-4eb1-a9f9-441c14f89549": {
+      "c4117094-1766-4130-94eb-4df224212f61": {
         "color": null,
         "end": [
           10.0,
@@ -763,13 +914,32 @@
         ],
         "exteriorMaterial": null,
         "height": null,
-        "id": "dff683fb-07f6-4eb1-a9f9-441c14f89549",
+        "id": "c4117094-1766-4130-94eb-4df224212f61",
         "kind": "exterior",
-        "level": "4e79c180-f419-4451-801f-6de54605502d",
+        "level": "09f1d170-d8e2-4a04-a72c-ff2f69b85730",
         "material": "paint-white",
         "start": [
           10.0,
           0.0
+        ],
+        "structural": true,
+        "thickness": 0.15
+      },
+      "eaa8d0cb-abdf-43c2-b6ae-f8f2e6de6eba": {
+        "color": null,
+        "end": [
+          0.0,
+          8.0
+        ],
+        "exteriorMaterial": null,
+        "height": null,
+        "id": "eaa8d0cb-abdf-43c2-b6ae-f8f2e6de6eba",
+        "kind": "exterior",
+        "level": "09f1d170-d8e2-4a04-a72c-ff2f69b85730",
+        "material": "paint-white",
+        "start": [
+          10.0,
+          8.0
         ],
         "structural": true,
         "thickness": 0.15
@@ -780,9 +950,163 @@
   "items": [
     {
       "clashes": [],
-      "id": "45ea2523-80f4-46ca-a063-a1e5efe98bc4",
+      "id": "8b187c5d-d6fc-4105-a7a5-940323c6fd36",
       "kind": "furniture",
-      "level": "4e79c180-f419-4451-801f-6de54605502d",
+      "level": "09f1d170-d8e2-4a04-a72c-ff2f69b85730",
+      "lines": [],
+      "outline": [
+        [
+          1.95,
+          0.07500000000000001
+        ],
+        [
+          4.05,
+          0.07500000000000001
+        ],
+        [
+          4.05,
+          0.9750000000000001
+        ],
+        [
+          1.95,
+          0.9750000000000001
+        ]
+      ],
+      "overhead": false,
+      "shapes": [
+        [
+          [
+            2.15,
+            0.273
+          ],
+          [
+            3.85,
+            0.273
+          ],
+          [
+            3.85,
+            0.9750000000000001
+          ],
+          [
+            2.15,
+            0.9750000000000001
+          ]
+        ],
+        [
+          [
+            1.95,
+            0.07500000000000001
+          ],
+          [
+            4.05,
+            0.07500000000000001
+          ],
+          [
+            4.05,
+            0.273
+          ],
+          [
+            1.95,
+            0.273
+          ]
+        ],
+        [
+          [
+            1.95,
+            0.273
+          ],
+          [
+            2.15,
+            0.273
+          ],
+          [
+            2.15,
+            0.9750000000000001
+          ],
+          [
+            1.95,
+            0.9750000000000001
+          ]
+        ],
+        [
+          [
+            3.85,
+            0.273
+          ],
+          [
+            4.05,
+            0.273
+          ],
+          [
+            4.05,
+            0.9750000000000001
+          ],
+          [
+            3.85,
+            0.9750000000000001
+          ]
+        ],
+        [
+          [
+            2.155,
+            0.273
+          ],
+          [
+            2.711666666666667,
+            0.273
+          ],
+          [
+            2.711666666666667,
+            0.9650000000000001
+          ],
+          [
+            2.155,
+            0.9650000000000001
+          ]
+        ],
+        [
+          [
+            2.7216666666666667,
+            0.273
+          ],
+          [
+            3.2783333333333333,
+            0.273
+          ],
+          [
+            3.2783333333333333,
+            0.9650000000000001
+          ],
+          [
+            2.7216666666666667,
+            0.9650000000000001
+          ]
+        ],
+        [
+          [
+            3.2883333333333336,
+            0.273
+          ],
+          [
+            3.845,
+            0.273
+          ],
+          [
+            3.845,
+            0.9650000000000001
+          ],
+          [
+            3.2883333333333336,
+            0.9650000000000001
+          ]
+        ]
+      ]
+    },
+    {
+      "clashes": [],
+      "id": "c698b8fe-b4d0-4efb-ac84-eb14597ea450",
+      "kind": "furniture",
+      "level": "09f1d170-d8e2-4a04-a72c-ff2f69b85730",
       "lines": [],
       "outline": [
         [
@@ -972,163 +1296,9 @@
     },
     {
       "clashes": [],
-      "id": "d9ac421e-1299-4e20-84aa-3b1724393373",
-      "kind": "furniture",
-      "level": "4e79c180-f419-4451-801f-6de54605502d",
-      "lines": [],
-      "outline": [
-        [
-          1.95,
-          0.07500000000000001
-        ],
-        [
-          4.05,
-          0.07500000000000001
-        ],
-        [
-          4.05,
-          0.9750000000000001
-        ],
-        [
-          1.95,
-          0.9750000000000001
-        ]
-      ],
-      "overhead": false,
-      "shapes": [
-        [
-          [
-            2.15,
-            0.273
-          ],
-          [
-            3.85,
-            0.273
-          ],
-          [
-            3.85,
-            0.9750000000000001
-          ],
-          [
-            2.15,
-            0.9750000000000001
-          ]
-        ],
-        [
-          [
-            1.95,
-            0.07500000000000001
-          ],
-          [
-            4.05,
-            0.07500000000000001
-          ],
-          [
-            4.05,
-            0.273
-          ],
-          [
-            1.95,
-            0.273
-          ]
-        ],
-        [
-          [
-            1.95,
-            0.273
-          ],
-          [
-            2.15,
-            0.273
-          ],
-          [
-            2.15,
-            0.9750000000000001
-          ],
-          [
-            1.95,
-            0.9750000000000001
-          ]
-        ],
-        [
-          [
-            3.85,
-            0.273
-          ],
-          [
-            4.05,
-            0.273
-          ],
-          [
-            4.05,
-            0.9750000000000001
-          ],
-          [
-            3.85,
-            0.9750000000000001
-          ]
-        ],
-        [
-          [
-            2.155,
-            0.273
-          ],
-          [
-            2.711666666666667,
-            0.273
-          ],
-          [
-            2.711666666666667,
-            0.9650000000000001
-          ],
-          [
-            2.155,
-            0.9650000000000001
-          ]
-        ],
-        [
-          [
-            2.7216666666666667,
-            0.273
-          ],
-          [
-            3.2783333333333333,
-            0.273
-          ],
-          [
-            3.2783333333333333,
-            0.9650000000000001
-          ],
-          [
-            2.7216666666666667,
-            0.9650000000000001
-          ]
-        ],
-        [
-          [
-            3.2883333333333336,
-            0.273
-          ],
-          [
-            3.845,
-            0.273
-          ],
-          [
-            3.845,
-            0.9650000000000001
-          ],
-          [
-            3.2883333333333336,
-            0.9650000000000001
-          ]
-        ]
-      ]
-    },
-    {
-      "clashes": [],
-      "id": "2709d6f6-e4f1-4d37-a478-f506e29a90d6",
+      "id": "78908e57-298c-41ec-b23a-af575fb0660c",
       "kind": "fence",
-      "level": "4e79c180-f419-4451-801f-6de54605502d",
+      "level": "09f1d170-d8e2-4a04-a72c-ff2f69b85730",
       "lines": [
         [
           [
@@ -1292,9 +1462,9 @@
     },
     {
       "clashes": [],
-      "id": "8abee3b9-7970-486d-8993-190423fdac40",
+      "id": "0a8eb52a-8e70-471b-803f-8d4b43936229",
       "kind": "pergola",
-      "level": "4e79c180-f419-4451-801f-6de54605502d",
+      "level": "09f1d170-d8e2-4a04-a72c-ff2f69b85730",
       "lines": [],
       "outline": [
         [
@@ -1575,10 +1745,10 @@
     {
       "beam": 0.0,
       "color": "#ffd8a8",
-      "id": "45ea2523-80f4-46ca-a063-a1e5efe98bc4",
+      "id": "c698b8fe-b4d0-4efb-ac84-eb14597ea450",
       "intensity": 40.0,
       "kind": "point",
-      "level": "4e79c180-f419-4451-801f-6de54605502d",
+      "level": "09f1d170-d8e2-4a04-a72c-ff2f69b85730",
       "position": [
         5.0,
         1.4500000000000002,
@@ -1611,8 +1781,8 @@
           -0.5750000000000011
         ]
       ],
-      "id": "1929ce8a-ca33-4ba5-bff3-461291c5dc60",
-      "level": "4e79c180-f419-4451-801f-6de54605502d",
+      "id": "9c784c7c-09fb-4f29-a498-963f4c0ebe78",
+      "level": "09f1d170-d8e2-4a04-a72c-ff2f69b85730",
       "lines": [
         [
           [
@@ -1691,18 +1861,18 @@
       "boundary": [
         [
           0.0,
-          0.0
-        ],
-        [
-          6.0,
-          0.0
-        ],
-        [
-          6.0,
           8.0
         ],
         [
           0.0,
+          0.0
+        ],
+        [
+          6.0,
+          0.0
+        ],
+        [
+          6.0,
           8.0
         ]
       ],
@@ -1710,6 +1880,10 @@
       "grossArea": 48.0,
       "holes": [],
       "inner": [
+        [
+          0.07500000000000018,
+          7.925
+        ],
         [
           0.075,
           0.07500000000000018
@@ -1721,23 +1895,19 @@
         [
           5.95,
           7.925
-        ],
-        [
-          0.07500000000000018,
-          7.925
         ]
       ],
       "innerHoles": [],
       "interiorPoint": [
-        3.0125,
+        3.0124999999999997,
         4.0
       ],
-      "key": "geo:4e79c180-f419-4451-801f-6de54605502d:3.01:4.00",
+      "key": "geo:09f1d170-d8e2-4a04-a72c-ff2f69b85730:3.01:4.00",
       "kind": "generic",
-      "level": "4e79c180-f419-4451-801f-6de54605502d",
+      "level": "09f1d170-d8e2-4a04-a72c-ff2f69b85730",
       "name": "Room 1",
-      "netArea": 46.11875,
-      "perimeter": 27.450000000000003,
+      "netArea": 46.118750000000006,
+      "perimeter": 27.45,
       "size": [
         5.875,
         7.85
@@ -1746,32 +1916,32 @@
         0,
         1,
         2,
-        3
+        4
       ],
       "tag": null,
       "walls": [
-        "281f926e-0bac-46b5-b342-dec12a84bebc",
-        "3068aaf8-296b-485b-8a34-9e708018707f",
-        "982b40f3-b1eb-4339-84c4-4ec73e2b1a0d",
-        "dcc7ead6-0c49-4236-928d-3f05cdecd1d7"
+        "1e2b27fb-a94a-4186-bfe3-b99b1cb6e604",
+        "5638201f-b089-42ac-b7eb-7125124591b5",
+        "59343cfc-a31e-41c9-99cd-8e4984571c4c",
+        "eaa8d0cb-abdf-43c2-b6ae-f8f2e6de6eba"
       ]
     },
     {
       "boundary": [
         [
           6.0,
-          0.0
-        ],
-        [
-          10.0,
-          0.0
-        ],
-        [
-          10.0,
           8.0
         ],
         [
           6.0,
+          0.0
+        ],
+        [
+          10.0,
+          0.0
+        ],
+        [
+          10.0,
           8.0
         ]
       ],
@@ -1779,6 +1949,10 @@
       "grossArea": 32.0,
       "holes": [],
       "inner": [
+        [
+          6.05,
+          7.925
+        ],
         [
           6.05,
           0.07500000000000018
@@ -1790,39 +1964,35 @@
         [
           9.925,
           7.925
-        ],
-        [
-          6.05,
-          7.925
         ]
       ],
       "innerHoles": [],
       "interiorPoint": [
-        7.987500000000003,
-        4.000000000000001
+        7.987500000000002,
+        4.0
       ],
-      "key": "geo:4e79c180-f419-4451-801f-6de54605502d:7.99:4.00",
+      "key": "geo:09f1d170-d8e2-4a04-a72c-ff2f69b85730:7.99:4.00",
       "kind": "generic",
-      "level": "4e79c180-f419-4451-801f-6de54605502d",
+      "level": "09f1d170-d8e2-4a04-a72c-ff2f69b85730",
       "name": "Room 2",
-      "netArea": 30.418749999999992,
+      "netArea": 30.41875,
       "perimeter": 23.450000000000003,
       "size": [
         3.875000000000001,
         7.85
       ],
       "sources": [
-        0,
         1,
         2,
+        3,
         4
       ],
       "tag": null,
       "walls": [
-        "281f926e-0bac-46b5-b342-dec12a84bebc",
-        "3068aaf8-296b-485b-8a34-9e708018707f",
-        "982b40f3-b1eb-4339-84c4-4ec73e2b1a0d",
-        "dff683fb-07f6-4eb1-a9f9-441c14f89549"
+        "5638201f-b089-42ac-b7eb-7125124591b5",
+        "59343cfc-a31e-41c9-99cd-8e4984571c4c",
+        "c4117094-1766-4130-94eb-4df224212f61",
+        "eaa8d0cb-abdf-43c2-b6ae-f8f2e6de6eba"
       ]
     }
   ],

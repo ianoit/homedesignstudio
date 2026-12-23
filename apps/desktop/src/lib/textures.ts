@@ -5,12 +5,12 @@
  */
 import * as THREE from 'three';
 
-export const PATTERNS = ['brick', 'wood', 'tiles', 'marble', 'stone', 'concrete', 'speckle', 'roofTiles', 'grass', 'plaster'] as const;
+export const PATTERNS = ['brick', 'wood', 'tiles', 'marble', 'stone', 'concrete', 'speckle', 'roofTiles', 'grass', 'plaster', 'water'] as const;
 export type Pattern = (typeof PATTERNS)[number];
 
 export const PATTERN_LABELS: Record<Pattern, string> = {
   brick: 'Brick', wood: 'Wood planks', tiles: 'Square tiles', marble: 'Marble veins', stone: 'Stone',
-  concrete: 'Concrete', speckle: 'Speckled', roofTiles: 'Roof tiles', grass: 'Grass', plaster: 'Plaster',
+  concrete: 'Concrete', speckle: 'Speckled', roofTiles: 'Roof tiles', grass: 'Grass', plaster: 'Plaster', water: 'Water ripples',
 };
 
 const SIZE = 512;
@@ -177,6 +177,23 @@ export function drawPattern(ctx: CanvasRenderingContext2D, pattern: Pattern, col
     case 'plaster':
       noise(ctx, r, 0.08, 30000);
       break;
+    case 'water': {
+      // Crossing waves with whole periods per tile, so the edges match.
+      const img = ctx.getImageData(0, 0, S, S);
+      const k = (2 * Math.PI) / S;
+      for (let y = 0; y < S; y++) {
+        for (let x = 0; x < S; x++) {
+          const a = Math.sin(k * (3 * x + 2 * y) + 1.5 * Math.sin(k * 2 * y));
+          const b = Math.sin(k * (-2 * x + 5 * y) + 1.2 * Math.sin(k * 3 * x));
+          const crest = Math.pow(Math.max(0, 1 - Math.abs(a + b) * 0.9), 3);
+          const f = 0.92 + 0.06 * a + crest * 0.45;
+          const i = (y * S + x) * 4;
+          for (let c = 0; c < 3; c++) img.data[i + c] = Math.min(255, img.data[i + c] * f);
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      break;
+    }
   }
 }
 

@@ -101,6 +101,17 @@ enum Tex {
         key: String,
         scale: f64,
         rotation: f64,
+        offset: [f64; 2],
+    },
+    /// The user's own picture, tiled like a pattern.
+    Image {
+        asset: String,
+        file: String,
+        scale: f64,
+        /// Height of the picture over its width.
+        aspect: f64,
+        rotation: f64,
+        offset: [f64; 2],
     },
     /// Image from an imported model: asset id, file.
     Asset { asset: String, file: String },
@@ -127,6 +138,22 @@ fn look(doc: &Document, el: &SceneElement) -> Look {
                 key: format!("{p}|{color}"),
                 scale: m.texture_scale.max(0.01),
                 rotation: m.texture_rotation,
+                offset: m.texture_offset,
+            })
+        } else if let Some(rest) = t.strip_prefix("image:") {
+            let (asset, file) = rest.split_once('/')?;
+            Some(Tex::Image {
+                asset: asset.into(),
+                file: file.into(),
+                scale: m.texture_scale.max(0.01),
+                aspect: doc
+                    .assets
+                    .get(asset)
+                    .map(|a| a.native_size[1] / a.native_size[0])
+                    .filter(|a| a.is_finite() && *a > 0.0)
+                    .unwrap_or(1.0),
+                rotation: m.texture_rotation,
+                offset: m.texture_offset,
             })
         } else if let Some(rest) = t.strip_prefix("asset:") {
             let (asset, file) = rest.split_once('/')?;
@@ -164,14 +191,30 @@ fn uvs_for(el: &SceneElement, tex: &Option<Tex>) -> Vec<[f32; 2]> {
         .map(|i| {
             let (u, v) = (uv[2 * i] as f64, uv[2 * i + 1] as f64);
             match tex {
-                Some(Tex::Pattern {
-                    scale, rotation, ..
-                }) => {
-                    // Three.js texture transform: repeat 1/scale, rotation about 0.
+                Some(
+                    Tex::Pattern {
+                        scale,
+                        rotation,
+                        offset: [ox, oy],
+                        ..
+                    }
+                    | Tex::Image {
+                        scale,
+                        rotation,
+                        offset: [ox, oy],
+                        ..
+                    },
+                ) => {
+                    // Three.js texture transform: repeat 1/scale, rotation
+                    // about 0, then the shift (metres along the texture).
+                    let aspect = match tex {
+                        Some(Tex::Image { aspect, .. }) => *aspect,
+                        _ => 1.0,
+                    };
                     let (s, c) = rotation.to_radians().sin_cos();
                     [
-                        ((c * u + s * v) / scale) as f32,
-                        ((-s * u + c * v) / scale) as f32,
+                        ((c * u + s * v - ox) / scale) as f32,
+                        ((-s * u + c * v - oy) / (scale * aspect)) as f32,
                     ]
                 }
                 _ => [u as f32, v as f32],
@@ -218,7 +261,7 @@ fn texture_bytes<'a>(
 ) -> Option<(&'a [u8], &'static str)> {
     match tex {
         Tex::Pattern { key, .. } => patterns.get(key).map(|b| (b.as_slice(), "image/png")),
-        Tex::Asset { asset, file } => {
+        Tex::Asset { asset, file } | Tex::Image { asset, file, .. } => {
             let m = assets.get(asset)?;
             let t = m.textures.iter().find(|t| &t.file == file)?;
             let mime = if t.bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
@@ -251,7 +294,7 @@ pub fn export_model(
                 if o.format != ModelFormat::Stl && texture_bytes(t, patterns, assets).is_none() {
                     let what = match t {
                         Tex::Pattern { key, .. } => key.split('|').next().unwrap_or("").to_string(),
-                        Tex::Asset { file, .. } => file.clone(),
+                        Tex::Asset { file, .. } | Tex::Image { file, .. } => file.clone(),
                     };
                     if !missing.contains(&what) {
                         missing.push(what);
@@ -372,7 +415,9 @@ fn gltf(
                 if let Some(t) = &lk.texture {
                     let key = match t {
                         Tex::Pattern { key, .. } => key.clone(),
-                        Tex::Asset { asset, file } => format!("{asset}/{file}"),
+                        Tex::Asset { asset, file } | Tex::Image { asset, file, .. } => {
+                            format!("{asset}/{file}")
+                        }
                     };
                     let ti = match texture_index.get(&key) {
                         Some(i) => *i,
@@ -604,7 +649,9 @@ fn obj(
                 if let Some(t) = &lk.texture {
                     let key = match t {
                         Tex::Pattern { key, .. } => key.clone(),
-                        Tex::Asset { asset, file } => format!("{asset}/{file}"),
+                        Tex::Asset { asset, file } | Tex::Image { asset, file, .. } => {
+                            format!("{asset}/{file}")
+                        }
                     };
                     let file = tex_files.entry(key.clone()).or_insert_with(|| {
                         let (bytes, mime) =

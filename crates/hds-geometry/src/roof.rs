@@ -304,6 +304,175 @@ struct Piece {
     plane: Plane,
 }
 
+/// Most inner corners an angled outline may have (each doubles the work).
+pub const MAX_REFLEX: usize = 6;
+
+/// Inner (reflex) corners of a counter-clockwise polygon.
+fn reflex_corners(poly: &[DVec2]) -> Vec<usize> {
+    let n = poly.len();
+    (0..n)
+        .filter(|&i| {
+            let (a, b, c) = (poly[(i + n - 1) % n], poly[i], poly[(i + 1) % n]);
+            let (u, w) = (b - a, c - b);
+            u.perp_dot(w) < -1e-9 * (1.0 + u.length() * w.length())
+        })
+        .collect()
+}
+
+/// Whether two polygon edges cross or an edge is degenerate.
+fn self_intersects(poly: &[DVec2]) -> bool {
+    let n = poly.len();
+    let side = |a: DVec2, b: DVec2, p: DVec2| (b - a).perp_dot(p - a);
+    for i in 0..n {
+        let (a, b) = (poly[i], poly[(i + 1) % n]);
+        if a.distance(b) < 1e-6 {
+            return true;
+        }
+        for j in i + 1..n {
+            if j == i + 1 || (j + 1) % n == i {
+                continue;
+            }
+            let (c, d) = (poly[j], poly[(j + 1) % n]);
+            if side(a, b, c) * side(a, b, d) <= 0.0 && side(c, d, a) * side(c, d, b) <= 0.0 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Whether `shape` can be built over `outline`; the error says what to do.
+pub fn outline_problem(shape: RoofShape, outline: &[DVec2]) -> Option<&'static str> {
+    if outline.len() < 3
+        || outline.iter().any(|p| !p.is_finite())
+        || polygon::area(outline) < 0.25
+        || self_intersects(outline)
+    {
+        return Some("The roof outline must be a closed shape whose edges do not cross.");
+    }
+    if is_orthogonal(outline) || matches!(shape, RoofShape::Flat | RoofShape::Shed) {
+        return None;
+    }
+    if shape != RoofShape::Hip {
+        return Some("An outline with angled edges can carry a flat, shed or hip roof.");
+    }
+    let mut p = polygon::simplify(outline, 1e-7);
+    if polygon::signed_area(&p) < 0.0 {
+        p.reverse();
+    }
+    (reflex_corners(&p).len() > MAX_REFLEX).then_some(
+        "This outline has too many inner corners for a hip roof. Use a flat roof or several roofs.",
+    )
+}
+
+/// Overlapping convex parts of a polygon (the counterpart of
+/// [`maximal_rects`] for angled outlines): at every inner corner the polygon
+/// is cut along the extension of either edge, and both choices are kept.
+fn convex_parts(poly: &[DVec2]) -> Vec<Vec<DVec2>> {
+    let mut done: Vec<Vec<DVec2>> = Vec::new();
+    let mut todo = vec![poly.to_vec()];
+    while let Some(p) = todo.pop() {
+        let Some(&i) = reflex_corners(&p).first() else {
+            if polygon::area(&p) > 1e-6 {
+                done.push(p);
+            }
+            continue;
+        };
+        let n = p.len();
+        let v = p[i];
+        for d in [v - p[(i + n - 1) % n], v - p[(i + 1) % n]] {
+            let d = d.normalize_or_zero();
+            // First edge hit by the ray from the corner into the polygon.
+            let mut best: Option<(f64, usize)> = None;
+            for j in 0..n {
+                if j == i || (j + 1) % n == i {
+                    continue;
+                }
+                let (a, b) = (p[j], p[(j + 1) % n]);
+                let den = d.perp_dot(b - a);
+                if den.abs() < 1e-12 {
+                    continue;
+                }
+                let t = (a - v).perp_dot(b - a) / den;
+                let s = (a - v).perp_dot(d) / den;
+                if t > 1e-7 && (-1e-9..=1.0 + 1e-9).contains(&s) && best.is_none_or(|x| t < x.0) {
+                    best = Some((t, j));
+                }
+            }
+            let Some((t, j)) = best else { continue };
+            let hit = v + d * t;
+            let walk = |from: usize, to: usize| {
+                let mut out = vec![p[from]];
+                let mut k = from;
+                while k != to {
+                    k = (k + 1) % n;
+                    out.push(p[k]);
+                }
+                out
+            };
+            let mut a = walk(i, j);
+            a.push(hit);
+            let mut b = walk((j + 1) % n, i);
+            b.push(hit);
+            for q in [a, b] {
+                let q = polygon::simplify(&q, 1e-7);
+                if q.len() >= 3 && polygon::area(&q) > 1e-6 {
+                    todo.push(q);
+                }
+            }
+        }
+    }
+    // Drop parts lying inside another one.
+    let within = |a: &[DVec2], b: &[DVec2]| {
+        a.iter().all(|q| {
+            (0..b.len()).all(|k| {
+                let (s, e) = (b[k], b[(k + 1) % b.len()]);
+                (e - s).perp_dot(*q - s) >= -1e-7 * (1.0 + s.distance(e))
+            })
+        })
+    };
+    let mut keep: Vec<Vec<DVec2>> = Vec::new();
+    done.sort_by(|a, b| polygon::area(b).total_cmp(&polygon::area(a)));
+    for p in done {
+        if !keep.iter().any(|k| within(&p, k)) {
+            keep.push(p);
+        }
+    }
+    keep
+}
+
+/// Hip roof over a convex counter-clockwise polygon: every edge carries a
+/// plane rising inwards with slope `k` (height 0 above the wall line), and
+/// each face is where its plane is the lowest. Returns the eave and faces.
+fn hip_polygon(wall: &[DVec2], o: f64, k: f64) -> Option<(Vec<DVec2>, Vec<Face>)> {
+    let n = wall.len();
+    let eave = polygon::offset_per_edge(wall, &vec![o; n])?;
+    let planes: Vec<Plane> = (0..n)
+        .map(|i| {
+            let d = (wall[(i + 1) % n] - wall[i]).normalize_or_zero();
+            let inward = DVec2::new(-d.y, d.x);
+            Plane {
+                a: inward * k,
+                c: -(inward * k).dot(wall[i]),
+            }
+        })
+        .collect();
+    let faces = (0..n)
+        .filter_map(|i| {
+            let mut f = eave.clone();
+            for (j, pj) in planes.iter().enumerate() {
+                if j != i {
+                    f = clip_half_plane(&f, pj.a - planes[i].a, pj.c - planes[i].c);
+                }
+            }
+            let f = polygon::simplify(&f, 1e-9);
+            (f.len() >= 3 && polygon::area(&f) > 1e-9)
+                .then(|| f.iter().map(|q| q.extend(planes[i].at(*q))).collect())
+        })
+        .collect();
+    Some((eave, faces))
+}
+
 /// Exact upper envelope of the rectangles' roofs.
 fn envelope(groups: &[(Vec<DVec2>, Vec<Face>)]) -> Vec<Piece> {
     // Each rectangle's roof surface is the minimum of its planes over its
@@ -355,13 +524,14 @@ fn envelope(groups: &[(Vec<DVec2>, Vec<Face>)]) -> Vec<Piece> {
 
 /// Build a roof. `outline` is the outer wall-face polygon in the local frame;
 /// `None` means the `length × width` rectangle centred on the origin.
-/// Non-orthogonal outlines fall back to their bounding rectangle.
+/// Outlines with angled edges carry flat, shed and hip roofs; other shapes
+/// fall back to the bounding rectangle (commands reject that combination).
 pub fn build_roof(p: &RoofParams, outline: Option<&[DVec2]>) -> RoofMeshes {
     let k = p.pitch.clamp(0.0, 80.0).to_radians().tan();
     let (hl, hw) = (p.length * 0.5, p.width * 0.5);
     let rect_outline = rect_poly(DVec2::new(-hl, -hw), DVec2::new(hl, hw));
     let mut wall: Vec<DVec2> = match outline {
-        Some(o) if o.len() >= 4 && is_orthogonal(o) => polygon::simplify(o, 1e-7),
+        Some(o) if outline_problem(p.shape, o).is_none() => polygon::simplify(o, 1e-7),
         Some(o) if o.len() >= 3 => {
             let (min, max) = polygon::bbox(o);
             rect_poly(min, max)
@@ -421,6 +591,15 @@ pub fn build_roof(p: &RoofParams, outline: Option<&[DVec2]>) -> RoofMeshes {
             }
             let eave_c = eave.clone();
             inside_eave = Box::new(move |q| polygon::contains_point(&eave_c, q));
+        }
+        RoofShape::Hip if !is_orthogonal(&wall) => {
+            let groups: Vec<(Vec<DVec2>, Vec<Face>)> = convex_parts(&wall)
+                .iter()
+                .filter_map(|part| hip_polygon(part, o, k))
+                .collect();
+            pieces = envelope(&groups);
+            let eaves: Vec<Vec<DVec2>> = groups.into_iter().map(|(e, _)| e).collect();
+            inside_eave = Box::new(move |q| eaves.iter().any(|e| polygon::contains_point(e, q)));
         }
         _ => {
             let rects: Vec<Rect> = if outline.is_none() || wall.len() == 4 {
@@ -1011,13 +1190,90 @@ mod tests {
     }
 
     #[test]
-    fn non_orthogonal_outline_uses_bounding_rectangle() {
+    fn shapes_that_need_square_corners_use_the_bounding_rectangle() {
         let tri: Vec<DVec2> = [(0.0, 0.0), (6.0, 0.0), (0.0, 4.0)]
             .iter()
             .map(|&(x, y)| DVec2::new(x, y))
             .collect();
-        let r = build_roof(&params(RoofShape::Hip), Some(&tri));
+        let r = build_roof(&params(RoofShape::Mansard), Some(&tri));
         let (min, max) = r.cover.bounds().unwrap();
         assert!((max.x - min.x - 7.0).abs() < 1e-6 && (max.z - min.z - 5.0).abs() < 1e-6);
+    }
+
+    fn poly(p: &[(f64, f64)]) -> Vec<DVec2> {
+        p.iter().map(|&(x, y)| DVec2::new(x, y)).collect()
+    }
+
+    fn slope45(shape: RoofShape, overhang: f64) -> RoofParams {
+        RoofParams {
+            shape,
+            length: 1.0,
+            width: 1.0,
+            pitch: 45.0,
+            overhang,
+            thickness: 0.1,
+            wall_thickness: 0.15,
+        }
+    }
+
+    fn seg_dist(p: DVec2, a: DVec2, b: DVec2) -> f64 {
+        crate::segment::point_segment_distance(p, a, b)
+    }
+
+    #[test]
+    fn hip_over_an_angled_convex_outline_rises_from_every_edge() {
+        let o = poly(&[(0.0, 0.0), (8.0, 0.0), (10.0, 4.0), (6.0, 9.0), (-1.0, 6.0)]);
+        let r = build_roof(&slope45(RoofShape::Hip, 0.0), Some(&o));
+        let drop = 0.1 / 45f64.to_radians().cos();
+        // At 45° the roof is as high as the distance to the nearest edge.
+        for q in poly(&[(4.0, 1.0), (8.5, 4.0), (5.0, 7.0), (1.0, 5.0), (4.5, 4.0)]) {
+            let d = (0..5)
+                .map(|i| seg_dist(q, o[i], o[(i + 1) % 5]))
+                .fold(f64::MAX, f64::min);
+            let h = top_at(&r.cover, q).unwrap();
+            assert!((h - d - drop).abs() < 1e-3, "{q}: {h} vs {d}");
+        }
+        assert!(mesh_volume(&r.cover) > 0.0);
+    }
+
+    #[test]
+    fn hip_over_an_angled_concave_outline_covers_it_with_a_valley() {
+        // A bent house: two wings meeting at an obtuse angle.
+        let o = poly(&[
+            (0.0, 0.0),
+            (10.0, 0.0),
+            (17.0, 7.0),
+            (14.0, 10.0),
+            (8.5, 4.5),
+            (0.0, 4.5),
+        ]);
+        let r = build_roof(&slope45(RoofShape::Hip, 0.3), Some(&o));
+        assert_eq!(r.plan.eave.len(), 6);
+        let mut inside = 0;
+        for i in 0..60 {
+            for j in 0..40 {
+                let q = DVec2::new(i as f64 * 0.3 + 0.07, j as f64 * 0.27 + 0.05);
+                if polygon::contains_point(&o, q) {
+                    inside += 1;
+                    let h = top_at(&r.cover, q).unwrap_or_else(|| panic!("hole at {q}"));
+                    assert!(h > 0.0 && h < 4.5);
+                }
+            }
+        }
+        assert!(inside > 500);
+        assert!(!r.plan.lines.is_empty());
+    }
+
+    #[test]
+    fn flat_and_shed_follow_angled_outlines_and_bad_ones_are_named() {
+        let o = poly(&[(0.0, 0.0), (6.0, 0.0), (8.0, 5.0), (0.0, 5.0)]);
+        for s in [RoofShape::Flat, RoofShape::Shed] {
+            let r = build_roof(&slope45(s, 0.0), Some(&o));
+            assert!((polygon::area(&r.plan.eave) - 35.0).abs() < 1e-6);
+        }
+        assert!(outline_problem(RoofShape::Hip, &o).is_none());
+        assert!(outline_problem(RoofShape::Gable, &o).is_some());
+        let bow = poly(&[(0.0, 0.0), (5.0, 5.0), (5.0, 0.0), (0.0, 5.0)]);
+        assert!(outline_problem(RoofShape::Flat, &bow).is_some());
     }
 }

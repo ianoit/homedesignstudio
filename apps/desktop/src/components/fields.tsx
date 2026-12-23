@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { LengthUnit } from '../types/model';
+import { useEditor } from '../stores/editor';
 import { parseLength, toUnit, unitSuffix } from '../lib/units';
 
 /** Length input: shows the display unit, accepts "350 cm" etc., commits on Enter/blur. */
@@ -113,7 +114,10 @@ export function ReadOnly({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function Section({ title, children }: { title: string; children: ReactNode }) {
+/** `advanced` sections are left out in beginner mode. */
+export function Section({ title, children, advanced }: { title: string; children: ReactNode; advanced?: boolean }) {
+  const beginner = useEditor((s) => s.mode === 'beginner');
+  if (advanced && beginner) return null;
   return (
     <section className="panel-section">
       <h3>{title}</h3>

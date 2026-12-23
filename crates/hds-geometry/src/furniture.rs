@@ -59,6 +59,15 @@ pub enum FurnitureKind {
     CeilingFan,
     AirConditioner,
     WallArt,
+    // Facade decoration
+    FacadePanel,
+    VerticalSlats,
+    HorizontalSlats,
+    Cornice,
+    WindowSurround,
+    Shutters,
+    ClassicColumn,
+    PlanterBox,
     Vase,
     // Outdoor
     OutdoorTable,
@@ -82,6 +91,8 @@ pub enum FurnitureCategory {
     Lighting,
     Decor,
     Outdoor,
+    /// Decoration for outside walls.
+    Facade,
 }
 
 /// What an item hangs from. Floor and wall items measure their elevation
@@ -797,6 +808,110 @@ pub const CATALOG: &[Spec] = &[
         "garden plant landscape",
         None
     ),
+    item!(
+        FacadePanel,
+        "Facade panel",
+        Facade,
+        [1.8, 0.05, 2.4],
+        Wall,
+        0.3,
+        "wood-cladding",
+        "metal-black",
+        false,
+        "cladding exterior board decorative",
+        None
+    ),
+    item!(
+        VerticalSlats,
+        "Vertical slats",
+        Facade,
+        [1.5, 0.09, 2.6],
+        Wall,
+        0.2,
+        "wood-walnut",
+        "metal-black",
+        false,
+        "battens screen exterior louvre decorative",
+        None
+    ),
+    item!(
+        HorizontalSlats,
+        "Horizontal slats",
+        Facade,
+        [1.5, 0.09, 1.2],
+        Wall,
+        1.0,
+        "wood-walnut",
+        "metal-black",
+        false,
+        "louvre sun screen exterior decorative",
+        None
+    ),
+    item!(
+        Cornice,
+        "Cornice",
+        Facade,
+        [3.0, 0.2, 0.2],
+        Wall,
+        2.75,
+        "plaster-exterior",
+        "plaster-exterior",
+        false,
+        "moulding molding band classic lis exterior",
+        None
+    ),
+    item!(
+        WindowSurround,
+        "Window surround",
+        Facade,
+        [1.5, 0.08, 1.5],
+        Wall,
+        0.75,
+        "paint-white",
+        "paint-white",
+        false,
+        "frame trim moulding exterior",
+        None
+    ),
+    item!(
+        Shutters,
+        "Window shutters",
+        Facade,
+        [2.2, 0.05, 1.2],
+        Wall,
+        0.9,
+        "wood-walnut",
+        "wood-walnut",
+        false,
+        "louvre traditional jendela exterior",
+        None
+    ),
+    item!(
+        PlanterBox,
+        "Planter box",
+        Facade,
+        [1.2, 0.25, 0.45],
+        Wall,
+        0.45,
+        "wood-oak",
+        "foliage",
+        false,
+        "window box flowers plants exterior",
+        None
+    ),
+    item!(
+        ClassicColumn,
+        "Classic column",
+        Facade,
+        [0.45, 0.45, 3.0],
+        Floor,
+        0.0,
+        "plaster-exterior",
+        "plaster-exterior",
+        true,
+        "pillar pilar decorative porch exterior",
+        None
+    ),
 ];
 
 pub fn spec(kind: FurnitureKind) -> &'static Spec {
@@ -902,6 +1017,7 @@ pub fn is_round(kind: FurnitureKind) -> bool {
             | K::Vase
             | K::Umbrella
             | K::GardenLight
+            | K::ClassicColumn
     )
 }
 
@@ -1659,6 +1775,118 @@ pub fn build(kind: FurnitureKind, size: DVec3) -> Kit {
                     .collect(),
             );
         }
+        K::FacadePanel => {
+            // Boards of about 60 × 60 cm on a backing, with open joints.
+            let back = d * 0.5;
+            k.bx(a, -hw, hw, -hd, -hd + back, 0.0, h);
+            let nx = ((w / 0.6).round() as usize).max(1);
+            let nz = ((h / 0.6).round() as usize).max(1);
+            let (cw, ch) = (w / nx as f64, h / nz as f64);
+            let g = 0.006_f64.min(cw * 0.1).min(ch * 0.1);
+            for i in 0..nx {
+                for j in 0..nz {
+                    let (x, z) = (-hw + cw * i as f64, ch * j as f64);
+                    let board =
+                        |k: &mut Kit| k.bx(m, x + g, x + cw - g, -hd + back, hd, z + g, z + ch - g);
+                    // One row is enough for the plan symbol.
+                    if j == 0 {
+                        board(&mut k);
+                    } else {
+                        k.hidden(|k| board(k));
+                    }
+                }
+            }
+        }
+        K::VerticalSlats => {
+            let rail = d * 0.35;
+            let rh = 0.05_f64.min(h * 0.1);
+            k.hidden(|k| {
+                for z in [h * 0.12, h * 0.88 - rh] {
+                    k.bx(a, -hw, hw, -hd, -hd + rail, z, z + rh);
+                }
+            });
+            let n = ((w / 0.1).round() as usize).max(2);
+            let t = (w / n as f64 * 0.45).min(0.05);
+            for i in 0..n {
+                let x = -hw + t * 0.5 + (w - t) * i as f64 / (n - 1) as f64;
+                k.bx(m, x - t * 0.5, x + t * 0.5, -hd + rail, hd, 0.0, h);
+            }
+        }
+        K::HorizontalSlats => {
+            let post = d * 0.35;
+            let pw = 0.05_f64.min(w * 0.1);
+            for x in [-hw, hw - pw] {
+                k.bx(a, x, x + pw, -hd, -hd + post, 0.0, h);
+            }
+            let n = ((h / 0.1).round() as usize).max(2);
+            let t = (h / n as f64 * 0.45).min(0.05);
+            for i in 0..n {
+                let z = (h - t) * i as f64 / (n - 1) as f64;
+                let slat = |k: &mut Kit| k.bx(m, -hw, hw, -hd + post, hd, z, z + t);
+                if i == 0 {
+                    slat(&mut k);
+                } else {
+                    k.hidden(|k| slat(k));
+                }
+            }
+        }
+        K::Cornice => {
+            // Three steps growing outwards towards the top.
+            for (i, f) in [0.45, 0.7, 1.0].into_iter().enumerate() {
+                let (z0, z1) = (h * i as f64 / 3.0, h * (i + 1) as f64 / 3.0);
+                k.bx(m, -hw, hw, -hd, -hd + d * f, z0, z1);
+            }
+        }
+        K::WindowSurround => {
+            let t = 0.12_f64.min(w * 0.2).min(h * 0.2);
+            let face = hd - d * 0.3;
+            k.bx(m, -hw, -hw + t, -hd, face, t * 0.6, h - t);
+            k.bx(m, hw - t, hw, -hd, face, t * 0.6, h - t);
+            k.bx(m, -hw, hw, -hd, face, h - t, h);
+            // The sill stands out further than the frame.
+            k.bx(m, -hw, hw, -hd, hd, 0.0, t * 0.6);
+        }
+        K::Shutters => {
+            // One louvred leaf on each side of the window.
+            let leaf = (w * 0.23).max(0.1);
+            let t = (leaf * 0.12).min(0.05);
+            for x0 in [-hw, hw - leaf] {
+                let x1 = x0 + leaf;
+                k.bx(m, x0, x0 + t, -hd, hd, 0.0, h);
+                k.bx(m, x1 - t, x1, -hd, hd, 0.0, h);
+                k.bx(m, x0 + t, x1 - t, -hd, hd, 0.0, t);
+                k.hidden(|k| {
+                    k.bx(m, x0 + t, x1 - t, -hd, hd, h - t, h);
+                    let n = (((h - 2.0 * t) / 0.06).floor() as usize).max(1);
+                    let step = (h - 2.0 * t) / n as f64;
+                    for i in 0..n {
+                        let z = t + step * (i as f64 + 0.2);
+                        k.bx(m, x0 + t, x1 - t, -hd * 0.6, hd * 0.6, z, z + step * 0.6);
+                    }
+                });
+            }
+        }
+        K::PlanterBox => {
+            let box_h = h * 0.55;
+            k.bx(m, -hw, hw, -hd, hd, 0.0, box_h);
+            let n = ((w / (d * 0.9)).round() as usize).max(1);
+            let r = (w / n as f64 * 0.5).min(hd).min(h - box_h) * 0.98;
+            for i in 0..n {
+                let x = -hw + w * (i as f64 + 0.5) / n as f64;
+                k.ball(a, v2(x, 0.0), h - r, r);
+            }
+        }
+        K::ClassicColumn => {
+            let r = hw.min(hd);
+            let base = 0.12_f64.min(h * 0.1);
+            let cap = 0.18_f64.min(h * 0.12);
+            let c = v2(0.0, 0.0);
+            k.cyl(m, c, r, 0.0, base * 0.6);
+            k.frustum(m, c, r * 0.92, r * 0.8, base * 0.6, base);
+            k.frustum(m, c, r * 0.76, r * 0.64, base, h - cap);
+            k.frustum(m, c, r * 0.68, r * 0.92, h - cap, h - cap * 0.4);
+            k.cyl(m, c, r, h - cap * 0.4, h);
+        }
         K::Mirror | K::WallArt => {
             let frame = 0.025_f64.min(w * 0.1).min(h * 0.1);
             k.bx(m, -hw, hw, -hd, hd - 0.004, 0.0, h);
@@ -1882,6 +2110,7 @@ mod tests {
             C::Lighting,
             C::Decor,
             C::Outdoor,
+            C::Facade,
         ] {
             assert!(CATALOG.iter().any(|s| s.category == c), "{c:?} is empty");
         }

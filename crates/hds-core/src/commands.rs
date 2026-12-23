@@ -122,6 +122,8 @@ pub struct RoofPatch {
     pub overhang: Option<f64>,
     pub thickness: Option<f64>,
     pub material: Option<String>,
+    /// Empty string clears the override.
+    pub color: Option<String>,
     pub base_offset: Option<f64>,
     /// Turn the roof's frame 90° while covering the same area (turns a
     /// gable ridge or a shed's slope direction).
@@ -413,6 +415,20 @@ pub enum Command {
         shape: RoofShape,
     },
     /// Fit a roof over the exterior walls of a floor.
+    /// Roof over a free-form outline (outer wall faces, plan coordinates).
+    AddRoofOutline {
+        level: LevelId,
+        #[ts(as = "Vec<[f64; 2]>")]
+        points: Vec<DVec2>,
+        shape: RoofShape,
+    },
+    /// Move everything in the set together. Corners shared with walls
+    /// outside the set follow, as when moving walls.
+    MoveElements {
+        elements: ElementSet,
+        #[ts(as = "[f64; 2]")]
+        delta: DVec2,
+    },
     AutoRoof {
         level: LevelId,
         shape: RoofShape,
@@ -521,6 +537,16 @@ pub enum Command {
     UpsertMaterial {
         material: Material,
     },
+    /// Add a material that shows the user's own picture. `asset` describes
+    /// the picture file (its bytes are stored with the project's assets).
+    AddImageMaterial {
+        asset: ProjectAsset,
+        material: Material,
+    },
+    /// Remove a material the user added (not used anywhere).
+    DeleteMaterial {
+        id: String,
+    },
     /// Sun position (date, time, site), north and render quality.
     UpdateRender {
         patch: RenderPatch,
@@ -566,7 +592,9 @@ impl Command {
             } => "Add canopy",
             Command::AddStructure { .. } => "Add pergola",
             Command::UpdateStructure { .. } => "Edit canopy/pergola",
-            Command::AddRoof { .. } | Command::AutoRoof { .. } => "Add roof",
+            Command::AddRoof { .. } | Command::AutoRoof { .. } | Command::AddRoofOutline { .. } => {
+                "Add roof"
+            }
             Command::UpdateRoof { .. } => "Edit roof",
             Command::AddBalcony {
                 kind: BalconyKind::Terrace,
@@ -600,6 +628,9 @@ impl Command {
             Command::SetRoomTag { .. } => "Edit room",
             Command::UpdateMeta { .. } => "Edit project info",
             Command::UpdateSettings { .. } => "Edit settings",
+            Command::MoveElements { .. } => "Move",
+            Command::AddImageMaterial { .. } => "Import texture",
+            Command::DeleteMaterial { .. } => "Delete material",
             Command::UpsertMaterial { .. } => "Edit material",
             Command::UpdateRender { .. } => "Change lighting",
             Command::AddView { .. } => "Save view",
@@ -752,6 +783,159 @@ fn validate_furniture(doc: &Document, f: &Furniture) -> CoreResult<()> {
         return Err(CoreError::InvalidValue("Give the item a name.".into()));
     }
     Ok(())
+}
+
+fn move_walls(ed: &mut Editor, ids: &[WallId], delta: DVec2) -> CoreResult<()> {
+    let mut nodes: Vec<(LevelId, DVec2)> = Vec::new();
+    for id in ids {
+        let w = ed
+            .doc
+            .walls
+            .get(id)
+            .ok_or(CoreError::NotFound { kind: "wall" })?;
+        for p in [w.start, w.end] {
+            if !nodes
+                .iter()
+                .any(|(l, q)| *l == w.level && q.distance(p) < NODE_MERGE_DISTANCE)
+            {
+                nodes.push((w.level, p));
+            }
+        }
+    }
+    let affected: Vec<Wall> = ed
+        .doc
+        .walls
+        .values()
+        .filter(|w| {
+            nodes.iter().any(|(l, p)| {
+                *l == w.level
+                    && (w.start.distance(*p) < NODE_MERGE_DISTANCE
+                        || w.end.distance(*p) < NODE_MERGE_DISTANCE)
+            })
+        })
+        .cloned()
+        .collect();
+    let at_node = |p: DVec2, l: LevelId| {
+        nodes
+            .iter()
+            .any(|(nl, q)| *nl == l && q.distance(p) < NODE_MERGE_DISTANCE)
+    };
+    for mut w in affected {
+        let id = w.id;
+        if at_node(w.start, w.level) {
+            w.start += delta;
+        }
+        if at_node(w.end, w.level) {
+            w.end += delta;
+        }
+        if w.length() < MIN_WALL_LENGTH {
+            return Err(CoreError::WallTooShort {
+                min_cm: MIN_WALL_LENGTH * 100.0,
+            });
+        }
+        ed.put_wall(w);
+        fit_openings(ed, id)?;
+    }
+    // Room tags inside moved geometry follow along when all walls of a
+    // level moved together.
+    Ok(())
+}
+
+fn move_elements(ed: &mut Editor, set: ElementSet, delta: DVec2) -> CoreResult<()> {
+    if !set.walls.is_empty() {
+        move_walls(ed, &set.walls, delta)?;
+    }
+    macro_rules! shift {
+        ($ids:expr, $map:ident, $kind:expr, $put:ident, |$x:ident| $body:block) => {
+            for id in $ids {
+                let mut $x = ed
+                    .doc
+                    .$map
+                    .get(&id)
+                    .cloned()
+                    .ok_or(CoreError::NotFound { kind: $kind })?;
+                $body
+                ed.$put($x);
+            }
+        };
+    }
+    shift!(set.columns, columns, "column", put_column, |x| {
+        x.position += delta;
+    });
+    shift!(set.stairs, stairs, "stair", put_stair, |x| {
+        x.position += delta;
+    });
+    shift!(set.roofs, roofs, "roof", put_roof, |x| {
+        x.center += delta;
+        x.follow_walls = false;
+    });
+    shift!(set.balconies, balconies, "balcony", put_balcony, |x| {
+        x.center += delta;
+    });
+    shift!(set.furniture, furniture, "furniture", put_furniture, |x| {
+        x.position += delta;
+    });
+    shift!(
+        set.structures,
+        structures,
+        "canopy or pergola",
+        put_structure,
+        |x| {
+            x.center += delta;
+        }
+    );
+    shift!(set.fences, fences, "fence", put_fence, |x| {
+        for p in &mut x.points {
+            *p += delta;
+        }
+    });
+    shift!(
+        set.annotations,
+        annotations,
+        "annotation",
+        put_annotation,
+        |x| {
+            match &mut x.kind {
+                AnnotationKind::Text { position, .. } => *position += delta,
+                AnnotationKind::Dimension { start, end, .. } => {
+                    *start += delta;
+                    *end += delta;
+                }
+            }
+        }
+    );
+    Ok(())
+}
+
+/// Whether anything in the project shows this material.
+fn material_in_use(d: &Document, id: &str) -> bool {
+    let s = &d.settings;
+    [
+        &s.default_wall_material,
+        &s.default_floor_material,
+        &s.default_exterior_material,
+        &s.window_frame_material,
+        &s.door_material,
+    ]
+    .into_iter()
+    .any(|m| m == id)
+        || d.walls
+            .values()
+            .any(|w| w.material == id || w.exterior_material.as_deref() == Some(id))
+        || d.room_tags
+            .values()
+            .any(|t| t.floor_material.as_deref() == Some(id))
+        || d.columns.values().any(|x| x.material == id)
+        || d.stairs.values().any(|x| x.material == id)
+        || d.roofs.values().any(|x| x.material == id)
+        || d.balconies.values().any(|x| x.material == id)
+        || d.fences.values().any(|x| x.material == id)
+        || d.structures
+            .values()
+            .any(|x| x.material == id || x.cover_material == id)
+        || d.furniture
+            .values()
+            .any(|x| x.material == id || x.accent_material == id)
 }
 
 fn validate_view(v: &SavedView) -> CoreResult<()> {
@@ -936,62 +1120,8 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
         Command::MoveNode { level, from, to } => {
             move_node(ed, level, finite(from)?, finite(to)?, None)
         }
-        Command::MoveWalls { ids, delta } => {
-            let delta = finite(delta)?;
-            let mut nodes: Vec<(LevelId, DVec2)> = Vec::new();
-            for id in &ids {
-                let w = ed
-                    .doc
-                    .walls
-                    .get(id)
-                    .ok_or(CoreError::NotFound { kind: "wall" })?;
-                for p in [w.start, w.end] {
-                    if !nodes
-                        .iter()
-                        .any(|(l, q)| *l == w.level && q.distance(p) < NODE_MERGE_DISTANCE)
-                    {
-                        nodes.push((w.level, p));
-                    }
-                }
-            }
-            let affected: Vec<Wall> = ed
-                .doc
-                .walls
-                .values()
-                .filter(|w| {
-                    nodes.iter().any(|(l, p)| {
-                        *l == w.level
-                            && (w.start.distance(*p) < NODE_MERGE_DISTANCE
-                                || w.end.distance(*p) < NODE_MERGE_DISTANCE)
-                    })
-                })
-                .cloned()
-                .collect();
-            let at_node = |p: DVec2, l: LevelId| {
-                nodes
-                    .iter()
-                    .any(|(nl, q)| *nl == l && q.distance(p) < NODE_MERGE_DISTANCE)
-            };
-            for mut w in affected {
-                let id = w.id;
-                if at_node(w.start, w.level) {
-                    w.start += delta;
-                }
-                if at_node(w.end, w.level) {
-                    w.end += delta;
-                }
-                if w.length() < MIN_WALL_LENGTH {
-                    return Err(CoreError::WallTooShort {
-                        min_cm: MIN_WALL_LENGTH * 100.0,
-                    });
-                }
-                ed.put_wall(w);
-                fit_openings(ed, id)?;
-            }
-            // Room tags inside moved geometry follow along when all walls of a
-            // level moved together.
-            Ok(())
-        }
+        Command::MoveWalls { ids, delta } => move_walls(ed, &ids, finite(delta)?),
+        Command::MoveElements { elements, delta } => move_elements(ed, elements, finite(delta)?),
         Command::DeleteElements {
             walls,
             openings,
@@ -1388,12 +1518,15 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
             Ok(())
         }
         Command::PurgeUnusedAssets => {
-            let used: std::collections::BTreeSet<String> = ed
-                .doc
-                .furniture
-                .values()
-                .filter_map(|f| f.asset.clone())
-                .collect();
+            let used: std::collections::BTreeSet<String> =
+                ed.doc
+                    .furniture
+                    .values()
+                    .filter_map(|f| f.asset.clone())
+                    .chain(ed.doc.materials.values().filter_map(|m| {
+                        image_texture_asset(m.texture.as_deref()?).map(String::from)
+                    }))
+                    .collect();
             let unused: Vec<ProjectAsset> = ed
                 .doc
                 .assets
@@ -1580,8 +1713,30 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
                 )
             })?;
             let mut r = new_roof(ed.doc, level, fit.center, fit.size, fit.rotation, shape);
-            r.outline = fit.outline;
+            r.outline = fit
+                .outline
+                .filter(|o| hds_geometry::roof::outline_problem(shape, o).is_none());
             r.follow_walls = true;
+            validate_roof(&r)?;
+            ed.put_roof(r);
+            Ok(())
+        }
+        Command::AddRoofOutline {
+            level,
+            points,
+            shape,
+        } => {
+            ed.doc
+                .level(level)
+                .ok_or(CoreError::NotFound { kind: "floor" })?;
+            let points: Vec<DVec2> = points.into_iter().map(finite).collect::<CoreResult<_>>()?;
+            if let Some(why) = hds_geometry::roof::outline_problem(shape, &points) {
+                return Err(CoreError::InvalidValue(why.into()));
+            }
+            let (min, max) = hds_geometry::polygon::bbox(&points);
+            let mid = (min + max) * 0.5;
+            let mut r = new_roof(ed.doc, level, mid, max - min, 0.0, shape);
+            r.outline = Some(points.iter().map(|p| *p - mid).collect());
             validate_roof(&r)?;
             ed.put_roof(r);
             Ok(())
@@ -1626,6 +1781,18 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
             }
             if let Some(v) = patch.shape {
                 r.shape = v;
+                if r.follow_walls {
+                    // The new shape may (not) support an angled outline.
+                    refit_roof(ed.doc, &mut r);
+                }
+            }
+            if let Some(c) = patch.color {
+                r.color = if c.is_empty() {
+                    None
+                } else {
+                    hex_color(&c)?;
+                    Some(c)
+                };
             }
             if let Some(v) = patch.pitch {
                 r.pitch = v;
@@ -2566,35 +2733,103 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
             Ok(())
         }
         Command::UpsertMaterial { material } => {
-            if material.id.trim().is_empty() || material.name.trim().is_empty() {
+            validate_material(&material)?;
+            ed.put_material(material);
+            Ok(())
+        }
+        Command::AddImageMaterial { asset, material } => {
+            validate_material(&material)?;
+            let shows_asset = material.texture.as_deref().and_then(image_texture_asset)
+                == Some(asset.id.as_str());
+            if asset.format != "image" || !shows_asset {
                 return Err(CoreError::InvalidValue(
-                    "Material name cannot be empty.".into(),
+                    "The material does not show the imported picture.".into(),
                 ));
             }
-            positive("Texture size", material.texture_scale, 0.01, 100.0)?;
-            for (n, v) in [
-                ("Roughness", material.roughness),
-                ("Metalness", material.metalness),
-                ("Opacity", material.opacity),
-            ] {
-                if !(0.0..=1.0).contains(&v) {
-                    return Err(CoreError::InvalidValue(format!(
-                        "{n} must be between 0 and 1."
-                    )));
-                }
-            }
-            let valid_hex = material.color.len() == 7
-                && material.color.starts_with('#')
-                && material.color[1..].chars().all(|c| c.is_ascii_hexdigit());
-            if !valid_hex {
+            if ed.doc.materials.contains_key(&material.id) {
                 return Err(CoreError::InvalidValue(
-                    "Colour must look like #a1b2c3.".into(),
+                    "A material with this id exists already.".into(),
                 ));
+            }
+            if !ed.doc.assets.contains_key(&asset.id) {
+                ed.put_asset(asset);
             }
             ed.put_material(material);
             Ok(())
         }
+        Command::DeleteMaterial { id } => {
+            let m = ed
+                .doc
+                .materials
+                .get(&id)
+                .cloned()
+                .ok_or(CoreError::NotFound { kind: "material" })?;
+            if m.category == MaterialCategory::Imported
+                || crate::materials::builtin_materials()
+                    .iter()
+                    .any(|b| b.id == id)
+            {
+                return Err(CoreError::InvalidValue(
+                    "Built-in materials cannot be deleted.".into(),
+                ));
+            }
+            if material_in_use(ed.doc, &id) {
+                return Err(CoreError::InvalidValue(format!(
+                    "\"{}\" is still used in the design. Choose another material there first.",
+                    m.name
+                )));
+            }
+            ed.remove_material(&id);
+            // The picture goes with its last material.
+            if let Some(a) = m.texture.as_deref().and_then(image_texture_asset) {
+                let shared = ed
+                    .doc
+                    .materials
+                    .values()
+                    .any(|o| o.texture.as_deref().and_then(image_texture_asset) == Some(a));
+                if !shared {
+                    ed.remove_asset(a);
+                }
+            }
+            Ok(())
+        }
     }
+}
+
+fn validate_material(material: &Material) -> CoreResult<()> {
+    if material.id.trim().is_empty() || material.name.trim().is_empty() {
+        return Err(CoreError::InvalidValue(
+            "Material name cannot be empty.".into(),
+        ));
+    }
+    positive("Texture size", material.texture_scale, 0.01, 100.0)?;
+    for (n, v) in [
+        ("Roughness", material.roughness),
+        ("Metalness", material.metalness),
+        ("Opacity", material.opacity),
+    ] {
+        if !(0.0..=1.0).contains(&v) {
+            return Err(CoreError::InvalidValue(format!(
+                "{n} must be between 0 and 1."
+            )));
+        }
+    }
+    let valid_hex = material.color.len() == 7
+        && material.color.starts_with('#')
+        && material.color[1..].chars().all(|c| c.is_ascii_hexdigit());
+    if !valid_hex {
+        return Err(CoreError::InvalidValue(
+            "Colour must look like #a1b2c3.".into(),
+        ));
+    }
+    if material
+        .texture_offset
+        .iter()
+        .any(|v| !v.is_finite() || v.abs() > 1000.0)
+    {
+        return Err(CoreError::InvalidValue("Invalid texture shift.".into()));
+    }
+    Ok(())
 }
 
 fn ordinal_floor_name(index: usize) -> String {
@@ -2791,6 +3026,7 @@ fn new_roof(
         overhang,
         thickness: 0.12,
         material,
+        color: None,
         base_offset: 0.0,
         outline: None,
         follow_walls: false,
@@ -2821,7 +3057,9 @@ fn refit_roof(doc: &Document, r: &mut Roof) -> bool {
         center: fit.center,
         size: fit.size,
         rotation: fit.rotation,
-        outline: fit.outline,
+        outline: fit
+            .outline
+            .filter(|o| hds_geometry::roof::outline_problem(r.shape, o).is_none()),
         ..r.clone()
     };
     for _ in 0..turns {
@@ -2856,8 +3094,8 @@ fn refit_following_roofs(ed: &mut Editor) {
     }
 }
 
-/// Roof fit for a floor: oriented rectangle plus, for L/T/U-shaped houses,
-/// the orthogonal outline in the roof frame.
+/// Roof fit for a floor: oriented rectangle plus, unless the house is a
+/// plain rectangle, its outline in the roof frame.
 pub struct Footprint {
     pub center: DVec2,
     pub size: DVec2,
@@ -2912,8 +3150,8 @@ pub fn footprint(doc: &Document, level: LevelId) -> Option<Footprint> {
     if size.x < 0.5 || size.y < 0.5 {
         return None;
     }
-    // Rectangles and non-orthogonal plans use the plain rectangle roof.
-    let outline = (orthogonal && local.len() > 4).then_some(local);
+    // Plain rectangles need no outline.
+    let outline = (!orthogonal || local.len() > 4).then_some(local);
     Some(Footprint {
         center,
         size,
@@ -2969,18 +3207,12 @@ fn validate_roof(r: &Roof) -> CoreResult<()> {
     if !r.rotation.is_finite() || !r.base_offset.is_finite() || r.base_offset.abs() > 10.0 {
         return Err(CoreError::InvalidValue("Invalid roof position.".into()));
     }
+    if let Some(c) = &r.color {
+        hex_color(c)?;
+    }
     if let Some(o) = &r.outline {
-        let ok = o.len() >= 4
-            && o.iter().all(|p| p.is_finite())
-            && (0..o.len()).all(|i| {
-                let e = o[(i + 1) % o.len()] - o[i];
-                e.x.abs() < 1e-6 || e.y.abs() < 1e-6
-            })
-            && hds_geometry::polygon::area(o) > 0.25;
-        if !ok {
-            return Err(CoreError::InvalidValue(
-                "The roof outline must be a closed shape with square corners.".into(),
-            ));
+        if let Some(why) = hds_geometry::roof::outline_problem(r.shape, o) {
+            return Err(CoreError::InvalidValue(why.into()));
         }
     }
     Ok(())
@@ -4510,5 +4742,174 @@ mod tests {
         assert_eq!(d.furniture[&spot].light.as_ref().unwrap().beam, Some(30.0));
         assert!(execute(&mut d, beam(spot, 5.0)).is_err());
         assert!(execute(&mut d, beam(pendant, 30.0)).is_err());
+    }
+
+    #[test]
+    fn a_free_form_roof_keeps_its_outline_and_takes_its_own_colour() {
+        let (mut d, l) = doc();
+        let pts = vec![v(0.0, 0.0), v(8.0, 0.0), v(10.0, 5.0), v(3.0, 7.0)];
+        let add = |points: Vec<DVec2>, shape| Command::AddRoofOutline {
+            level: l,
+            points,
+            shape,
+        };
+        assert!(execute(&mut d, add(pts.clone(), RoofShape::Gable)).is_err());
+        execute(&mut d, add(pts.clone(), RoofShape::Hip)).unwrap();
+        let id = only(&d.roofs);
+        let r = &d.roofs[&id];
+        let world: Vec<DVec2> = r
+            .outline
+            .as_ref()
+            .unwrap()
+            .iter()
+            .map(|p| *p + r.center)
+            .collect();
+        assert!(world.iter().zip(&pts).all(|(a, b)| a.distance(*b) < 1e-9));
+        let color = |c: &str| Command::UpdateRoof {
+            id,
+            patch: RoofPatch {
+                color: Some(c.into()),
+                ..Default::default()
+            },
+        };
+        execute(&mut d, color("#336699")).unwrap();
+        assert_eq!(d.roofs[&id].color.as_deref(), Some("#336699"));
+        assert!(execute(&mut d, color("blue")).is_err());
+        execute(&mut d, color("")).unwrap();
+        assert_eq!(d.roofs[&id].color, None);
+    }
+
+    #[test]
+    fn auto_roof_follows_an_angled_house_when_the_shape_allows() {
+        let (mut d, l) = doc();
+        execute(
+            &mut d,
+            Command::AddWalls {
+                level: l,
+                points: vec![v(0.0, 0.0), v(9.0, 0.0), v(12.0, 6.0), v(0.0, 6.0)],
+                closed: true,
+                kind: WallKind::Exterior,
+                thickness: None,
+            },
+        )
+        .unwrap();
+        execute(
+            &mut d,
+            Command::AutoRoof {
+                level: l,
+                shape: RoofShape::Hip,
+            },
+        )
+        .unwrap();
+        let id = only(&d.roofs);
+        assert_eq!(d.roofs[&id].outline.as_ref().unwrap().len(), 4);
+        let shape = |s| Command::UpdateRoof {
+            id,
+            patch: RoofPatch {
+                shape: Some(s),
+                ..Default::default()
+            },
+        };
+        execute(&mut d, shape(RoofShape::Gable)).unwrap();
+        assert!(d.roofs[&id].outline.is_none(), "a gable uses the rectangle");
+        execute(&mut d, shape(RoofShape::Flat)).unwrap();
+        assert!(d.roofs[&id].outline.is_some());
+    }
+
+    #[test]
+    fn a_mixed_set_moves_together_in_one_step() {
+        let (mut d, l) = doc();
+        rect(&mut d, l, 0.0, 0.0, 5.0, 4.0);
+        execute(
+            &mut d,
+            Command::AddFurniture {
+                level: l,
+                kind: FurnitureKind::Chair,
+                position: v(1.0, 1.0),
+                rotation: 0.0,
+            },
+        )
+        .unwrap();
+        execute(
+            &mut d,
+            Command::AddFence {
+                level: l,
+                points: vec![v(0.0, 8.0), v(5.0, 8.0)],
+                style: FenceStyle::Picket,
+            },
+        )
+        .unwrap();
+        let set = ElementSet {
+            walls: d.walls.keys().copied().collect(),
+            furniture: d.furniture.keys().copied().collect(),
+            fences: d.fences.keys().copied().collect(),
+            ..Default::default()
+        };
+        let before = d.clone();
+        let cs = execute(
+            &mut d,
+            Command::MoveElements {
+                elements: set,
+                delta: v(2.0, -1.0),
+            },
+        )
+        .unwrap();
+        assert_eq!(d.furniture.values().next().unwrap().position, v(3.0, 0.0));
+        assert_eq!(d.fences.values().next().unwrap().points[1], v(7.0, 7.0));
+        for (id, w) in &before.walls {
+            assert!(d.walls[id].start.distance(w.start + v(2.0, -1.0)) < 1e-9);
+        }
+        cs.apply(&mut d, false);
+        assert_eq!(d, before);
+    }
+
+    #[test]
+    fn image_materials_come_and_go_with_their_picture() {
+        let (mut d, l) = doc();
+        let asset = ProjectAsset {
+            id: "img1".into(),
+            name: "Batik".into(),
+            format: "image".into(),
+            file_name: "batik.jpg".into(),
+            sha256: "x".into(),
+            native_size: [0.0; 3],
+            license: String::new(),
+            license_note: None,
+            author: None,
+            source_url: None,
+            triangles: 0,
+            materials: vec![],
+        };
+        let mut m = d.materials["paint-white"].clone();
+        m.id = "custom-1".into();
+        m.name = "Batik".into();
+        m.texture = Some(image_texture_ref("img1", "texture.jpg"));
+        let add = Command::AddImageMaterial {
+            asset: asset.clone(),
+            material: m.clone(),
+        };
+        execute(&mut d, add.clone()).unwrap();
+        assert!(execute(&mut d, add).is_err(), "same id twice");
+        assert_eq!(
+            execute(&mut d, Command::PurgeUnusedAssets),
+            Err(CoreError::NoOp)
+        );
+        rect(&mut d, l, 0.0, 0.0, 5.0, 4.0);
+        let w = *d.walls.keys().next().unwrap();
+        let paint = |m: &str| Command::UpdateWall {
+            id: w,
+            patch: WallPatch {
+                material: Some(m.into()),
+                ..Default::default()
+            },
+        };
+        execute(&mut d, paint("custom-1")).unwrap();
+        let del = |id: &str| Command::DeleteMaterial { id: id.into() };
+        assert!(execute(&mut d, del("custom-1")).is_err(), "in use");
+        execute(&mut d, paint("paint-white")).unwrap();
+        execute(&mut d, del("custom-1")).unwrap();
+        assert!(d.assets.is_empty() && !d.materials.contains_key("custom-1"));
+        assert!(execute(&mut d, del("wood-oak")).is_err(), "built in");
+        assert!(d.materials.contains_key("water"));
     }
 }

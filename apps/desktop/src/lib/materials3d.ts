@@ -7,6 +7,14 @@ import type { Material, SceneElement } from '../types/model';
 import { parsePattern, proceduralTexture } from './textures';
 import { assetTexture } from './assetTextures';
 
+/** Repeat, turn and shift a tiled texture (`aspect`: picture height / width). */
+export function tileMap(map: THREE.Texture, m: Material, aspect: number) {
+  const s = Math.max(0.01, m.textureScale);
+  map.repeat.set(1 / s, 1 / (s * aspect));
+  map.rotation = (m.textureRotation * Math.PI) / 180;
+  map.offset.set(-m.textureOffset[0] / s, -m.textureOffset[1] / (s * aspect));
+}
+
 export class MaterialPool {
   private cache = new Map<string, THREE.MeshStandardMaterial>();
   /** Keys requested since the last eviction. */
@@ -24,8 +32,9 @@ export class MaterialPool {
   get(m: Material | undefined, color: string | null, highlight: boolean, glow = false, twoSidedShadow = false): THREE.MeshStandardMaterial {
     // Imported image textures load asynchronously: the material is rebuilt
     // once the image is there.
-    const image = m?.texture?.startsWith('asset:') ? assetTexture(m.texture) : null;
-    const key = `${m?.id ?? 'none'}|${m?.color}|${m?.roughness}|${m?.metalness}|${m?.opacity}|${m?.texture}|${m?.textureScale}|${m?.textureRotation}|${m?.doubleSided}|${image ? 'img' : ''}|${color ?? ''}|${highlight}|${glow}|${twoSidedShadow}`;
+    const own = !!m?.texture?.startsWith('image:');
+    const image = own || m?.texture?.startsWith('asset:') ? assetTexture(m!.texture!) : null;
+    const key = `${m?.id ?? 'none'}|${m?.color}|${m?.roughness}|${m?.metalness}|${m?.opacity}|${m?.texture}|${m?.textureScale}|${m?.textureRotation}|${m?.textureOffset}|${m?.doubleSided}|${image ? 'img' : ''}|${color ?? ''}|${highlight}|${glow}|${twoSidedShadow}`;
     this.used.add(key);
     let mat = this.cache.get(key);
     if (!mat) {
@@ -54,13 +63,18 @@ export class MaterialPool {
         // Texture carries the colour; the material colour becomes white.
         const map = proceduralTexture(pattern, color ?? m.color).clone();
         map.needsUpdate = true;
-        const rep = 1 / Math.max(0.01, m.textureScale);
-        map.repeat.set(rep, rep);
-        map.rotation = (m.textureRotation * Math.PI) / 180;
+        tileMap(map, m, 1);
         mat.map = map;
         mat.color.set('#ffffff');
       }
-      if (image && !glow) {
+      if (image && own && m && !glow) {
+        // The user's own picture, tiled in metres; the colour tints it.
+        const map = image.clone();
+        const img = image.image as HTMLImageElement;
+        tileMap(map, m, img.naturalWidth ? img.naturalHeight / img.naturalWidth : 1);
+        map.needsUpdate = true;
+        mat.map = map;
+      } else if (image && !glow) {
         // Shared texture with the model's own UVs; the colour tints it.
         mat.map = image;
         mat.userData.sharedMap = true;
