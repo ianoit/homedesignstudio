@@ -1,6 +1,9 @@
 /** Typed IPC client for the Rust backend. The only place that calls `invoke`. */
 import { invoke } from '@tauri-apps/api/core';
-import type { AssetEntry, AssetPatch, Bootstrap, Command, ImportMeta, LibraryState, MeshData, RecentEntry, ScenePatch, Snapshot, Update, ImportResult } from '../types/model';
+import type {
+  AssetEntry, AssetPatch, Bootstrap, Command, ElevationFrame, ExportReport, ImportMeta, ImportResult, LevelId, LibraryState, MeshData, ModelOptions, PlanExportOptions,
+  PlanOptions, PresentationOptions, RecentEntry, Report, ReportTable, ScenePatch, SheetOptions, Snapshot, SvgSheet, Update,
+} from '../types/model';
 
 export const isTauri = (): boolean => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
@@ -51,6 +54,17 @@ async function callBytes(cmd: string, args?: Record<string, unknown>): Promise<U
   return raw instanceof ArrayBuffer ? new Uint8Array(raw) : new Uint8Array(raw);
 }
 
+/** Send raw bytes (no JSON encoding) with string headers (percent-encoded). */
+async function callRaw<T>(cmd: string, data: Uint8Array, headers: Record<string, string>): Promise<T> {
+  const enc: Record<string, string> = {};
+  for (const [k, v] of Object.entries(headers)) enc[k] = encodeURIComponent(v);
+  try {
+    return await invoke<T>(cmd, data, { headers: enc });
+  } catch (e) {
+    throw asError(e);
+  }
+}
+
 async function callBinary<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const raw = await call<ArrayBuffer | number[]>(cmd, args);
   // Tauri returns an ArrayBuffer for raw responses (number[] in old webviews).
@@ -82,4 +96,18 @@ export const backend = {
     callBinary<Update | null>('place_asset', { id, level, position, rotation }),
   assetTexture: (asset: string, file: string) => callBytes('asset_texture', { asset, file }),
   openExternal: (url: string) => call<void>('open_external', { url }),
+  // Export (apps/desktop/src-tauri/src/lib.rs, crates/hds-export).
+  /** Upload data (rendered pictures, textures) for the next export. */
+  stageBlob: (key: string, data: Uint8Array) => callRaw<void>('stage_blob', data, { 'x-key': key }),
+  clearStaged: () => call<void>('clear_staged'),
+  /** Write a picture made in the UI to the chosen file. */
+  writeExportFile: (path: string, data: Uint8Array) => callRaw<string>('write_export_file', data, { 'x-path': path }),
+  exportPlans: (options: PlanExportOptions, path: string, date: string) => call<ExportReport>('export_plans', { options, path, date }),
+  planSvg: (level: LevelId, plan: PlanOptions, sheet: SheetOptions, date: string) => call<SvgSheet>('plan_svg', { level, plan, sheet, date }),
+  exportModel: (options: ModelOptions, path: string) => call<ExportReport>('export_model', { options, path }),
+  reportData: () => call<Report>('report_data'),
+  exportReport: (table: ReportTable | null, sheet: SheetOptions, path: string, date: string) => call<ExportReport>('export_report', { table, sheet, path, date }),
+  exportElevations: (frames: ElevationFrame[], sheet: SheetOptions, path: string, date: string) => call<ExportReport>('export_elevations', { frames, sheet, path, date }),
+  exportPresentation: (options: PresentationOptions, pictures: { title: string; key: string }[], frames: ElevationFrame[], path: string, date: string) =>
+    call<ExportReport>('export_presentation', { options, pictures, frames, path, date }),
 };

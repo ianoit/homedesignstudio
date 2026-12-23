@@ -29,6 +29,7 @@ fn generate() -> String {
         FurnitureId,
         FenceId,
         StructureId,
+        ViewId,
         // Document
         Document,
         ProjectMeta,
@@ -65,6 +66,9 @@ fn generate() -> String {
         StructureKind,
         Structure,
         ProjectAsset,
+        RenderPreset,
+        RenderSettings,
+        SavedView,
         hds_geometry::furniture::LightDefaults,
         hds_geometry::furniture::CatalogItem,
         // Commands
@@ -81,6 +85,8 @@ fn generate() -> String {
         FencePatch,
         StructurePatch,
         ElementSet,
+        RenderPatch,
+        ViewPatch,
         WallAnchor,
         // Derived state and scene
         Snapshot,
@@ -93,6 +99,8 @@ fn generate() -> String {
         PlanItemKind,
         PlanItem,
         LightInfo,
+        LightKind,
+        SunInfo,
         ElementKind,
         SceneElement,
         ScenePatch,
@@ -109,6 +117,23 @@ fn generate() -> String {
         hds_assets::library::ImportMeta,
         hds_assets::library::AssetPatch,
         hds_assets::library::ImportOutcome,
+        // Export
+        hds_export::PlanOptions,
+        hds_export::Paper,
+        hds_export::SheetOptions,
+        hds_export::DrawingFormat,
+        hds_export::PlanExportOptions,
+        hds_export::ModelFormat,
+        hds_export::ModelOptions,
+        hds_export::ReportTable,
+        hds_export::Report,
+        hds_export::report::LevelRow,
+        hds_export::report::RoomRow,
+        hds_export::report::QuantityRow,
+        hds_export::report::MaterialRow,
+        hds_export::report::Totals,
+        hds_export::ElevationFrame,
+        hds_export::PresentationOptions,
     ];
     let mut out = String::from(
         "// Generated from the Rust protocol types by crates/hds-building/tests/bindings.rs.\n\

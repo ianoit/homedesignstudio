@@ -17,6 +17,7 @@ rayon.workspace = true
 
 [dev-dependencies]
 hds-assets.workspace = true
+hds-export.workspace = true
 hds-project.workspace = true
 hds-floorplan.workspace = true
 hds-geometry.workspace = true

@@ -8,15 +8,23 @@ import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { GizmoHelper, GizmoViewport, Grid, OrbitControls, TransformControls } from '@react-three/drei';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
+import { Sky } from 'three/examples/jsm/objects/Sky.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { useProject, type SceneEntry } from '../../stores/project';
 import { useEditor, type CameraPreset } from '../../stores/editor';
 import { useCurrentLevel } from '../../stores/selectors';
-import type { Document, LightInfo, Vec2 } from '../../types/model';
+import type { Document, LightInfo, SunInfo, Vec2 } from '../../types/model';
 import { MaterialPool, buildGeometry } from '../../lib/materials3d';
 import { useAssetTextures } from '../../lib/assetTextures';
 import { FURNITURE_MIME, placementPose } from '../../lib/furniture';
 import { gizmoResult, itemBase, pickLamps, screenToPlan, selectionForElement } from '../../lib/scene3d';
+import { PRESETS, backgroundColor, hemisphere, lampFactor, lampShadowsOn, sunLight, type PresetConfig } from '../../lib/render';
+import { AOPass } from '../../lib/ao';
+import { setViewportHandle } from '../../lib/capture';
 import { placeFurniture } from '../project/selection';
+import { LightingPanel, ViewsPanel, toggleNight } from './Panels';
 
 /**
  * Point lights are costly per pixel, and changing their number recompiles
@@ -24,7 +32,15 @@ import { placeFurniture } from '../project/selection';
  * nearest to where the camera looks; at night the nearest few cast shadows.
  */
 const LAMP_POOL = 16;
-const LAMP_SHADOWS = 4;
+/** Spotlights and LED panels share a smaller pool, created only once the
+ * project has such lamps. A panel is approximated by a wide spotlight with a
+ * soft edge: unlike three.js area lights it can cast shadows, so its light
+ * does not leak through walls. */
+const SPOT_POOL = 8;
+/** Half-angle (radians) and edge softness of a panel's light cone. */
+const PANEL_CONE = (75 * Math.PI) / 180;
+/** Sky light strength (the sky shader's values are physically bright). */
+const ENV_INTENSITY = 0.22;
 
 // One material pool for this view (see lib/materials3d.ts).
 const pool = new MaterialPool();
@@ -76,6 +92,146 @@ function CameraRig({ center, radius }: { center: THREE.Vector3; radius: number }
     first.current = false;
     // Only react to explicit requests (and the first frame).
   }, [req.n, controls]); // eslint-disable-line react-hooks/exhaustive-deps
+  const view = useEditor((s) => s.viewRequest);
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => {
+    if (!view) return;
+    const ctl = controls as unknown as OrbitControlsImpl | null;
+    const cam = camera as THREE.PerspectiveCamera;
+    cam.position.set(...view.view.position);
+    cam.fov = view.view.fov;
+    cam.updateProjectionMatrix();
+    cam.lookAt(new THREE.Vector3(...view.view.target));
+    if (ctl) {
+      ctl.target.set(...view.view.target);
+      ctl.update();
+    }
+    invalidate();
+  }, [view?.n, controls]); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
+}
+
+/** Lets exports render pictures from this view's scene (lib/capture.ts). */
+function CaptureHandle() {
+  const { gl, scene, camera, controls, invalidate } = useThree();
+  useEffect(() => {
+    const ctl = controls as unknown as OrbitControlsImpl | null;
+    setViewportHandle({
+      gl,
+      scene,
+      camera: camera as THREE.PerspectiveCamera,
+      target: () => (ctl ? ctl.target.clone() : new THREE.Vector3()),
+      invalidate,
+    });
+    return () => setViewportHandle(null);
+  }, [gl, scene, camera, controls, invalidate]);
+  return null;
+}
+
+/** Applies a quality preset and the exposure to the renderer. */
+function RenderSetup({ cfg, exposure }: { cfg: PresetConfig; exposure: number }) {
+  const { gl, scene, setDpr, invalidate } = useThree();
+  useEffect(() => {
+    gl.shadowMap.enabled = cfg.shadows;
+    gl.shadowMap.type = cfg.shadowType;
+    gl.shadowMap.needsUpdate = true;
+    // Shadow settings are compiled into the shaders.
+    scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material;
+      for (const mat of Array.isArray(m) ? m : m ? [m] : []) mat.needsUpdate = true;
+    });
+    setDpr(cfg.dpr);
+    invalidate();
+  }, [cfg, gl, scene, setDpr, invalidate]);
+  useEffect(() => {
+    gl.toneMappingExposure = exposure;
+    invalidate();
+  }, [exposure, gl, invalidate]);
+  return null;
+}
+
+/** Ambient occlusion: the composer takes over rendering while mounted. */
+function Effects({ samples, msaa }: { samples: number; msaa: number }) {
+  const { gl, scene, camera, size } = useThree();
+  const dpr = useThree((s) => s.viewport.dpr);
+  const composer = useMemo(() => {
+    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: Math.min(msaa, gl.capabilities.maxSamples) });
+    const c = new EffectComposer(gl, target);
+    c.addPass(new RenderPass(scene, camera));
+    const ao = new AOPass(scene, camera, 1, 1, samples);
+    c.addPass(ao);
+    c.addPass(new OutputPass());
+    return c;
+  }, [gl, scene, camera, samples, msaa]);
+  useEffect(() => {
+    composer.setPixelRatio(dpr);
+    composer.setSize(size.width, size.height);
+  }, [composer, size, dpr]);
+  useEffect(() => () => composer.dispose(), [composer]);
+  useFrame(() => composer.render(), 1);
+  return null;
+}
+
+/** Physical sky behind the model, lit by the sun. */
+function SkyDome({ sun, visible }: { sun: SunInfo; visible: boolean }) {
+  const sky = useMemo(() => {
+    const s = new Sky();
+    s.scale.setScalar(950);
+    s.userData.noAO = true;
+    const u = s.material.uniforms;
+    u.turbidity.value = 6;
+    u.rayleigh.value = 1.6;
+    u.mieCoefficient.value = 0.004;
+    u.mieDirectionalG.value = 0.78;
+    return s;
+  }, []);
+  useEffect(() => () => {
+    sky.geometry.dispose();
+    sky.material.dispose();
+  }, [sky]);
+  sky.material.uniforms.sunPosition.value.set(...sun.direction);
+  return <primitive object={sky} visible={visible} />;
+}
+
+/** Sky light and reflections: the sky (and a ground) baked into an environment map. */
+function SkyEnvironment({ sun, enabled }: { sun: SunInfo; enabled: boolean }) {
+  const { gl, scene, invalidate } = useThree();
+  const key = sun.direction.map((c) => c.toFixed(2)).join(',');
+  useEffect(() => {
+    if (!enabled || sun.daylight <= 0.02) {
+      scene.environment = null;
+      invalidate();
+      return;
+    }
+    const env = new THREE.Scene();
+    const sky = new Sky();
+    sky.scale.setScalar(100);
+    const u = sky.material.uniforms;
+    u.turbidity.value = 6;
+    u.rayleigh.value = 1.6;
+    u.mieCoefficient.value = 0.004;
+    u.mieDirectionalG.value = 0.78;
+    u.sunPosition.value.set(...sun.direction);
+    env.add(sky);
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(90, 32), new THREE.MeshBasicMaterial({ color: '#6d6a5e', side: THREE.DoubleSide }));
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -1;
+    env.add(ground);
+    const pmrem = new THREE.PMREMGenerator(gl);
+    const rt = pmrem.fromScene(env, 0.02, 0.1, 500);
+    scene.environment = rt.texture;
+    scene.environmentIntensity = ENV_INTENSITY * sun.daylight;
+    invalidate();
+    return () => {
+      if (scene.environment === rt.texture) scene.environment = null;
+      rt.dispose();
+      pmrem.dispose();
+      sky.geometry.dispose();
+      sky.material.dispose();
+      ground.geometry.dispose();
+      (ground.material as THREE.Material).dispose();
+    };
+  }, [key, enabled, gl, scene, invalidate]); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
 }
 
@@ -90,7 +246,7 @@ function DropProjector({ target, height }: { target: React.MutableRefObject<((x:
 }
 
 /** Fixed pool of point lights handed to the lamps nearest the orbit target. */
-function Lamps({ lights, night }: { lights: LightInfo[]; night: boolean }) {
+function Lamps({ lights, factor, shadows }: { lights: LightInfo[]; factor: number; shadows: number }) {
   const controls = useThree((s) => s.controls) as unknown as OrbitControlsImpl | null;
   const [chosen, setChosen] = useState<LightInfo[]>(() => lights.slice(0, LAMP_POOL));
   const last = useRef({ at: new THREE.Vector3(Infinity, 0, 0), key: '' });
@@ -123,13 +279,54 @@ function Lamps({ lights, night }: { lights: LightInfo[]; night: boolean }) {
             key={i}
             position={l ? l.position : [0, -100, 0]}
             color={l ? l.color : '#000000'}
-            intensity={l ? l.intensity * (night ? 1 : 0.35) : 0}
+            intensity={l ? l.intensity * factor : 0}
             distance={l ? l.range : 1}
             decay={2}
-            castShadow={night && i < LAMP_SHADOWS && !!l}
+            castShadow={i < shadows && !!l}
             shadow-mapSize={[512, 512]}
             shadow-bias={-0.002}
             shadow-camera-near={0.05}
+          />
+        );
+      })}
+    </>
+  );
+}
+
+/** Spotlights (recessed downlights) and LED panels, pointing straight down. */
+function Spots({ lights, factor, shadows }: { lights: LightInfo[]; factor: number; shadows: number }) {
+  const refs = useRef<(THREE.SpotLight | null)[]>([]);
+  const invalidate = useThree((s) => s.invalidate);
+  const controls = useThree((s) => s.controls) as unknown as OrbitControlsImpl | null;
+  const t = controls?.target;
+  const chosen = useMemo(() => pickLamps(lights, t ? [t.x, t.y, t.z] : [0, 0, 0], SPOT_POOL), [lights, t?.x, t?.y, t?.z]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    refs.current.forEach((sl, i) => {
+      const l = chosen[i];
+      if (!sl) return;
+      if (l) sl.target.position.set(l.position[0], l.position[1] - 1, l.position[2]);
+      sl.target.updateMatrixWorld();
+    });
+    invalidate();
+  }, [chosen, invalidate]);
+  return (
+    <>
+      {Array.from({ length: SPOT_POOL }, (_, i) => {
+        const l = chosen[i];
+        return (
+          <spotLight
+            key={i}
+            ref={(r) => { refs.current[i] = r; }}
+            position={l ? l.position : [0, -100, 0]}
+            color={l ? l.color : '#000000'}
+            intensity={l ? l.intensity * factor : 0}
+            distance={l ? l.range : 1}
+            angle={!l ? 0.5 : l.kind === 'panel' ? PANEL_CONE : Math.min(Math.PI / 2 - 0.01, (l.beam * Math.PI) / 360)}
+            penumbra={l?.kind === 'panel' ? 1 : 0.45}
+            decay={2}
+            castShadow={i < shadows && !!l}
+            shadow-mapSize={[512, 512]}
+            shadow-bias={-0.002}
           />
         );
       })}
@@ -220,9 +417,10 @@ function ItemGizmo({ item, doc, mode, children, onBusy }: {
   );
 }
 
-function Sun({ center, radius, night }: { center: THREE.Vector3; radius: number; night: boolean }) {
+function Sun({ center, radius, sun, cfg }: { center: THREE.Vector3; radius: number; sun: SunInfo; cfg: PresetConfig }) {
   const light = useRef<THREE.DirectionalLight>(null);
   const r = Math.max(radius, 8) * 1.5;
+  const look = sunLight(sun);
   useEffect(() => {
     const l = light.current;
     if (!l) return;
@@ -232,14 +430,24 @@ function Sun({ center, radius, night }: { center: THREE.Vector3; radius: number;
     cam.left = -r; cam.right = r; cam.top = r; cam.bottom = -r; cam.near = 0.5; cam.far = r * 6;
     cam.updateProjectionMatrix();
   }, [center, r]);
+  useEffect(() => {
+    const l = light.current;
+    if (!l) return;
+    // A new map size needs a new shadow map.
+    l.shadow.mapSize.set(cfg.sunShadow, cfg.sunShadow);
+    l.shadow.map?.dispose();
+    l.shadow.map = null;
+  }, [cfg.sunShadow]);
+  // Moonlight comes from high above; the sun from where it stands.
+  const d = sun.daylight > 0.02 ? sun.direction : [0.3, 0.9, 0.3];
+  const dist = r * 3;
   return (
     <directionalLight
       ref={light}
-      position={[center.x + r * 0.8, r * 1.6, center.z + r * 1.1]}
-      intensity={night ? 0.06 : 2.2}
-      color={night ? '#9fb3d9' : '#ffffff'}
-      castShadow={!night}
-      shadow-mapSize={[2048, 2048]}
+      position={[center.x + d[0] * dist, center.y + Math.max(0.05, d[1]) * dist, center.z + d[2] * dist]}
+      intensity={look.intensity}
+      color={look.color}
+      castShadow={cfg.shadows && look.shadows}
       shadow-bias={-0.0004}
       shadow-normalBias={0.02}
     />
@@ -252,9 +460,17 @@ export function Viewport3D() {
   useAssetTextures((s) => s.version); // re-render when an imported texture has loaded
   const doc = useProject((s) => s.snapshot?.document);
   const rooms = useProject((s) => s.snapshot?.rooms);
-  const { selection, select, showCeilings, cutAbove, night } = useEditor();
+  const { selection, select, showCeilings, cutAbove, activeView, capturing, presetOverride } = useEditor();
   const level = useCurrentLevel();
   const lightInfos = useProject((s) => s.snapshot?.lights);
+  const projectSun = useProject((s) => s.snapshot?.sun);
+  const viewSuns = useProject((s) => s.snapshot?.viewSuns);
+  const render = doc?.render;
+  const cfg = PRESETS[presetOverride ?? render?.preset ?? 'standard'];
+  const sun: SunInfo = (activeView && viewSuns?.[activeView]) || projectSun || FALLBACK_SUN;
+  const daySky = cfg.environment && sun.daylight > 0.02;
+  const factor = lampFactor(sun);
+  const lampShadows = cfg.shadows && lampShadowsOn(sun) ? cfg.lampShadows : 0;
   const project = useRef<((x: number, y: number) => Vec2 | null) | null>(null);
 
   const entries = useMemo(() => Array.from(scene.values()), [scene, sceneVersion]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -291,6 +507,8 @@ export function Viewport3D() {
   });
 
   const lamps = useMemo(() => (lightInfos ?? []).filter((l) => visibleLevels.has(l.level)), [lightInfos, visibleLevels]);
+  const points = useMemo(() => lamps.filter((l) => l.kind === 'point'), [lamps]);
+  const spots = useMemo(() => lamps.filter((l) => l.kind !== 'point'), [lamps]);
   const lampIds = useMemo(() => new Set(Object.values(doc?.furniture ?? {}).filter((f) => f.light).map((f) => f.id)), [doc]);
 
   // Gizmo for the selected furniture item or canopy/pergola.
@@ -303,7 +521,7 @@ export function Viewport3D() {
     return null;
   }, [doc, selection]);
   const gizmoId = gizmoItem ? (gizmoItem.kind === 'furniture' ? gizmoItem.f.id : gizmoItem.s.id) : null;
-  const gizmoVisible = !!gizmoItem && visibleLevels.has(gizmoItem.kind === 'furniture' ? gizmoItem.f.level : gizmoItem.s.level);
+  const gizmoVisible = !capturing && !!gizmoItem && visibleLevels.has(gizmoItem.kind === 'furniture' ? gizmoItem.f.level : gizmoItem.s.level);
 
   const onDragOver = (e: React.DragEvent) => {
     if (!e.dataTransfer.types.includes(FURNITURE_MIME)) return;
@@ -324,7 +542,7 @@ export function Viewport3D() {
   const roomKeys = useMemo(() => new Set((rooms ?? []).map((r) => r.key)), [rooms]);
 
   const isSelected = (entry: SceneEntry) => {
-    if (!selection) return false;
+    if (!selection || capturing) return false;
     const ent = entry.element.entity;
     if (selection.type === 'room') return selection.key === ent && entry.element.kind === 'floor';
     return selection.id === ent;
@@ -340,7 +558,7 @@ export function Viewport3D() {
 
   const renderEntry = (entry: SceneEntry) => {
     const el = entry.element;
-    const mat = pool.get(doc?.materials[el.material], el.color, isSelected(entry), el.kind === 'lampGlow');
+    const mat = pool.get(doc?.materials[el.material], el.color, isSelected(entry), el.kind === 'lampGlow', THIN_KINDS.has(el.kind));
     return <ElementMesh key={el.key} entry={entry} material={mat} onPick={onPick} shadow={!lampIds.has(el.entity)} />;
   };
   const shown = entries.filter((entry) => {
@@ -364,29 +582,39 @@ export function Viewport3D() {
           if (e.button === 0 && performance.now() - gizmoBusy.current > 400) select(null);
         }}
       >
-        <color attach="background" args={[night ? '#141b26' : '#dfe7ec']} />
-        <hemisphereLight args={night ? ['#33415c', '#1a1712', 0.12] : ['#eef4ff', '#8a7f70', 0.9]} />
-        <Sun center={center} radius={radius} night={night} />
+        <color attach="background" args={[backgroundColor(sun)]} />
+        <RenderSetup cfg={cfg} exposure={render?.exposure ?? 1} />
+        <CaptureHandle />
+        <SkyDome sun={sun} visible={daySky} />
+        <SkyEnvironment sun={sun} enabled={cfg.environment} />
+        <hemisphereLight args={hemisphere(sun, cfg.environment)} />
+        <Sun center={center} radius={radius} sun={sun} cfg={cfg} />
         <DropProjector target={project} height={level?.elevation ?? 0} />
-        <Lamps lights={lamps} night={night} />
+        <Lamps lights={points} factor={factor} shadows={lampShadows} />
+        {spots.length > 0 && <Spots lights={spots} factor={factor} shadows={lampShadows} />}
+        {cfg.aoSamples > 0 && <Effects samples={cfg.aoSamples} msaa={cfg.msaa} />}
         <OrbitControls makeDefault enableDamping dampingFactor={0.12} maxPolarAngle={Math.PI * 0.495} />
         <CameraRig center={center} radius={radius} />
         <mesh rotation-x={-Math.PI / 2} position={[center.x, -0.13, center.z]} receiveShadow>
           <planeGeometry args={[400, 400]} />
           <meshStandardMaterial color="#9fb68a" roughness={1} />
         </mesh>
-        <Grid position={[0, -0.125, 0]} args={[200, 200]} cellSize={1} sectionSize={5} cellColor={night ? '#1d2531' : '#8aa078'} sectionColor={night ? '#273141' : '#6f8a60'} fadeDistance={80} infiniteGrid />
+        {!capturing && (
+          <Grid position={[0, -0.125, 0]} args={[200, 200]} cellSize={1} sectionSize={5} cellColor={sun.daylight < 0.3 ? '#1d2531' : '#8aa078'} sectionColor={sun.daylight < 0.3 ? '#273141' : '#6f8a60'} fadeDistance={80} infiniteGrid />
+        )}
         {shown.filter((e) => !onGizmoItem(e)).map(renderEntry)}
         {gizmoVisible && gizmoItem && doc && (
           <ItemGizmo key={gizmoId} item={gizmoItem} doc={doc} mode={gizmoMode} onBusy={() => { gizmoBusy.current = performance.now(); }}>
             {shown.filter(onGizmoItem).map(renderEntry)}
           </ItemGizmo>
         )}
-        <GizmoHelper alignment="bottom-right" margin={[64, 64]}>
-          <GizmoViewport axisColors={['#c0392b', '#27ae60', '#2c6fbb']} labelColor="white" />
-        </GizmoHelper>
+        {!capturing && (
+          <GizmoHelper alignment="bottom-right" margin={[64, 64]}>
+            <GizmoViewport axisColors={['#c0392b', '#27ae60', '#2c6fbb']} labelColor="white" />
+          </GizmoHelper>
+        )}
       </Canvas>
-      <ViewButtons />
+      <ViewButtons sun={sun} />
       {gizmoVisible && (
         <div className="absolute right-3 top-3 flex gap-1" data-testid="gizmo-modes">
           <button className={`chip ${gizmoMode === 'translate' ? 'chip-on' : ''}`} onClick={() => setGizmoMode('translate')} title="Drag the arrows to move (Alt: no wall snapping)">Move</button>
@@ -397,8 +625,14 @@ export function Viewport3D() {
   );
 }
 
-function ViewButtons() {
-  const { requestCamera, showCeilings, cutAbove, night, set } = useEditor();
+/** One-sided surfaces that must block light from both sides. */
+const THIN_KINDS = new Set(['floor', 'ceiling', 'slab', 'roof', 'balcony']);
+
+/** Used until the first snapshot arrives (tests, startup). */
+const FALLBACK_SUN: SunInfo = { azimuth: 225, elevation: 45, direction: [-0.5, 0.71, 0.5], daylight: 1, color: '#fff6ea', planDirection: [-0.7, 0.7] };
+
+function ViewButtons({ sun }: { sun: SunInfo }) {
+  const { requestCamera, showCeilings, cutAbove, panel3d, activeView, set } = useEditor();
   const views: { p: CameraPreset; label: string }[] = [
     { p: 'perspective', label: '3D' },
     { p: 'top', label: 'Top' },
@@ -407,22 +641,40 @@ function ViewButtons() {
     { p: 'left', label: 'Left' },
     { p: 'right', label: 'Right' },
   ];
+  const night = sun.daylight < 0.25;
+  const viewName = useProject((s) => s.snapshot?.document.views.find((v) => v.id === activeView)?.name);
   return (
-    <div className="absolute left-3 top-3 flex flex-wrap gap-1">
-      {views.map((v) => (
-        <button key={v.p} className="chip" onClick={() => requestCamera(v.p)} title={`${v.label} view`}>
-          {v.label}
+    <>
+      <div className="absolute left-3 top-3 flex flex-wrap gap-1">
+        {views.map((v) => (
+          <button key={v.p} className="chip" onClick={() => requestCamera(v.p)} title={`${v.label} view`}>
+            {v.label}
+          </button>
+        ))}
+        <button className={`chip ${showCeilings ? 'chip-on' : ''}`} onClick={() => set({ showCeilings: !showCeilings })} title="Show or hide ceilings">
+          Ceilings
         </button>
-      ))}
-      <button className={`chip ${showCeilings ? 'chip-on' : ''}`} onClick={() => set({ showCeilings: !showCeilings })} title="Show or hide ceilings">
-        Ceilings
-      </button>
-      <button className={`chip ${cutAbove ? 'chip-on' : ''}`} onClick={() => set({ cutAbove: !cutAbove })} title="Hide floors above the current floor">
-        Cut above
-      </button>
-      <button className={`chip ${night ? 'chip-on' : ''}`} onClick={() => set({ night: !night })} title="Night: sun down, lamps on" data-testid="night-toggle">
-        Night
-      </button>
-    </div>
+        <button className={`chip ${cutAbove ? 'chip-on' : ''}`} onClick={() => set({ cutAbove: !cutAbove })} title="Hide floors above the current floor">
+          Cut above
+        </button>
+        <button className={`chip ${night ? 'chip-on' : ''}`} onClick={() => void toggleNight(sun)} title="Switch between evening (lamps on) and daytime" data-testid="night-toggle">
+          Night
+        </button>
+        <button className={`chip ${panel3d === 'lighting' ? 'chip-on' : ''}`} onClick={() => set({ panel3d: panel3d === 'lighting' ? null : 'lighting' })} title="Sun, time of day, place and render quality" data-testid="lighting-toggle">
+          Lighting
+        </button>
+        <button className={`chip ${panel3d === 'views' ? 'chip-on' : ''}`} onClick={() => set({ panel3d: panel3d === 'views' ? null : 'views' })} title="Saved camera views" data-testid="views-toggle">
+          Views
+        </button>
+      </div>
+      {activeView && viewName && (
+        <div className="absolute bottom-3 left-3 chip chip-on flex items-center gap-1" data-testid="active-view">
+          {viewName}
+          <button className="ml-1" onClick={() => set({ activeView: null })} title="Back to the project's time of day" aria-label="Leave view">×</button>
+        </div>
+      )}
+      {panel3d === 'lighting' && <LightingPanel sun={sun} />}
+      {panel3d === 'views' && <ViewsPanel />}
+    </>
   );
 }

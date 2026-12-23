@@ -50,7 +50,7 @@ describe('screenToPlan', () => {
 });
 
 describe('pickLamps', () => {
-  const lamp = (id: string, x: number): LightInfo => ({ id, level: 'l', position: [x, 1, 0], color: '#fff', intensity: 10, range: 5 });
+  const lamp = (id: string, x: number): LightInfo => ({ id, level: 'l', position: [x, 1, 0], color: '#fff', intensity: 10, range: 5, kind: 'point', beam: 0 });
   it('orders lamps nearest first (those get the shadows) and keeps the nearest n', () => {
     const ls = [lamp('a', 0), lamp('b', 10), lamp('c', 20), lamp('d', 30)];
     expect(pickLamps(ls, [31, 1, 0], 8).map((l) => l.id)).toEqual(['d', 'c', 'b', 'a']);

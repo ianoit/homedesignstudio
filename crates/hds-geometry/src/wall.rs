@@ -490,3 +490,59 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod winding {
+    use super::*;
+
+    /// Every triangle's winding agrees with its stored normal (faces point
+    /// out of the wall), for walls in all four directions, with a door.
+    #[test]
+    fn wall_faces_wind_outwards() {
+        for (s, e) in [
+            ((0.0, 0.0), (4.0, 0.0)),
+            ((4.0, 0.0), (0.0, 0.0)),
+            ((0.0, 0.0), (0.0, 4.0)),
+            ((0.0, 4.0), (0.0, 0.0)),
+        ] {
+            let w = WallSeg {
+                start: DVec2::new(s.0, s.1),
+                end: DVec2::new(e.0, e.1),
+                thickness: 0.2,
+            };
+            let fp = compute_footprints(&[w], 1e-6)[0];
+            let door = OpeningCut {
+                center: 2.0,
+                width: 0.9,
+                sill: 0.0,
+                height: 2.1,
+            };
+            let (mut l, mut r, mut m) = (Mesh::default(), Mesh::default(), Mesh::default());
+            extrude_wall_split(&w, &fp, 0.0, 2.8, &[door], &mut l, &mut r, &mut m);
+            for (name, mesh) in [("left", &l), ("right", &r), ("rest", &m)] {
+                let p = |i: u32| {
+                    DVec3::new(
+                        mesh.positions[i as usize * 3] as f64,
+                        mesh.positions[i as usize * 3 + 1] as f64,
+                        mesh.positions[i as usize * 3 + 2] as f64,
+                    )
+                };
+                let nrm = |i: u32| {
+                    DVec3::new(
+                        mesh.normals[i as usize * 3] as f64,
+                        mesh.normals[i as usize * 3 + 1] as f64,
+                        mesh.normals[i as usize * 3 + 2] as f64,
+                    )
+                };
+                for t in mesh.indices.chunks(3) {
+                    let g = (p(t[1]) - p(t[0])).cross(p(t[2]) - p(t[0]));
+                    assert!(
+                        g.dot(nrm(t[0])) > 0.0,
+                        "{name} face of wall {s:?}->{e:?} winds against its normal {:?}",
+                        nrm(t[0])
+                    );
+                }
+            }
+        }
+    }
+}

@@ -694,7 +694,10 @@ function CatalogFurnitureProps({ f, doc, unit }: { f: Furniture; doc: Document; 
           </Row>
           <NumberField label="Brightness" value={f.light.intensity} suffix="cd" onCommit={(v) => patch({ lightIntensity: v })} />
           <LengthField label="Reach" value={f.light.range} unit={unit} hint="Distance where the light fades out." onCommit={(v) => patch({ lightRange: v })} />
-          <p className="pb-1 text-[11px] text-[var(--muted)]">Switch the 3D view to night to judge the lighting.</p>
+          {catalogItem(f.kind).light?.beam != null && (
+            <NumberField label="Beam angle" value={f.light.beam ?? catalogItem(f.kind).light!.beam!} suffix="°" onCommit={(v) => patch({ lightBeam: v })} />
+          )}
+          <p className="pb-1 text-[11px] text-[var(--muted)]">Switch the 3D view to night (or set the time under Lighting) to judge the lighting.</p>
         </Section>
       )}
       <Section title="Position">

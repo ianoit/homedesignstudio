@@ -24,6 +24,11 @@ pub struct Snapshot {
     pub lights: Vec<crate::furnishing::LightInfo>,
     /// Imported models whose data is missing (items show as outlines).
     pub missing_assets: Vec<String>,
+    /// Sun for the project's date, time and site.
+    pub sun: crate::sun::SunInfo,
+    /// Sun of each saved view that has its own time, by view id.
+    #[ts(type = "Record<string, SunInfo>")]
+    pub view_suns: BTreeMap<String, crate::sun::SunInfo>,
     pub can_undo: bool,
     pub can_redo: bool,
     pub undo_label: Option<String>,
@@ -126,6 +131,20 @@ impl Engine {
             items: crate::furnishing::plan_items(&self.doc, &self.assets),
             lights: crate::furnishing::lights(&self.doc),
             missing_assets: self.missing_assets(),
+            sun: crate::sun::sun(&self.doc.render),
+            view_suns: self
+                .doc
+                .views
+                .iter()
+                .filter_map(|v| {
+                    let time = v.time?;
+                    let r = hds_core::RenderSettings {
+                        time,
+                        ..self.doc.render.clone()
+                    };
+                    Some((v.id.to_string(), crate::sun::sun(&r)))
+                })
+                .collect(),
             can_undo: self.history.can_undo(),
             can_redo: self.history.can_redo(),
             undo_label: self.history.undo_label().map(Into::into),

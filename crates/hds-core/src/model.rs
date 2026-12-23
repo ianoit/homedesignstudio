@@ -56,6 +56,90 @@ pub struct Document {
     #[serde(default)]
     #[ts(type = "Record<string, ProjectAsset>")]
     pub assets: BTreeMap<String, ProjectAsset>,
+    /// Sun, sky and render quality of the 3D view.
+    #[serde(default)]
+    pub render: RenderSettings,
+    /// Saved camera views for presentations, in display order.
+    #[serde(default)]
+    pub views: Vec<SavedView>,
+}
+
+/// Quality of the 3D view. Higher presets cost more GPU time; editing works
+/// with any of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub enum RenderPreset {
+    /// No shadows, no sky lighting: for slow computers and huge models.
+    Draft,
+    /// Sun shadows and sky lighting (the default).
+    Standard,
+    /// Soft shadows, ambient occlusion and lamp shadows.
+    High,
+    /// Like High with finer shadows and occlusion; meant for images.
+    Presentation,
+}
+
+/// Where and when the house stands, which sets the sun, plus exposure.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RenderSettings {
+    pub preset: RenderPreset,
+    /// Date (1-12, 1-31); the year does not matter for the sun.
+    pub month: u32,
+    pub day: u32,
+    /// Clock time at the site in hours (0 to 24).
+    pub time: f64,
+    /// Site latitude (degrees, north positive) and longitude (east positive).
+    pub latitude: f64,
+    pub longitude: f64,
+    /// Site time zone in hours from UTC (Jakarta +7).
+    pub utc_offset: f64,
+    /// Direction of north on the plan, degrees clockwise from "up".
+    pub north: f64,
+    /// Exposure multiplier (1 = neutral).
+    pub exposure: f64,
+}
+
+/// Days in a month of a non-leap year.
+pub fn days_in_month(month: u32) -> u32 {
+    match month {
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+impl Default for RenderSettings {
+    fn default() -> Self {
+        RenderSettings {
+            preset: RenderPreset::Standard,
+            month: 3,
+            day: 21,
+            time: 14.0,
+            latitude: -6.2,
+            longitude: 106.85,
+            utc_offset: 7.0,
+            north: 0.0,
+            exposure: 1.0,
+        }
+    }
+}
+
+/// A saved 3D camera (3D coordinates, Y up).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedView {
+    pub id: ViewId,
+    pub name: String,
+    #[ts(as = "[f64; 3]")]
+    pub position: DVec3,
+    #[ts(as = "[f64; 3]")]
+    pub target: DVec3,
+    /// Vertical field of view in degrees.
+    pub fov: f64,
+    /// Clock time for this view (`None` keeps the project's time).
+    #[serde(default)]
+    pub time: Option<f64>,
 }
 
 /// An imported model used in the project. Its materials are document
@@ -470,6 +554,9 @@ pub struct FurnitureLight {
     pub intensity: f64,
     /// Distance in metres where the light fades out.
     pub range: f64,
+    /// Spotlights: full cone angle in degrees (`None` uses the catalog's).
+    #[serde(default)]
+    pub beam: Option<f64>,
 }
 
 /// A piece of furniture, fixture, lamp or outdoor item from the catalog.
@@ -683,6 +770,8 @@ impl Document {
                 .map(|m| (m.id.clone(), m))
                 .collect(),
             assets: BTreeMap::new(),
+            render: RenderSettings::default(),
+            views: Vec::new(),
         }
     }
 

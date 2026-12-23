@@ -167,6 +167,38 @@ pub struct FurniturePatch {
     pub light_color: Option<String>,
     pub light_intensity: Option<f64>,
     pub light_range: Option<f64>,
+    /// Spotlights: full cone angle in degrees.
+    pub light_beam: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, ts_rs::TS)]
+#[ts(optional_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RenderPatch {
+    pub preset: Option<RenderPreset>,
+    pub month: Option<u32>,
+    pub day: Option<u32>,
+    pub time: Option<f64>,
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
+    pub utc_offset: Option<f64>,
+    pub north: Option<f64>,
+    pub exposure: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, ts_rs::TS)]
+#[ts(optional_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ViewPatch {
+    pub name: Option<String>,
+    #[ts(as = "Option<[f64; 3]>")]
+    pub position: Option<DVec3>,
+    #[ts(as = "Option<[f64; 3]>")]
+    pub target: Option<DVec3>,
+    pub fov: Option<f64>,
+    /// `Some(None)` returns the view to the project's time.
+    #[serde(default, deserialize_with = "double_option")]
+    pub time: Option<Option<f64>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, ts_rs::TS)]
@@ -489,6 +521,27 @@ pub enum Command {
     UpsertMaterial {
         material: Material,
     },
+    /// Sun position (date, time, site), north and render quality.
+    UpdateRender {
+        patch: RenderPatch,
+    },
+    /// Save a 3D camera view for presentations.
+    AddView {
+        name: String,
+        #[ts(as = "[f64; 3]")]
+        position: DVec3,
+        #[ts(as = "[f64; 3]")]
+        target: DVec3,
+        fov: f64,
+        time: Option<f64>,
+    },
+    UpdateView {
+        id: ViewId,
+        patch: ViewPatch,
+    },
+    DeleteView {
+        id: ViewId,
+    },
 }
 
 impl Command {
@@ -548,6 +601,10 @@ impl Command {
             Command::UpdateMeta { .. } => "Edit project info",
             Command::UpdateSettings { .. } => "Edit settings",
             Command::UpsertMaterial { .. } => "Edit material",
+            Command::UpdateRender { .. } => "Change lighting",
+            Command::AddView { .. } => "Save view",
+            Command::UpdateView { .. } => "Edit view",
+            Command::DeleteView { .. } => "Delete view",
         }
     }
 }
@@ -580,6 +637,25 @@ fn positive(name: &str, v: f64, min: f64, max: f64) -> CoreResult<f64> {
         )));
     }
     Ok(v)
+}
+
+/// A number within `[min, max]`, reported with its unit.
+fn in_range(name: &str, v: f64, min: f64, max: f64, unit: &str) -> CoreResult<f64> {
+    if !v.is_finite() || v < min || v > max {
+        return Err(CoreError::InvalidValue(format!(
+            "{name} must be between {min}{unit} and {max}{unit}."
+        )));
+    }
+    Ok(v)
+}
+
+/// Missing field → `None`, `null` → `Some(None)`, value → `Some(Some(v))`.
+fn double_option<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(d).map(Some)
 }
 
 fn angle(v: f64) -> CoreResult<f64> {
@@ -668,9 +744,29 @@ fn validate_furniture(doc: &Document, f: &Furniture) -> CoreResult<()> {
             ));
         }
         positive("Light range", l.range, 0.5, 100.0)?;
+        if let Some(b) = l.beam {
+            in_range("Beam angle", b, 10.0, 160.0, "°")?;
+        }
     }
     if f.name.trim().is_empty() {
         return Err(CoreError::InvalidValue("Give the item a name.".into()));
+    }
+    Ok(())
+}
+
+fn validate_view(v: &SavedView) -> CoreResult<()> {
+    if v.name.trim().is_empty() {
+        return Err(CoreError::InvalidValue("Give the view a name.".into()));
+    }
+    let ok = |p: DVec3| p.is_finite() && p.abs().max_element() < 100_000.0;
+    if !ok(v.position) || !ok(v.target) || v.position.distance(v.target) < 1e-3 {
+        return Err(CoreError::InvalidValue(
+            "The camera must look at a point away from itself.".into(),
+        ));
+    }
+    in_range("Field of view", v.fov, 10.0, 120.0, "°")?;
+    if let Some(t) = v.time {
+        in_range("Time", t, 0.0, 24.0, " h")?;
     }
     Ok(())
 }
@@ -1143,6 +1239,7 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
                     color: l.color,
                     intensity: l.intensity,
                     range: l.range,
+                    beam: None,
                 }),
                 asset: None,
             };
@@ -1192,6 +1289,7 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
                 || patch.light_color.is_some()
                 || patch.light_intensity.is_some()
                 || patch.light_range.is_some()
+                || patch.light_beam.is_some()
             {
                 let l = f
                     .light
@@ -1208,6 +1306,17 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
                 }
                 if let Some(v) = patch.light_range {
                     l.range = v;
+                }
+                if let Some(v) = patch.light_beam {
+                    if !matches!(
+                        hds_geometry::furniture::light_shape(f.kind),
+                        hds_geometry::furniture::LightShape::Spot { .. }
+                    ) {
+                        return Err(CoreError::InvalidValue(
+                            "Only spotlights have a beam angle.".into(),
+                        ));
+                    }
+                    l.beam = Some(v);
                 }
             }
             validate_furniture(ed.doc, &f)?;
@@ -2353,6 +2462,107 @@ fn run(ed: &mut Editor, cmd: Command) -> CoreResult<()> {
                 s.grid_size = positive("Grid size", v, 0.001, 10.0)?;
             }
             *ed.settings_mut() = s;
+            Ok(())
+        }
+        Command::UpdateRender { patch } => {
+            let mut r = ed.doc.render.clone();
+            if let Some(v) = patch.preset {
+                r.preset = v;
+            }
+            if let Some(v) = patch.month {
+                if !(1..=12).contains(&v) {
+                    return Err(CoreError::InvalidValue("Month must be 1 to 12.".into()));
+                }
+                r.month = v;
+            }
+            if let Some(v) = patch.day {
+                r.day = v;
+            }
+            // Clamp the day to the (possibly new) month, e.g. 31 → 30 April.
+            let days = crate::model::days_in_month(r.month);
+            if r.day < 1 || (patch.day.is_some() && r.day > days) {
+                return Err(CoreError::InvalidValue(format!(
+                    "Day must be 1 to {days} for that month."
+                )));
+            }
+            r.day = r.day.min(days);
+            if let Some(v) = patch.time {
+                r.time = in_range("Time", v, 0.0, 24.0, " h")?;
+            }
+            if let Some(v) = patch.latitude {
+                r.latitude = in_range("Latitude", v, -90.0, 90.0, "°")?;
+            }
+            if let Some(v) = patch.longitude {
+                r.longitude = in_range("Longitude", v, -180.0, 180.0, "°")?;
+            }
+            if let Some(v) = patch.utc_offset {
+                r.utc_offset = in_range("Time zone", v, -12.0, 14.0, " h")?;
+            }
+            if let Some(v) = patch.north {
+                if !v.is_finite() {
+                    return Err(CoreError::InvalidValue("North must be a number.".into()));
+                }
+                r.north = v.rem_euclid(360.0);
+            }
+            if let Some(v) = patch.exposure {
+                r.exposure = in_range("Exposure", v, 0.1, 5.0, "")?;
+            }
+            *ed.render_mut() = r;
+            Ok(())
+        }
+        Command::AddView {
+            name,
+            position,
+            target,
+            fov,
+            time,
+        } => {
+            let v = SavedView {
+                id: ViewId::new(),
+                name,
+                position,
+                target,
+                fov,
+                time,
+            };
+            validate_view(&v)?;
+            ed.views_mut().push(v);
+            Ok(())
+        }
+        Command::UpdateView { id, patch } => {
+            let i = ed
+                .doc
+                .views
+                .iter()
+                .position(|v| v.id == id)
+                .ok_or(CoreError::NotFound { kind: "view" })?;
+            let mut v = ed.doc.views[i].clone();
+            if let Some(n) = patch.name {
+                v.name = n;
+            }
+            if let Some(p) = patch.position {
+                v.position = p;
+            }
+            if let Some(t) = patch.target {
+                v.target = t;
+            }
+            if let Some(f) = patch.fov {
+                v.fov = f;
+            }
+            if let Some(t) = patch.time {
+                v.time = t;
+            }
+            validate_view(&v)?;
+            ed.views_mut()[i] = v;
+            Ok(())
+        }
+        Command::DeleteView { id } => {
+            let views = ed.views_mut();
+            let before = views.len();
+            views.retain(|v| v.id != id);
+            if views.len() == before {
+                return Err(CoreError::NotFound { kind: "view" });
+            }
             Ok(())
         }
         Command::UpsertMaterial { material } => {
@@ -4116,5 +4326,189 @@ mod tests {
         let json = r#"{"type":"addWalls","level":"00000000-0000-0000-0000-000000000000","points":[[0,0],[1,0]],"closed":false,"kind":"interior","thickness":null}"#;
         let c: Command = serde_json::from_str(json).unwrap();
         assert!(matches!(c, Command::AddWalls { .. }));
+    }
+    #[test]
+    fn lighting_settings_are_validated_and_do_not_touch_the_model() {
+        let (mut d, _) = doc();
+        let cs = execute(
+            &mut d,
+            Command::UpdateRender {
+                patch: RenderPatch {
+                    time: Some(18.5),
+                    month: Some(2),
+                    north: Some(-90.0),
+                    preset: Some(RenderPreset::High),
+                    ..Default::default()
+                },
+            },
+        )
+        .unwrap();
+        // 21 March → February keeps day 21; north is normalised.
+        assert_eq!((d.render.month, d.render.day), (2, 21));
+        assert_eq!(d.render.north, 270.0);
+        assert_eq!(d.render.preset, RenderPreset::High);
+        // Lighting never rebuilds geometry.
+        assert_eq!(
+            cs.affected_levels(&d, &d),
+            Some(std::collections::BTreeSet::new())
+        );
+        for bad in [
+            RenderPatch {
+                time: Some(25.0),
+                ..Default::default()
+            },
+            RenderPatch {
+                month: Some(13),
+                ..Default::default()
+            },
+            RenderPatch {
+                day: Some(29),
+                ..Default::default()
+            },
+            RenderPatch {
+                latitude: Some(91.0),
+                ..Default::default()
+            },
+            RenderPatch {
+                exposure: Some(0.0),
+                ..Default::default()
+            },
+        ] {
+            let e = execute(&mut d, Command::UpdateRender { patch: bad }).unwrap_err();
+            assert!(matches!(e, CoreError::InvalidValue(_)));
+        }
+        assert_eq!(d.render.time, 18.5);
+        // A day that does not exist in the new month is clamped.
+        execute(
+            &mut d,
+            Command::UpdateRender {
+                patch: RenderPatch {
+                    month: Some(1),
+                    day: Some(31),
+                    ..Default::default()
+                },
+            },
+        )
+        .unwrap();
+        execute(
+            &mut d,
+            Command::UpdateRender {
+                patch: RenderPatch {
+                    month: Some(4),
+                    ..Default::default()
+                },
+            },
+        )
+        .unwrap();
+        assert_eq!((d.render.month, d.render.day), (4, 30));
+        // Old projects without lighting load with the defaults.
+        let mut json = serde_json::to_value(&d).unwrap();
+        json.as_object_mut().unwrap().remove("render");
+        json.as_object_mut().unwrap().remove("views");
+        let old: Document = serde_json::from_value(json).unwrap();
+        assert_eq!(old.render, RenderSettings::default());
+        assert!(old.views.is_empty());
+    }
+
+    #[test]
+    fn views_are_saved_edited_and_deleted_with_undo() {
+        let (mut d, _) = doc();
+        let add = |d: &mut Document, name: &str| {
+            execute(
+                d,
+                Command::AddView {
+                    name: name.into(),
+                    position: DVec3::new(10.0, 5.0, 10.0),
+                    target: DVec3::new(0.0, 1.0, 0.0),
+                    fov: 45.0,
+                    time: None,
+                },
+            )
+        };
+        add(&mut d, "Street").unwrap();
+        let cs = add(&mut d, "Garden").unwrap();
+        assert_eq!(
+            d.views.iter().map(|v| v.name.as_str()).collect::<Vec<_>>(),
+            ["Street", "Garden"]
+        );
+        let id = d.views[1].id;
+        execute(
+            &mut d,
+            Command::UpdateView {
+                id,
+                patch: serde_json::from_str(r#"{"name":"Garden at dusk","time":19.0}"#).unwrap(),
+            },
+        )
+        .unwrap();
+        assert_eq!(d.views[1].time, Some(19.0));
+        // `null` returns the view to the project's time.
+        execute(
+            &mut d,
+            Command::UpdateView {
+                id,
+                patch: serde_json::from_str(r#"{"time":null}"#).unwrap(),
+            },
+        )
+        .unwrap();
+        assert_eq!(d.views[1].time, None);
+        assert_eq!(d.views[1].name, "Garden at dusk");
+        assert!(add(&mut d, " ").is_err());
+        assert!(execute(
+            &mut d,
+            Command::AddView {
+                name: "x".into(),
+                position: DVec3::ONE,
+                target: DVec3::ONE,
+                fov: 45.0,
+                time: None
+            }
+        )
+        .is_err());
+        execute(&mut d, Command::DeleteView { id }).unwrap();
+        assert_eq!(d.views.len(), 1);
+        assert!(execute(&mut d, Command::DeleteView { id }).is_err());
+        // Undoing the second add removes it again.
+        let mut d2 = d.clone();
+        d2.views.push(SavedView {
+            id,
+            name: "Garden".into(),
+            position: DVec3::new(10.0, 5.0, 10.0),
+            target: DVec3::new(0.0, 1.0, 0.0),
+            fov: 45.0,
+            time: None,
+        });
+        cs.apply(&mut d2, false);
+        assert_eq!(d2.views.len(), 1);
+    }
+
+    #[test]
+    fn only_spotlights_take_a_beam_angle() {
+        let (mut d, l) = doc();
+        for kind in [FurnitureKind::Downlight, FurnitureKind::PendantLamp] {
+            execute(
+                &mut d,
+                Command::AddFurniture {
+                    level: l,
+                    kind,
+                    position: v(1.0, 1.0),
+                    rotation: 0.0,
+                },
+            )
+            .unwrap();
+        }
+        let id_of = |d: &Document, k| d.furniture.values().find(|f| f.kind == k).unwrap().id;
+        let spot = id_of(&d, FurnitureKind::Downlight);
+        let pendant = id_of(&d, FurnitureKind::PendantLamp);
+        let beam = |id, b| Command::UpdateFurniture {
+            id,
+            patch: FurniturePatch {
+                light_beam: Some(b),
+                ..Default::default()
+            },
+        };
+        execute(&mut d, beam(spot, 30.0)).unwrap();
+        assert_eq!(d.furniture[&spot].light.as_ref().unwrap().beam, Some(30.0));
+        assert!(execute(&mut d, beam(spot, 5.0)).is_err());
+        assert!(execute(&mut d, beam(pendant, 30.0)).is_err());
     }
 }

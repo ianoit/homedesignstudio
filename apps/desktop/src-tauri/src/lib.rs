@@ -32,6 +32,9 @@ struct AppState {
     library: Mutex<Option<Library>>,
     /// Model converters found on this computer (Blender, Assimp).
     converters: Mutex<Converters>,
+    /// Binary data uploaded by the UI for the next export (rendered
+    /// pictures, texture images), by key.
+    staged: Mutex<std::collections::HashMap<String, Vec<u8>>>,
 }
 
 /// Binary IPC payload: JSON with meshes moved to a binary section
@@ -454,6 +457,360 @@ async fn open_external(url: String) -> CmdResult<()> {
         .map_err(|e| format!("Could not open the browser: {e}"))
 }
 
+// ---------------------------------------------------------------- export
+
+/// Staged uploads are capped so a runaway UI cannot exhaust memory.
+const STAGE_LIMIT: usize = 1 << 30;
+
+fn header(request: &tauri::ipc::Request<'_>, name: &str) -> CmdResult<String> {
+    let v = request
+        .headers()
+        .get(name)
+        .ok_or_else(|| format!("missing {name} header"))?;
+    let v = v.to_str().map_err(|e| e.to_string())?;
+    // Header values are percent-encoded by the UI (names may be non-ASCII).
+    Ok(percent_decode(v))
+}
+
+fn percent_decode(s: &str) -> String {
+    let hex = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) {
+                out.push(h * 16 + l);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn raw_body(request: &tauri::ipc::Request<'_>) -> CmdResult<Vec<u8>> {
+    match request.body() {
+        tauri::ipc::InvokeBody::Raw(b) => Ok(b.clone()),
+        _ => Err("expected binary data".into()),
+    }
+}
+
+/// Upload binary data for the next export (`x-key` header).
+#[tauri::command]
+async fn stage_blob(state: State<'_, AppState>, request: tauri::ipc::Request<'_>) -> CmdResult<()> {
+    let key = header(&request, "x-key")?;
+    let data = raw_body(&request)?;
+    let mut st = state.staged.lock().unwrap_or_else(|e| e.into_inner());
+    let total: usize = st.values().map(|v| v.len()).sum();
+    if total + data.len() > STAGE_LIMIT {
+        return Err("The export is too large.".into());
+    }
+    st.insert(key, data);
+    Ok(())
+}
+
+#[tauri::command]
+async fn clear_staged(state: State<'_, AppState>) -> CmdResult<()> {
+    state
+        .staged
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clear();
+    Ok(())
+}
+
+fn take_staged(state: &State<AppState>) -> std::collections::HashMap<String, Vec<u8>> {
+    std::mem::take(&mut *state.staged.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// Extensions the UI may write with `write_export_file` (images and SVG made
+/// in the UI). Project files and anything else go through dedicated commands.
+const EXPORT_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "svg", "csv"];
+
+fn ext_ok(path: &Path, allowed: &[&str]) -> CmdResult<()> {
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if allowed.contains(&ext.as_str()) {
+        Ok(())
+    } else {
+        Err(format!("Choose a file name ending in .{}.", allowed[0]))
+    }
+}
+
+/// Write a picture rendered by the UI (PNG/JPEG) to the chosen file
+/// (`x-path` header, raw body).
+#[tauri::command]
+async fn write_export_file(request: tauri::ipc::Request<'_>) -> CmdResult<String> {
+    let path = PathBuf::from(header(&request, "x-path")?);
+    ext_ok(&path, EXPORT_EXTENSIONS)?;
+    std::fs::write(&path, raw_body(&request)?)
+        .map_err(|e| format!("Could not write {}: {e}", path.display()))?;
+    Ok(path.display().to_string())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExportReport {
+    files: Vec<String>,
+    warnings: Vec<String>,
+}
+
+/// Write export files next to `path`, the first under exactly that name.
+fn write_files(path: &Path, files: &[hds_export::ExportFile]) -> CmdResult<Vec<String>> {
+    let dir = path.parent().ok_or("Choose a folder to save into.")?;
+    let mut out = Vec::new();
+    for (i, f) in files.iter().enumerate() {
+        let target = if i == 0 {
+            path.to_path_buf()
+        } else {
+            dir.join(&f.name)
+        };
+        std::fs::write(&target, &f.bytes)
+            .map_err(|e| format!("Could not write {}: {e}", target.display()))?;
+        out.push(target.display().to_string());
+    }
+    Ok(out)
+}
+
+fn base_name(path: &Path) -> String {
+    path.file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "export".into())
+}
+
+#[tauri::command]
+async fn export_plans(
+    state: State<'_, AppState>,
+    options: hds_export::PlanExportOptions,
+    path: String,
+    date: String,
+) -> CmdResult<ExportReport> {
+    let path = PathBuf::from(path);
+    let ext = match options.format {
+        hds_export::DrawingFormat::Pdf => "pdf",
+        hds_export::DrawingFormat::Svg => "svg",
+        hds_export::DrawingFormat::Dxf => "dxf",
+    };
+    ext_ok(&path, &[ext])?;
+    let snap = lock(&state).snapshot();
+    let r = hds_export::export_plans(&snap, &options, &date, &base_name(&path))
+        .map_err(|e| e.to_string())?;
+    // Several SVGs: one file per floor, named after the floor.
+    let files = if r.files.len() > 1 && options.format == hds_export::DrawingFormat::Svg {
+        let dir = path.parent().ok_or("Choose a folder to save into.")?;
+        let mut out = Vec::new();
+        for f in &r.files {
+            let t = dir.join(&f.name);
+            std::fs::write(&t, &f.bytes)
+                .map_err(|e| format!("Could not write {}: {e}", t.display()))?;
+            out.push(t.display().to_string());
+        }
+        out
+    } else {
+        write_files(&path, &r.files)?
+    };
+    Ok(ExportReport {
+        files,
+        warnings: r.warnings,
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SvgSheet {
+    svg: String,
+    /// Paper size in millimetres.
+    width: f64,
+    height: f64,
+    warnings: Vec<String>,
+}
+
+/// One plan sheet as SVG, for PNG export (the UI rasterises it).
+#[tauri::command]
+async fn plan_svg(
+    state: State<'_, AppState>,
+    level: LevelId,
+    plan: hds_export::PlanOptions,
+    sheet: hds_export::SheetOptions,
+    date: String,
+) -> CmdResult<SvgSheet> {
+    let snap = lock(&state).snapshot();
+    let (svg, warnings) =
+        hds_export::plan_svg(&snap, level, &plan, &sheet, &date).map_err(|e| e.to_string())?;
+    let size = sheet.size();
+    Ok(SvgSheet {
+        svg,
+        width: size.x,
+        height: size.y,
+        warnings,
+    })
+}
+
+/// 3D model export. Procedural texture images are staged by the UI under
+/// `pattern:<pattern>|<#rrggbb>`.
+#[tauri::command]
+async fn export_model(
+    state: State<'_, AppState>,
+    options: hds_export::ModelOptions,
+    path: String,
+) -> CmdResult<ExportReport> {
+    let path = PathBuf::from(path);
+    let ext = match options.format {
+        hds_export::ModelFormat::Glb => "glb",
+        hds_export::ModelFormat::Gltf => "gltf",
+        hds_export::ModelFormat::Obj => "obj",
+        hds_export::ModelFormat::Stl => "stl",
+    };
+    ext_ok(&path, &[ext])?;
+    let patterns: hds_export::PatternImages = take_staged(&state)
+        .into_iter()
+        .filter_map(|(k, v)| k.strip_prefix("pattern:").map(|k| (k.to_string(), v)))
+        .collect();
+    let (elements, doc, assets) = {
+        let mut e = lock(&state);
+        let scene = e.full_scene();
+        (scene.upserts, e.document().clone(), e.assets().clone())
+    };
+    let r = hds_export::export_model(
+        &elements,
+        &doc,
+        &assets,
+        &patterns,
+        &options,
+        &base_name(&path),
+    );
+    if r.triangles == 0 {
+        return Err("There is nothing to export with these settings.".into());
+    }
+    let files = write_files(&path, &r.files)?;
+    Ok(ExportReport {
+        files,
+        warnings: r.warnings,
+    })
+}
+
+#[tauri::command]
+async fn report_data(state: State<'_, AppState>) -> CmdResult<hds_export::Report> {
+    Ok(hds_export::report(&lock(&state).snapshot()))
+}
+
+/// Report as PDF (`table: null`) or one table as CSV.
+#[tauri::command]
+async fn export_report(
+    state: State<'_, AppState>,
+    table: Option<hds_export::ReportTable>,
+    sheet: hds_export::SheetOptions,
+    path: String,
+    date: String,
+) -> CmdResult<ExportReport> {
+    let path = PathBuf::from(path);
+    let snap = lock(&state).snapshot();
+    let bytes = match table {
+        None => {
+            ext_ok(&path, &["pdf"])?;
+            hds_export::report_pdf(&snap, &sheet, &date)
+        }
+        Some(t) => {
+            ext_ok(&path, &["csv"])?;
+            hds_export::report::report_csv(&hds_export::report(&snap), t).into_bytes()
+        }
+    };
+    std::fs::write(&path, bytes).map_err(|e| format!("Could not write {}: {e}", path.display()))?;
+    Ok(ExportReport {
+        files: vec![path.display().to_string()],
+        warnings: vec![],
+    })
+}
+
+fn staged_picture(
+    staged: &mut std::collections::HashMap<String, Vec<u8>>,
+    key: &str,
+    title: &str,
+) -> CmdResult<hds_export::Picture> {
+    let jpeg = staged
+        .remove(key)
+        .ok_or_else(|| format!("The picture \"{title}\" was not rendered."))?;
+    let (width, height) =
+        hds_export::jpeg_size(&jpeg).ok_or("A rendered picture is not a JPEG image.")?;
+    Ok(hds_export::Picture {
+        title: title.into(),
+        jpeg: std::sync::Arc::new(jpeg),
+        width,
+        height,
+    })
+}
+
+/// Elevations as PDF; pictures staged as `elevation:<side>` (JPEG).
+#[tauri::command]
+async fn export_elevations(
+    state: State<'_, AppState>,
+    frames: Vec<hds_export::ElevationFrame>,
+    sheet: hds_export::SheetOptions,
+    path: String,
+    date: String,
+) -> CmdResult<ExportReport> {
+    let path = PathBuf::from(path);
+    ext_ok(&path, &["pdf"])?;
+    let mut staged = take_staged(&state);
+    let mut els = Vec::new();
+    for f in frames {
+        let pic = staged_picture(&mut staged, &format!("elevation:{}", f.side), &f.side)?;
+        els.push((f, pic));
+    }
+    let snap = lock(&state).snapshot();
+    let bytes =
+        hds_export::elevations_pdf(&snap, &els, &sheet, &date).map_err(|e| e.to_string())?;
+    std::fs::write(&path, bytes).map_err(|e| format!("Could not write {}: {e}", path.display()))?;
+    Ok(ExportReport {
+        files: vec![path.display().to_string()],
+        warnings: vec![],
+    })
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PictureRef {
+    title: String,
+    key: String,
+}
+
+/// Presentation PDF; pictures staged under their keys, elevations as
+/// `elevation:<side>` (all JPEG).
+#[tauri::command]
+async fn export_presentation(
+    state: State<'_, AppState>,
+    options: hds_export::PresentationOptions,
+    pictures: Vec<PictureRef>,
+    frames: Vec<hds_export::ElevationFrame>,
+    path: String,
+    date: String,
+) -> CmdResult<ExportReport> {
+    let path = PathBuf::from(path);
+    ext_ok(&path, &["pdf"])?;
+    let mut staged = take_staged(&state);
+    let pics = pictures
+        .iter()
+        .map(|p| staged_picture(&mut staged, &p.key, &p.title))
+        .collect::<CmdResult<Vec<_>>>()?;
+    let mut els = Vec::new();
+    for f in frames {
+        let pic = staged_picture(&mut staged, &format!("elevation:{}", f.side), &f.side)?;
+        els.push((f, pic));
+    }
+    let snap = lock(&state).snapshot();
+    let (bytes, warnings) = hds_export::presentation_pdf(&snap, &pics, &els, &options, &date);
+    std::fs::write(&path, bytes).map_err(|e| format!("Could not write {}: {e}", path.display()))?;
+    Ok(ExportReport {
+        files: vec![path.display().to_string()],
+        warnings,
+    })
+}
+
 /// Open a project requested by the OS: before the UI is up it is loaded at
 /// bootstrap; afterwards the UI is asked (so it can protect unsaved work).
 #[cfg_attr(not(any(target_os = "macos", target_os = "ios")), allow(dead_code))]
@@ -519,6 +876,7 @@ pub fn run() {
                 ui_ready: std::sync::atomic::AtomicBool::new(false),
                 library: Mutex::new(None),
                 converters: Mutex::new(Converters::detect()),
+                staged: Mutex::new(Default::default()),
             });
             let handle = app.handle().clone();
             std::thread::spawn(move || autosave_loop(handle));
@@ -546,7 +904,17 @@ pub fn run() {
             library_thumbnail,
             place_asset,
             asset_texture,
-            open_external
+            open_external,
+            stage_blob,
+            clear_staged,
+            write_export_file,
+            export_plans,
+            plan_svg,
+            export_model,
+            report_data,
+            export_report,
+            export_elevations,
+            export_presentation
         ])
         .build(tauri::generate_context!())
         .expect("error while building Home Design Studio")
@@ -560,4 +928,17 @@ pub fn run() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn header_values_are_percent_decoded() {
+        assert_eq!(
+            super::percent_decode("C%3A%5CUsers%5CBudi%5CRumah%20baru.png"),
+            "C:\\Users\\Budi\\Rumah baru.png"
+        );
+        assert_eq!(super::percent_decode("%E2%82%AC%2"), "€%2");
+        assert_eq!(super::percent_decode("plain"), "plain");
+    }
 }

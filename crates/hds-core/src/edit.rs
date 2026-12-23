@@ -91,6 +91,15 @@ pub enum Change {
         before: Settings,
         after: Settings,
     },
+    /// Sun, sky and quality settings (draw nothing in the model).
+    Render {
+        before: RenderSettings,
+        after: RenderSettings,
+    },
+    Views {
+        before: Vec<SavedView>,
+        after: Vec<SavedView>,
+    },
 }
 
 /// The result of one command: an atomic, invertible set of changes.
@@ -177,6 +186,20 @@ impl ChangeSet {
                         before.clone()
                     }
                 }
+                Change::Render { before, after } => {
+                    doc.render = if forward {
+                        after.clone()
+                    } else {
+                        before.clone()
+                    }
+                }
+                Change::Views { before, after } => {
+                    doc.views = if forward {
+                        after.clone()
+                    } else {
+                        before.clone()
+                    }
+                }
             }
         }
     }
@@ -228,7 +251,10 @@ impl ChangeSet {
                     out.extend(before.iter().chain(after.iter()).map(|s| s.level))
                 }
                 // Instances carry their own changes; metadata alone draws nothing.
-                Change::Meta { .. } | Change::Asset { .. } => {}
+                Change::Meta { .. }
+                | Change::Asset { .. }
+                | Change::Render { .. }
+                | Change::Views { .. } => {}
                 // Stairs cut openings into the floor above, so they can affect
                 // any level; regenerate all (hashing keeps rebuilds minimal).
                 Change::Levels { .. }
@@ -271,6 +297,8 @@ pub struct Editor<'a> {
     levels: Option<Vec<Level>>,
     meta: Option<ProjectMeta>,
     settings: Option<Settings>,
+    render: Option<RenderSettings>,
+    views: Option<Vec<SavedView>>,
 }
 
 impl<'a> Editor<'a> {
@@ -307,6 +335,8 @@ impl<'a> Editor<'a> {
             levels: None,
             meta: None,
             settings: None,
+            render: None,
+            views: None,
         }
     }
 
@@ -439,6 +469,18 @@ impl<'a> Editor<'a> {
         }
         &mut self.doc.meta
     }
+    pub fn render_mut(&mut self) -> &mut RenderSettings {
+        if self.render.is_none() {
+            self.render = Some(self.doc.render.clone());
+        }
+        &mut self.doc.render
+    }
+    pub fn views_mut(&mut self) -> &mut Vec<SavedView> {
+        if self.views.is_none() {
+            self.views = Some(self.doc.views.clone());
+        }
+        &mut self.doc.views
+    }
     pub fn settings_mut(&mut self) -> &mut Settings {
         if self.settings.is_none() {
             self.settings = Some(self.doc.settings.clone());
@@ -553,6 +595,22 @@ impl<'a> Editor<'a> {
                 });
             }
         }
+        if let Some(before) = self.render {
+            if before != doc.render {
+                changes.push(Change::Render {
+                    before,
+                    after: doc.render.clone(),
+                });
+            }
+        }
+        if let Some(before) = self.views {
+            if before != doc.views {
+                changes.push(Change::Views {
+                    before,
+                    after: doc.views.clone(),
+                });
+            }
+        }
         ChangeSet {
             label: label.into(),
             changes,
@@ -579,6 +637,8 @@ impl<'a> Editor<'a> {
             levels,
             meta,
             settings,
+            render,
+            views,
         } = self;
         for (k, v) in furniture {
             set(&mut doc.furniture, k, v);
@@ -627,6 +687,12 @@ impl<'a> Editor<'a> {
         }
         if let Some(s) = settings {
             doc.settings = s;
+        }
+        if let Some(r) = render {
+            doc.render = r;
+        }
+        if let Some(v) = views {
+            doc.views = v;
         }
     }
 }

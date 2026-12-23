@@ -21,22 +21,9 @@ import { formatLength } from '../../lib/units';
 import { MaterialPool, buildGeometry } from '../../lib/materials3d';
 import { useAssetTextures } from '../../lib/assetTextures';
 import { OPENING_WIDTH } from './PlanEditor';
+import { DIR3, HIDDEN_KINDS, NO_EDGES, RIGHT3, horiz } from '../../lib/elevation';
 
 type ElevView = Exclude<PlanView, 'plan'>;
-
-/** 3D direction from the building towards the viewer (plan y = 3D z). */
-const DIR3: Record<ElevView, [number, number, number]> = { front: [0, 0, 1], back: [0, 0, -1], left: [-1, 0, 0], right: [1, 0, 0] };
-/** 3D direction of the elevation's horizontal axis (left → right on screen). */
-const RIGHT3: Record<ElevView, [number, number, number]> = { front: [1, 0, 0], back: [-1, 0, 0], left: [0, 0, 1], right: [0, 0, -1] };
-
-/** Horizontal elevation coordinate of a plan point. */
-function horiz(view: ElevView, p: Vec2): number {
-  const r = RIGHT3[view];
-  return r[0] * p[0] + r[2] * p[1];
-}
-
-/** Element kinds that are inside the building and never seen in an elevation. */
-const HIDDEN_KINDS = new Set(['ceiling']);
 
 interface WallFace { wall: Wall; u0: number; u1: number; base: number; top: number; openings: Opening[] }
 interface ViewState { x: number; y: number; s: number }
@@ -48,7 +35,6 @@ type Drag =
 
 const OPENING_TOOLS: Partial<Record<string, OpeningKind>> = { door: 'door', window: 'window', opening: 'opening', garageDoor: 'garageDoor' };
 
-const NO_EDGES = new Set(['glass', 'wall', 'floor']);
 const EDGE_MATERIAL = new THREE.LineBasicMaterial({ color: '#1d1d1b', transparent: true, opacity: 0.45 });
 
 function matColor(doc: Document, id: string | undefined, fallback = '#cccccc') {

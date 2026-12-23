@@ -1,7 +1,8 @@
 /** Editor UI state (tools, view, selection). Not part of the saved project. */
 import { create } from 'zustand';
-import type { FenceStyle, Id, Vec2, WallKind } from '../types/model';
+import type { FenceStyle, Id, RenderPreset, Vec2, WallKind } from '../types/model';
 import type { PlaceKey } from '../lib/furniture';
+import type { CameraSpec } from '../lib/capture';
 
 export type Tool =
   | 'select' | 'wall' | 'room' | 'door' | 'window' | 'opening' | 'column' | 'stair' | 'roof' | 'balcony' | 'garageDoor'
@@ -53,8 +54,20 @@ interface EditorState {
   /** Furniture tool: the catalog item or library asset being placed. */
   furnitureKind: PlaceKey | null;
   fenceStyle: FenceStyle;
-  /** 3D view: night lighting (lamps visible, sun down). */
-  night: boolean;
+  /** Saved view whose own time of day lights the 3D view (null: project time). */
+  activeView: string | null;
+  /** Rendering a picture: gizmos, grid and selection highlights are hidden. */
+  capturing: boolean;
+  /** Quality used while rendering a picture (the project's own stays saved). */
+  presetOverride: RenderPreset | null;
+  /** Request to move the 3D camera to a saved view. */
+  viewRequest: { view: CameraSpec; n: number } | null;
+  /** Popover open over the 3D view. */
+  panel3d: 'lighting' | 'views' | null;
+  /** Export dialog open (and on which page). */
+  exportPage: ExportPage | null;
+  /** Clock time before switching to night, to switch back. */
+  dayTime: number | null;
   /** Catalog item currently being dragged from the library (for previews). */
   dragFurniture: PlaceKey | null;
   /** Furniture tab: built-in catalog or the imported-model library. */
@@ -65,7 +78,10 @@ interface EditorState {
   select: (s: Selection) => void;
   set: (p: Partial<EditorState>) => void;
   requestCamera: (preset: CameraPreset) => void;
+  requestView: (view: CameraSpec) => void;
 }
+
+export type ExportPage = 'plans' | 'elevations' | 'model' | 'image' | 'reports' | 'presentation';
 
 export const useEditor = create<EditorState>((set) => ({
   tool: 'select',
@@ -87,7 +103,13 @@ export const useEditor = create<EditorState>((set) => ({
   balconyKind: 'balcony',
   furnitureKind: null,
   fenceStyle: 'picket',
-  night: false,
+  activeView: null,
+  capturing: false,
+  presetOverride: null,
+  viewRequest: null,
+  panel3d: null,
+  exportPage: null,
+  dayTime: null,
   dragFurniture: null,
   furnitureSource: 'catalog',
   setTool: (tool) => set({ tool, measure: null }),
@@ -95,5 +117,6 @@ export const useEditor = create<EditorState>((set) => ({
   setLevel: (levelId) => set({ levelId, selection: null }),
   select: (selection) => set({ selection }),
   set: (p) => set(p),
-  requestCamera: (preset) => set((s) => ({ cameraRequest: { preset, n: s.cameraRequest.n + 1 } })),
+  requestCamera: (preset) => set((s) => ({ cameraRequest: { preset, n: s.cameraRequest.n + 1 }, activeView: null })),
+  requestView: (view) => set((s) => ({ viewRequest: { view, n: (s.viewRequest?.n ?? 0) + 1 } })),
 }));

@@ -18,6 +18,11 @@ export interface Bootstrap { update: Update; recovery: RecoveryInfo | null; rece
 export interface LibraryState { entries: AssetEntry[]; folders: string[]; categories: string[]; converters: ConverterInfo[]; extensions: string[] }
 export interface ImportResult { path: string; outcome: ImportOutcome | null; error: string | null }
 
+/** Returned by the export commands (apps/desktop/src-tauri/src/lib.rs). */
+export interface ExportReport { files: string[]; warnings: string[] }
+/** One plan sheet as SVG with its paper size in millimetres. */
+export interface SvgSheet { svg: string; width: number; height: number; warnings: string[] }
+
 export const LICENSES: { license: License; label: string; note: string }[] = [
   { license: 'unknown', label: 'Unknown', note: 'Check the licence where you downloaded the model before using it in client work.' },
   { license: 'warehouse3d', label: '3D Warehouse General Model License', note: 'You may use the model in your designs and renders. You may not resell or redistribute the model on its own.' },

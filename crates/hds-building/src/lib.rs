@@ -12,9 +12,11 @@ pub mod furnishing;
 pub mod rooms;
 pub mod scene;
 pub mod stairs;
+pub mod sun;
 
 pub use engine::{Engine, Snapshot, Update};
-pub use furnishing::{Assets, LightInfo, PlanItem, PlanItemKind};
+pub use furnishing::{Assets, LightInfo, LightKind, PlanItem, PlanItemKind};
 pub use rooms::Room;
 pub use scene::{ElementKind, RoofInfo, SceneElement, ScenePatch};
 pub use stairs::StairInfo;
+pub use sun::SunInfo;

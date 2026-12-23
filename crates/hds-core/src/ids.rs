@@ -51,3 +51,4 @@ id_type!(BalconyId);
 id_type!(FurnitureId);
 id_type!(FenceId);
 id_type!(StructureId);
+id_type!(ViewId);

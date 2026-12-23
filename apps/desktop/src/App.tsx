@@ -16,6 +16,7 @@ import { newProject, openProject, openProjectPath, saveProject, saveProjectAs } 
 import { deleteSelection, duplicateSelection, rotateSelection } from './features/project/selection';
 import { useLibrary } from './stores/library';
 import { showAsset } from './features/assets/AssetLibrary';
+import { ExportDialog } from './features/export/ExportDialog';
 
 export default function App() {
   const snapshot = useProject((s) => s.snapshot);
@@ -109,6 +110,7 @@ export default function App() {
         else if (k === 's') { e.preventDefault(); void (e.shiftKey ? saveProjectAs() : saveProject()); }
         else if (k === 'o') { e.preventDefault(); void openProject(); }
         else if (k === 'n') { e.preventDefault(); void newProject(); }
+        else if (k === 'e') { e.preventDefault(); useEditor.getState().set({ exportPage: 'plans' }); }
         return;
       }
       if (inField) return;
@@ -150,6 +152,7 @@ export default function App() {
         <aside className="sidebar-right"><PropertiesPanel /></aside>
       </div>
       <StatusBar />
+      <ExportDialog />
       <Toasts />
     </div>
   );

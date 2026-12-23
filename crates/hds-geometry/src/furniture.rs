@@ -54,6 +54,8 @@ pub enum FurnitureKind {
     CeilingLamp,
     PendantLamp,
     WallLamp,
+    Downlight,
+    PanelLight,
     CeilingFan,
     AirConditioner,
     WallArt,
@@ -134,6 +136,8 @@ pub struct LightDefaults {
     pub range: f64,
     /// Whether the lamp starts switched on.
     pub on: bool,
+    /// Spotlights: default full cone angle in degrees.
+    pub beam: Option<f64>,
 }
 
 /// Static description of one catalog item.
@@ -638,6 +642,32 @@ pub const CATALOG: &[Spec] = &[
         Some(("#ffd8a8", 30.0, 5.0, true))
     ),
     item!(
+        Downlight,
+        "Recessed spotlight",
+        Lighting,
+        [0.1, 0.1, 0.03],
+        Ceiling,
+        0.0,
+        "metal-white",
+        "metal-white",
+        false,
+        "downlight spot recessed can light",
+        Some(("#ffe2bd", 300.0, 6.0, true))
+    ),
+    item!(
+        PanelLight,
+        "LED panel",
+        Lighting,
+        [0.6, 0.6, 0.03],
+        Ceiling,
+        0.0,
+        "metal-white",
+        "metal-white",
+        false,
+        "panel office square flat light",
+        Some(("#fff6ea", 200.0, 7.0, true))
+    ),
+    item!(
         CeilingFan,
         "Ceiling fan",
         Lighting,
@@ -787,6 +817,10 @@ impl Spec {
                 intensity,
                 range,
                 on,
+                beam: match light_shape(self.kind) {
+                    LightShape::Spot { beam } => Some(beam),
+                    _ => None,
+                },
             })
     }
 }
@@ -863,6 +897,7 @@ pub fn is_round(kind: FurnitureKind) -> bool {
             | K::TableLamp
             | K::CeilingLamp
             | K::PendantLamp
+            | K::Downlight
             | K::CeilingFan
             | K::Vase
             | K::Umbrella
@@ -891,8 +926,29 @@ pub fn light_emitter(kind: FurnitureKind, size: DVec3) -> Option<DVec3> {
         K::WallLamp => DVec3::new(0.0, d * 0.5 - globe_radius(size), h * 0.5),
         K::CeilingFan => DVec3::new(0.0, 0.0, h * 0.25),
         K::GardenLight => DVec3::new(0.0, 0.0, h - 0.09),
+        K::Downlight | K::PanelLight => DVec3::new(0.0, 0.0, 0.0),
         _ => return None,
     })
+}
+
+/// How a lamp spreads its light.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum LightShape {
+    /// In every direction (bulbs, globes, shades).
+    Point,
+    /// A downward cone; `beam` is the default full cone angle in degrees.
+    Spot { beam: f64 },
+    /// A flat glowing rectangle facing down. The 3D view approximates it
+    /// with a wide, soft-edged downward light that casts shadows.
+    Panel,
+}
+
+pub fn light_shape(kind: FurnitureKind) -> LightShape {
+    match kind {
+        K::Downlight => LightShape::Spot { beam: 60.0 },
+        K::PanelLight => LightShape::Panel,
+        _ => LightShape::Point,
+    }
 }
 
 fn globe_radius(size: DVec3) -> f64 {
@@ -1629,6 +1685,17 @@ pub fn build(kind: FurnitureKind, size: DVec3) -> Kit {
                 0.0,
                 h - 0.02,
             );
+        }
+        K::Downlight => {
+            // Trim ring flush with the ceiling and the glowing lens inside it.
+            let r = hw.min(hd);
+            k.cyl(m, v2(0.0, 0.0), r, h - 0.006, h);
+            k.cyl(GLOW, v2(0.0, 0.0), r * 0.75, 0.0, h - 0.006);
+        }
+        K::PanelLight => {
+            let f = (hw.min(hd) * 0.08).clamp(0.01, 0.03);
+            k.bx(m, -hw, hw, -hd, hd, h - 0.008, h);
+            k.bx(GLOW, -hw + f, hw - f, -hd + f, hd - f, 0.0, h - 0.008);
         }
         K::PendantLamp => {
             let r = hw.min(hd);

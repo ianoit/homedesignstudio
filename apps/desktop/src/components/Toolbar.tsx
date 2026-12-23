@@ -47,6 +47,7 @@ export function Toolbar() {
         <button className="tb-btn" onClick={openProject} title={`Open project (${mod}O)`}><Icon name="folder" />Open</button>
         <button className="tb-btn" onClick={saveProject} title={`Save (${mod}S)`}><Icon name="save" />Save</button>
         <button className="tb-btn" onClick={saveProjectAs} title={`Save as (${mod}⇧S)`}>Save as</button>
+        <button className="tb-btn" onClick={() => useEditor.getState().set({ exportPage: useEditor.getState().exportPage ?? 'plans' })} title={`Export plans, elevations, 3D model, pictures and schedules (${mod}E)`} data-testid="export-open">Export</button>
       </div>
       <div className="tb-group">
         <button className="tb-btn" onClick={undo} disabled={!snapshot?.canUndo} title={snapshot?.undoLabel ? `Undo ${snapshot.undoLabel} (${mod}Z)` : 'Nothing to undo'}><Icon name="undo" /></button>

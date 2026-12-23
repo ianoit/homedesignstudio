@@ -364,6 +364,17 @@ pub struct LightInfo {
     pub color: String,
     pub intensity: f64,
     pub range: f64,
+    pub kind: LightKind,
+    /// Spotlights: full cone angle in degrees (they point straight down).
+    pub beam: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub enum LightKind {
+    Point,
+    Spot,
+    Panel,
 }
 
 pub fn lights(doc: &Document) -> Vec<LightInfo> {
@@ -379,6 +390,11 @@ pub fn lights(doc: &Document) -> Vec<LightInfo> {
             continue;
         };
         let p = place(DVec2::new(e.x, e.y), f.position, f.rotation);
+        let (kind, beam) = match fu::light_shape(f.kind) {
+            fu::LightShape::Point => (LightKind::Point, 0.0),
+            fu::LightShape::Spot { beam } => (LightKind::Spot, l.beam.unwrap_or(beam)),
+            fu::LightShape::Panel => (LightKind::Panel, 0.0),
+        };
         out.push(LightInfo {
             id: f.id.to_string(),
             level: f.level,
@@ -386,6 +402,8 @@ pub fn lights(doc: &Document) -> Vec<LightInfo> {
             color: l.color.clone(),
             intensity: l.intensity,
             range: l.range,
+            kind,
+            beam,
         });
     }
     out

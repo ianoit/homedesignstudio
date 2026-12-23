@@ -16,11 +16,16 @@ export class MaterialPool {
    * `glow`: a lamp's light-emitting part. `color` is then the light colour
    * (null when the lamp is off) and the surface keeps the material colour.
    */
-  get(m: Material | undefined, color: string | null, highlight: boolean, glow = false): THREE.MeshStandardMaterial {
+  /**
+   * `twoSidedShadow`: thin one-sided surfaces (floors, ceilings, roofs) must
+   * block light from both sides, or lamp light passes through a floor and
+   * out under the walls.
+   */
+  get(m: Material | undefined, color: string | null, highlight: boolean, glow = false, twoSidedShadow = false): THREE.MeshStandardMaterial {
     // Imported image textures load asynchronously: the material is rebuilt
     // once the image is there.
     const image = m?.texture?.startsWith('asset:') ? assetTexture(m.texture) : null;
-    const key = `${m?.id ?? 'none'}|${m?.color}|${m?.roughness}|${m?.metalness}|${m?.opacity}|${m?.texture}|${m?.textureScale}|${m?.textureRotation}|${m?.doubleSided}|${image ? 'img' : ''}|${color ?? ''}|${highlight}|${glow}`;
+    const key = `${m?.id ?? 'none'}|${m?.color}|${m?.roughness}|${m?.metalness}|${m?.opacity}|${m?.texture}|${m?.textureScale}|${m?.textureRotation}|${m?.doubleSided}|${image ? 'img' : ''}|${color ?? ''}|${highlight}|${glow}|${twoSidedShadow}`;
     this.used.add(key);
     let mat = this.cache.get(key);
     if (!mat) {
@@ -36,6 +41,7 @@ export class MaterialPool {
         emissive: highlight ? new THREE.Color('#2f8f76') : new THREE.Color('#000000'),
         emissiveIntensity: highlight ? 0.35 : 0,
       });
+      if (twoSidedShadow) mat.shadowSide = THREE.DoubleSide;
       if (glow) {
         mat.color.set(m?.color ?? '#f4efe4');
         if (color) {
