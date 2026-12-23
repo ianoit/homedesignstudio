@@ -17,6 +17,7 @@ import { deleteSelection, duplicateSelection, rotateSelection } from './features
 import { useLibrary } from './stores/library';
 import { showAsset } from './features/assets/AssetLibrary';
 import { ExportDialog } from './features/export/ExportDialog';
+import { ErrorBoundary, reportError } from './components/ErrorBoundary';
 
 export default function App() {
   const snapshot = useProject((s) => s.snapshot);
@@ -46,6 +47,19 @@ export default function App() {
         setFatal((e as Error).message);
       }
     })();
+  }, []);
+
+  // Errors outside React rendering (event handlers, promises) go to the log.
+  useEffect(() => {
+    if (!isTauri()) return;
+    const onError = (e: ErrorEvent) => reportError('window', e.error ?? e.message);
+    const onRejection = (e: PromiseRejectionEvent) => reportError('promise', e.reason);
+    window.addEventListener('error', onError);
+    window.addEventListener('unhandledrejection', onRejection);
+    return () => {
+      window.removeEventListener('error', onError);
+      window.removeEventListener('unhandledrejection', onRejection);
+    };
   }, []);
 
   // Files opened from the OS while the app is running (Finder "Open With",
@@ -142,17 +156,17 @@ export default function App() {
 
   return (
     <div className="app">
-      <Toolbar />
+      <ErrorBoundary area="toolbar" compact><Toolbar /></ErrorBoundary>
       <div className="workspace">
-        <ToolPalette />
+        <ErrorBoundary area="tool palette"><ToolPalette /></ErrorBoundary>
         <main className={`viewports mode-${viewMode}`}>
-          {viewMode !== '3d' && <div className="pane"><DrawingPane /></div>}
-          {viewMode !== '2d' && <div className="pane"><Viewport3D /></div>}
+          {viewMode !== '3d' && <div className="pane"><ErrorBoundary area="drawing"><DrawingPane /></ErrorBoundary></div>}
+          {viewMode !== '2d' && <div className="pane"><ErrorBoundary area="3D view"><Viewport3D /></ErrorBoundary></div>}
         </main>
-        <aside className="sidebar-right"><PropertiesPanel /></aside>
+        <aside className="sidebar-right"><ErrorBoundary area="properties panel"><PropertiesPanel /></ErrorBoundary></aside>
       </div>
       <StatusBar />
-      <ExportDialog />
+      <ErrorBoundary area="export dialog" compact><ExportDialog /></ErrorBoundary>
       <Toasts />
     </div>
   );

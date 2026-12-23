@@ -96,6 +96,9 @@ export const backend = {
     callBinary<Update | null>('place_asset', { id, level, position, rotation }),
   assetTexture: (asset: string, file: string) => callBytes('asset_texture', { asset, file }),
   openExternal: (url: string) => call<void>('open_external', { url }),
+  /** Write a UI error to the log file in the app data folder. */
+  logClientError: (message: string) => call<void>('log_client_error', { message }),
+  logFile: () => call<string | null>('log_file'),
   // Export (apps/desktop/src-tauri/src/lib.rs, crates/hds-export).
   /** Upload data (rendered pictures, textures) for the next export. */
   stageBlob: (key: string, data: Uint8Array) => callRaw<void>('stage_blob', data, { 'x-key': key }),

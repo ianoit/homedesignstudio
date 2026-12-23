@@ -36,3 +36,10 @@ hds-export = { path = "crates/hds-export" }
 
 [profile.dev.package."*"]
 opt-level = 2
+
+# Installers: smaller and faster binaries. `panic` stays "unwind": the engine
+# catches panics in commands to keep the user's session alive.
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = "symbols"

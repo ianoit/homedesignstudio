@@ -1,8 +1,15 @@
 //! Editing session: document + history + derived data + incremental scene.
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 
-use hds_core::{execute, ChangeSet, Command, CoreResult, Document, History, LevelId};
+use hds_core::{execute, ChangeSet, Command, CoreError, CoreResult, Document, History, LevelId};
+
+#[cfg(test)]
+thread_local! {
+    /// Test hook: make the next derived-data update panic once.
+    static FAIL_AFTER_CHANGE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 use serde::{Deserialize, Serialize};
 
 use crate::rooms::{rooms_for_level, Room};
@@ -155,32 +162,77 @@ impl Engine {
     }
 
     /// Execute a command and return the incremental update.
+    ///
+    /// A bug (panic) inside the command leaves the document as it was; a
+    /// bug while updating rooms or meshes afterwards triggers a full
+    /// rebuild (see [`Engine::after_change_safe`]). Either way the session
+    /// stays usable and the user's work is kept.
     pub fn execute(&mut self, cmd: Command) -> CoreResult<Update> {
+        let label = cmd.label();
         let before = self.doc.clone();
-        let cs = execute(&mut self.doc, cmd)?;
+        let cs = match catch_unwind(AssertUnwindSafe(|| execute(&mut self.doc, cmd))) {
+            Ok(r) => r?,
+            Err(_) => {
+                self.doc = before;
+                return Err(CoreError::Internal(label));
+            }
+        };
         let affected = cs.affected_levels(&before, &self.doc);
         self.history.push(cs);
-        Ok(self.after_change(affected))
+        self.after_change_safe(affected, label)
     }
 
     pub fn undo(&mut self) -> Option<Update> {
         let before = self.doc.clone();
         let cs = self.history.undo(&mut self.doc)?;
-        Some(self.after_history(&cs, &before))
+        self.after_history(&cs, &before, "Undo")
     }
 
     pub fn redo(&mut self) -> Option<Update> {
         let before = self.doc.clone();
         let cs = self.history.redo(&mut self.doc)?;
-        Some(self.after_history(&cs, &before))
+        self.after_history(&cs, &before, "Redo")
     }
 
-    fn after_history(&mut self, cs: &ChangeSet, before: &Document) -> Update {
+    fn after_history(
+        &mut self,
+        cs: &ChangeSet,
+        before: &Document,
+        label: &'static str,
+    ) -> Option<Update> {
         let affected = cs.affected_levels(before, &self.doc);
-        self.after_change(affected)
+        self.after_change_safe(affected, label).ok()
+    }
+
+    /// Update derived data; if that panics, rebuild everything from the
+    /// document (which is consistent) and send the client a full scene.
+    fn after_change_safe(
+        &mut self,
+        affected: Option<BTreeSet<LevelId>>,
+        label: &'static str,
+    ) -> CoreResult<Update> {
+        if let Ok(u) = catch_unwind(AssertUnwindSafe(|| self.after_change(affected))) {
+            return Ok(u);
+        }
+        self.emitted.clear();
+        self.rooms.clear();
+        catch_unwind(AssertUnwindSafe(|| {
+            self.recompute_rooms(None);
+            let mut scene = self.scene_patch(None);
+            scene.full = true;
+            Update {
+                snapshot: self.snapshot(),
+                scene,
+            }
+        }))
+        .map_err(|_| CoreError::Internal(label))
     }
 
     fn after_change(&mut self, affected: Option<BTreeSet<LevelId>>) -> Update {
+        #[cfg(test)]
+        if FAIL_AFTER_CHANGE.with(|f| f.replace(false)) {
+            panic!("injected failure");
+        }
         self.revision += 1;
         self.dirty = true;
         self.recompute_rooms(affected.as_ref());
@@ -786,5 +838,50 @@ mod tests {
                 "{p:?} missing from {after:?}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+    use glam::DVec2;
+    use hds_core::WallKind;
+
+    #[test]
+    fn a_failure_while_updating_rebuilds_everything_and_keeps_the_edit() {
+        let doc = Document::new("t");
+        let g = doc.levels[0].id;
+        let mut e = Engine::new(doc, None);
+        let v = DVec2::new;
+        e.execute(Command::AddWalls {
+            level: g,
+            points: vec![v(0.0, 0.0), v(4.0, 0.0), v(4.0, 3.0), v(0.0, 3.0)],
+            closed: true,
+            kind: WallKind::Exterior,
+            thickness: None,
+        })
+        .unwrap();
+        FAIL_AFTER_CHANGE.with(|f| f.set(true));
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let u = e.execute(Command::AddWalls {
+            level: g,
+            points: vec![v(2.0, 0.0), v(2.0, 3.0)],
+            closed: false,
+            kind: WallKind::Interior,
+            thickness: None,
+        });
+        std::panic::set_hook(prev);
+        let u = u.expect("recovered with a full rebuild");
+        assert!(u.scene.full, "the client resets its scene");
+        assert_eq!(
+            u.snapshot.rooms.len(),
+            2,
+            "rooms recomputed from the document"
+        );
+        assert_eq!(e.document().walls.len(), 5);
+        // History is intact: undo removes the interior wall.
+        e.undo().unwrap();
+        assert_eq!(e.document().walls.len(), 4);
     }
 }

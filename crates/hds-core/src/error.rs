@@ -18,6 +18,9 @@ pub enum CoreError {
     LastLevel,
     #[error("Nothing to do.")]
     NoOp,
+    /// A bug stopped the command; the document was left as it was.
+    #[error("Something went wrong while trying to \"{0}\". Nothing was changed and your work is safe. Please report this problem.")]
+    Internal(&'static str),
 }
 
 pub type CoreResult<T> = Result<T, CoreError>;

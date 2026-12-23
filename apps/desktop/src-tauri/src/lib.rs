@@ -3,6 +3,8 @@
 //! Protocol: the frontend sends [`hds_core::Command`] JSON to `execute` and
 //! receives an [`hds_building::Update`] (snapshot + incremental scene patch).
 //! All state lives in Rust; the frontend never mutates the model locally.
+mod log;
+
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -498,6 +500,19 @@ fn raw_body(request: &tauri::ipc::Request<'_>) -> CmdResult<Vec<u8>> {
     }
 }
 
+/// Errors caught in the UI (render failures, unhandled promise errors).
+#[tauri::command]
+async fn log_client_error(message: String) -> CmdResult<()> {
+    log::write("UI", &message.chars().take(8000).collect::<String>());
+    Ok(())
+}
+
+/// Where the log file is (shown in the error screen so users can attach it).
+#[tauri::command]
+async fn log_file() -> CmdResult<Option<String>> {
+    Ok(log::path().map(|p| p.display().to_string()))
+}
+
 /// Upload binary data for the next export (`x-key` header).
 #[tauri::command]
 async fn stage_blob(state: State<'_, AppState>, request: tauri::ipc::Request<'_>) -> CmdResult<()> {
@@ -548,8 +563,7 @@ fn ext_ok(path: &Path, allowed: &[&str]) -> CmdResult<()> {
 async fn write_export_file(request: tauri::ipc::Request<'_>) -> CmdResult<String> {
     let path = PathBuf::from(header(&request, "x-path")?);
     ext_ok(&path, EXPORT_EXTENSIONS)?;
-    std::fs::write(&path, raw_body(&request)?)
-        .map_err(|e| format!("Could not write {}: {e}", path.display()))?;
+    write_atomic(&path, &raw_body(&request)?)?;
     Ok(path.display().to_string())
 }
 
@@ -570,11 +584,25 @@ fn write_files(path: &Path, files: &[hds_export::ExportFile]) -> CmdResult<Vec<S
         } else {
             dir.join(&f.name)
         };
-        std::fs::write(&target, &f.bytes)
-            .map_err(|e| format!("Could not write {}: {e}", target.display()))?;
+        write_atomic(&target, &f.bytes)?;
         out.push(target.display().to_string());
     }
     Ok(out)
+}
+
+/// Write next to the target and rename, so a failed export never leaves a
+/// half-written file behind (and never truncates an existing one).
+fn write_atomic(path: &Path, bytes: &[u8]) -> CmdResult<()> {
+    let name = path
+        .file_name()
+        .ok_or("Choose a file name.")?
+        .to_string_lossy();
+    let tmp = path.with_file_name(format!(".{name}.{}.part", std::process::id()));
+    let r = std::fs::write(&tmp, bytes).and_then(|_| std::fs::rename(&tmp, path));
+    if r.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    r.map_err(|e| format!("Could not write {}: {e}", path.display()))
 }
 
 fn base_name(path: &Path) -> String {
@@ -606,8 +634,7 @@ async fn export_plans(
         let mut out = Vec::new();
         for f in &r.files {
             let t = dir.join(&f.name);
-            std::fs::write(&t, &f.bytes)
-                .map_err(|e| format!("Could not write {}: {e}", t.display()))?;
+            write_atomic(&t, &f.bytes)?;
             out.push(t.display().to_string());
         }
         out
@@ -720,7 +747,7 @@ async fn export_report(
             hds_export::report::report_csv(&hds_export::report(&snap), t).into_bytes()
         }
     };
-    std::fs::write(&path, bytes).map_err(|e| format!("Could not write {}: {e}", path.display()))?;
+    write_atomic(&path, &bytes)?;
     Ok(ExportReport {
         files: vec![path.display().to_string()],
         warnings: vec![],
@@ -765,7 +792,7 @@ async fn export_elevations(
     let snap = lock(&state).snapshot();
     let bytes =
         hds_export::elevations_pdf(&snap, &els, &sheet, &date).map_err(|e| e.to_string())?;
-    std::fs::write(&path, bytes).map_err(|e| format!("Could not write {}: {e}", path.display()))?;
+    write_atomic(&path, &bytes)?;
     Ok(ExportReport {
         files: vec![path.display().to_string()],
         warnings: vec![],
@@ -804,7 +831,7 @@ async fn export_presentation(
     }
     let snap = lock(&state).snapshot();
     let (bytes, warnings) = hds_export::presentation_pdf(&snap, &pics, &els, &options, &date);
-    std::fs::write(&path, bytes).map_err(|e| format!("Could not write {}: {e}", path.display()))?;
+    write_atomic(&path, &bytes)?;
     Ok(ExportReport {
         files: vec![path.display().to_string()],
         warnings,
@@ -862,6 +889,7 @@ pub fn run() {
                 .app_data_dir()
                 .unwrap_or_else(|_| std::env::temp_dir().join("home-design-studio"));
             std::fs::create_dir_all(&data_dir)?;
+            log::init(&data_dir);
             // A project file passed on the command line (file association
             // on Windows/Linux, or `home-design-studio house.hds`).
             let pending = std::env::args()
@@ -907,6 +935,8 @@ pub fn run() {
             open_external,
             stage_blob,
             clear_staged,
+            log_client_error,
+            log_file,
             write_export_file,
             export_plans,
             plan_svg,

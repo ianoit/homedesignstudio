@@ -532,17 +532,46 @@ pub fn furniture_clashes(doc: &Document, assets: &Assets) -> BTreeMap<String, Ve
         let any_part = |parts: &[Volume], bound: &Volume, other: &Volume, tol: f64| {
             hits(bound, other, tol) && parts.iter().any(|p| hits(p, other, tol))
         };
+        // Sweep and prune: only items whose boxes overlap along x (and then
+        // along y) go on to the exact tests. Results keep the item order.
+        let aabb = |v: &Volume| polygon::bbox(&v.hull);
+        let boxes: Vec<(DVec2, DVec2)> = items.iter().map(|(_, b, _)| aabb(b)).collect();
+        let wall_boxes: Vec<(DVec2, DVec2)> = walls.iter().map(aabb).collect();
+        let mut order: Vec<usize> = (0..items.len()).collect();
+        order.sort_by(|a, b| boxes[*a].0.x.total_cmp(&boxes[*b].0.x));
+        let near = |a: &(DVec2, DVec2), b: &(DVec2, DVec2)| {
+            a.0.x <= b.1.x + TOUCH
+                && b.0.x <= a.1.x + TOUCH
+                && a.0.y <= b.1.y + TOUCH
+                && b.0.y <= a.1.y + TOUCH
+        };
+        let mut pairs: Vec<Vec<usize>> = vec![Vec::new(); items.len()];
+        for (k, &i) in order.iter().enumerate() {
+            for &j in &order[k + 1..] {
+                if boxes[j].0.x > boxes[i].1.x + TOUCH {
+                    break;
+                }
+                if near(&boxes[i], &boxes[j]) {
+                    pairs[i].push(j);
+                    pairs[j].push(i);
+                }
+            }
+        }
         for (i, (f, bound, parts)) in items.iter().enumerate() {
             let mut found = Vec::new();
-            for (j, (g, gb, gparts)) in items.iter().enumerate() {
-                if i != j
-                    && hits(bound, gb, TOUCH)
-                    && parts.iter().any(|p| any_part(gparts, gb, p, TOUCH))
-                {
+            let mut cands = std::mem::take(&mut pairs[i]);
+            cands.sort_unstable();
+            for j in cands {
+                let (g, gb, gparts) = &items[j];
+                if hits(bound, gb, TOUCH) && parts.iter().any(|p| any_part(gparts, gb, p, TOUCH)) {
                     found.push(g.id.to_string());
                 }
             }
-            if walls.iter().any(|w| any_part(parts, bound, w, TOUCH * 2.0)) {
+            if walls
+                .iter()
+                .zip(&wall_boxes)
+                .any(|(w, wb)| near(&boxes[i], wb) && any_part(parts, bound, w, TOUCH * 2.0))
+            {
                 found.push("wall".into());
             }
             if columns.iter().any(|c| any_part(parts, bound, c, TOUCH)) {

@@ -25,6 +25,7 @@ import { AOPass } from '../../lib/ao';
 import { setViewportHandle } from '../../lib/capture';
 import { placeFurniture } from '../project/selection';
 import { LightingPanel, ViewsPanel, toggleNight } from './Panels';
+import { reportError } from '../../components/ErrorBoundary';
 
 /**
  * Point lights are costly per pixel, and changing their number recompiles
@@ -37,6 +38,14 @@ const LAMP_POOL = 16;
  * soft edge: unlike three.js area lights it can cast shadows, so its light
  * does not leak through walls. */
 const SPOT_POOL = 8;
+/**
+ * Lamp shadow offsets. A larger negative depth bias let lamp light leak
+ * under the walls onto the ground outside (checked: the geometry itself
+ * is closed); a small depth bias plus a normal offset avoids both the leak
+ * and shadow acne.
+ */
+const LAMP_SHADOW_BIAS = -0.0003;
+const LAMP_NORMAL_BIAS = 0.02;
 /** Half-angle (radians) and edge softness of a panel's light cone. */
 const PANEL_CONE = (75 * Math.PI) / 180;
 /** Sky light strength (the sky shader's values are physically bright). */
@@ -111,6 +120,21 @@ function CameraRig({ center, radius }: { center: THREE.Vector3; radius: number }
   return null;
 }
 
+/** Reports a lost WebGL context (GPU reset, driver update, sleep). */
+function ContextWatch({ onLost }: { onLost: () => void }) {
+  const gl = useThree((s) => s.gl);
+  useEffect(() => {
+    const el = gl.domElement;
+    const lost = (e: Event) => {
+      e.preventDefault();
+      onLost();
+    };
+    el.addEventListener('webglcontextlost', lost);
+    return () => el.removeEventListener('webglcontextlost', lost);
+  }, [gl, onLost]);
+  return null;
+}
+
 /** Lets exports render pictures from this view's scene (lib/capture.ts). */
 function CaptureHandle() {
   const { gl, scene, camera, controls, invalidate } = useThree();
@@ -179,9 +203,9 @@ function SkyDome({ sun, visible }: { sun: SunInfo; visible: boolean }) {
     s.scale.setScalar(950);
     s.userData.noAO = true;
     const u = s.material.uniforms;
-    u.turbidity.value = 6;
+    // Haze of a turbidity of 6 (three.js folds turbidity into mieCoefficient).
     u.rayleigh.value = 1.6;
-    u.mieCoefficient.value = 0.004;
+    u.mieCoefficient.value = 0.004 * 3;
     u.mieDirectionalG.value = 0.78;
     return s;
   }, []);
@@ -207,9 +231,9 @@ function SkyEnvironment({ sun, enabled }: { sun: SunInfo; enabled: boolean }) {
     const sky = new Sky();
     sky.scale.setScalar(100);
     const u = sky.material.uniforms;
-    u.turbidity.value = 6;
+    // Haze of a turbidity of 6 (three.js folds turbidity into mieCoefficient).
     u.rayleigh.value = 1.6;
-    u.mieCoefficient.value = 0.004;
+    u.mieCoefficient.value = 0.004 * 3;
     u.mieDirectionalG.value = 0.78;
     u.sunPosition.value.set(...sun.direction);
     env.add(sky);
@@ -284,7 +308,8 @@ function Lamps({ lights, factor, shadows }: { lights: LightInfo[]; factor: numbe
             decay={2}
             castShadow={i < shadows && !!l}
             shadow-mapSize={[512, 512]}
-            shadow-bias={-0.002}
+            shadow-bias={LAMP_SHADOW_BIAS}
+            shadow-normalBias={LAMP_NORMAL_BIAS}
             shadow-camera-near={0.05}
           />
         );
@@ -326,7 +351,8 @@ function Spots({ lights, factor, shadows }: { lights: LightInfo[]; factor: numbe
             decay={2}
             castShadow={i < shadows && !!l}
             shadow-mapSize={[512, 512]}
-            shadow-bias={-0.002}
+            shadow-bias={LAMP_SHADOW_BIAS}
+            shadow-normalBias={LAMP_NORMAL_BIAS}
           />
         );
       })}
@@ -472,6 +498,13 @@ export function Viewport3D() {
   const factor = lampFactor(sun);
   const lampShadows = cfg.shadows && lampShadowsOn(sun) ? cfg.lampShadows : 0;
   const project = useRef<((x: number, y: number) => Vec2 | null) | null>(null);
+  // A lost graphics context: show a notice; restarting remounts the canvas.
+  const [contextLost, setContextLost] = useState(false);
+  const [canvasKey, setCanvasKey] = useState(0);
+  const onContextLost = useCallback(() => {
+    setContextLost(true);
+    reportError('3D view', new Error('WebGL context lost'));
+  }, []);
 
   const entries = useMemo(() => Array.from(scene.values()), [scene, sceneVersion]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -570,6 +603,7 @@ export function Viewport3D() {
   return (
     <div className="relative h-full w-full" data-testid="viewport-3d" onDragOver={onDragOver} onDrop={onDrop}>
       <Canvas
+        key={canvasKey}
         shadows
         // Render only when something changes (camera, model, gizmo): lamp
         // shadows are costly and an idle view should not use the GPU.
@@ -585,6 +619,7 @@ export function Viewport3D() {
         <color attach="background" args={[backgroundColor(sun)]} />
         <RenderSetup cfg={cfg} exposure={render?.exposure ?? 1} />
         <CaptureHandle />
+        <ContextWatch onLost={onContextLost} />
         <SkyDome sun={sun} visible={daySky} />
         <SkyEnvironment sun={sun} enabled={cfg.environment} />
         <hemisphereLight args={hemisphere(sun, cfg.environment)} />
@@ -615,6 +650,13 @@ export function Viewport3D() {
         )}
       </Canvas>
       <ViewButtons sun={sun} />
+      {contextLost && (
+        <div className="context-lost" data-testid="context-lost">
+          <strong>The 3D view lost its graphics connection.</strong>
+          <span>This can happen after the computer sleeps or the graphics driver restarts. Your project is safe.</span>
+          <button className="btn btn-primary px-4" onClick={() => { setContextLost(false); setCanvasKey((k) => k + 1); }}>Restart 3D view</button>
+        </div>
+      )}
       {gizmoVisible && (
         <div className="absolute right-3 top-3 flex gap-1" data-testid="gizmo-modes">
           <button className={`chip ${gizmoMode === 'translate' ? 'chip-on' : ''}`} onClick={() => setGizmoMode('translate')} title="Drag the arrows to move (Alt: no wall snapping)">Move</button>
