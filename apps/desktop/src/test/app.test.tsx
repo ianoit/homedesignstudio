@@ -25,6 +25,7 @@ const backend = {
 vi.mock('../services/backend', () => ({ isTauri: () => true, backend, decodeBinary: () => null }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ ask: async () => true, save: async () => null, open: async () => null }));
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ setTitle: async () => undefined, onCloseRequested: async () => () => undefined, destroy: async () => undefined }) }));
+vi.mock('@tauri-apps/api/app', () => ({ getVersion: async () => '0.1.0' }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: async () => () => undefined }));
 vi.mock('@tauri-apps/api/webview', () => ({ getCurrentWebview: () => ({ onDragDropEvent: async () => () => undefined }) }));
 
@@ -46,6 +47,18 @@ describe('app shell', () => {
     fireEvent.keyDown(window, { key: 'e', metaKey: true });
     expect(useEditor.getState().exportPage).toBe('plans');
     await waitFor(() => expect(screen.getByTestId('export-dialog')).toBeTruthy());
+  });
+
+  it('About credits the original author and states the licence', async () => {
+    await act(async () => { render(<App />); });
+    await waitFor(() => expect(screen.getByTestId('about-open')).toBeTruthy());
+    await act(async () => { fireEvent.click(screen.getByTestId('about-open')); });
+    const about = screen.getByTestId('about-dialog');
+    expect(about.textContent).toContain('Created by Yulian Safarudin');
+    expect(about.textContent).toContain('PolyForm Noncommercial License 1.0.0');
+    expect(about.textContent).toContain('Version 0.1.0');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('about-dialog')).toBeNull();
   });
 
   it('a failing area shows a notice, is logged, and can be retried', async () => {

@@ -137,3 +137,11 @@ button:disabled { cursor: default; opacity: 0.4; }
 .error-box strong { color: var(--text); }
 .error-box-compact { height: auto; padding: 12px; }
 .context-lost { position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: rgb(240 238 233 / 0.94); color: var(--muted); font-size: 13px; text-align: center; }
+
+/* About dialog */
+.about { position: relative; width: min(440px, calc(100vw - 48px)); padding: 24px 26px 20px; border-radius: 12px; background: white; box-shadow: 0 18px 60px rgb(0 0 0 / 0.25); text-align: center; font-size: 13px; line-height: 1.5; }
+.about h3 { margin: 10px 0 2px; font-size: 16px; font-weight: 600; }
+.about p { margin: 8px 0; }
+.about-muted { color: var(--muted); font-size: 12px; }
+.about-logo { width: 44px; height: 44px; margin: 0 auto; font-size: 20px; border-radius: 10px; }
+.logo-btn { border: 0; padding: 0; background: none; cursor: pointer; }

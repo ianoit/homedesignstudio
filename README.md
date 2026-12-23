@@ -54,5 +54,26 @@ generation, import, export) behind a Tauri 2 desktop shell, with a React,
 TypeScript and three.js (React Three Fiber) interface. The Rust side is the
 single source of truth; the interface sends commands and draws the result.
 
-Third-party software and data are listed in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+## Licence
+
+Copyright 2026 Yulian Safarudin, the original author of Home Design Studio.
+
+Home Design Studio is licensed under the
+[PolyForm Noncommercial License 1.0.0](LICENSE.md). In short:
+
+- **Free to use** for any non-commercial purpose: personal use, study,
+  research, hobby projects, and use by charities, schools, public research
+  bodies and government institutions.
+- **Free to change and share**, including modified versions and new works
+  based on it, for non-commercial purposes.
+- **Credit stays**: every copy and every work based on it must carry the
+  licence (or its URL) and the `Required Notice:` line naming the original
+  author.
+- **No commercial use** (selling it, using it to make money, paid services
+  built on it) without the author's written permission.
+
+The full text in [LICENSE.md](LICENSE.md) is what counts; this summary is
+only a guide. Contributions are accepted under the same licence.
+
+Third-party components keep their own (permissive) licences; they are
+listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

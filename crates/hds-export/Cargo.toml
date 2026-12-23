@@ -2,6 +2,7 @@
 name = "hds-export"
 version = "0.1.0"
 edition = "2021"
+license.workspace = true
 description = "Drawings (SVG, PDF, DXF), reports and 3D model export (glTF, OBJ, STL) for Home Design Studio"
 
 [dependencies]

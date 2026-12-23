@@ -1,7 +1,9 @@
 # Third-party notices
 
-Home Design Studio includes the following software and data. Full licence
-texts are in each package (crates.io / npm) under the licence named here.
+Home Design Studio itself is licensed under the PolyForm Noncommercial
+License 1.0.0 (see LICENSE.md). It includes the following software and
+data, which remain under their own licences; full licence texts are in
+each package (crates.io / npm) under the licence named here.
 
 ## Data
 

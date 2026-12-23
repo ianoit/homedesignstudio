@@ -46,8 +46,8 @@
       }
     ],
     "longDescription": "Offline home design: draw a floor plan and get an editable 3D model with floors, roofs, facades, furniture and imported 3D models; light it by the real sun; export plans (PDF, SVG, DXF), elevations, 3D models (GLB, OBJ, STL), pictures, schedules and presentations.",
-    "publisher": "Home Design Studio",
-    "copyright": "© 2026 Home Design Studio contributors",
+    "publisher": "Yulian Safarudin",
+    "copyright": "© 2026 Yulian Safarudin. PolyForm Noncommercial License 1.0.0.",
     "macOS": {
       "minimumSystemVersion": "11.0"
     },
@@ -77,6 +77,12 @@
       "rpm": {
         "release": "1"
       }
+    },
+    "license": "PolyForm-Noncommercial-1.0.0",
+    "licenseFile": "../../../LICENSE.md",
+    "resources": {
+      "../../../LICENSE.md": "LICENSE.md",
+      "../../../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"
     }
   }
 }

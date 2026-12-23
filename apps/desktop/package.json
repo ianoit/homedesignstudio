@@ -2,6 +2,8 @@
   "name": "home-design-studio-desktop",
   "private": true,
   "version": "0.1.0",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "author": "Yulian Safarudin",
   "type": "module",
   "scripts": {
     "dev": "vite",

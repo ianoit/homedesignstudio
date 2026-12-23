@@ -4,6 +4,8 @@ import { useCurrentLevel } from '../stores/selectors';
 import { newProject, openProject, saveProject, saveProjectAs } from '../features/project/actions';
 import { ask } from '@tauri-apps/plugin-dialog';
 import { Icon } from './Icon';
+import { AboutDialog } from './AboutDialog';
+import { useState } from 'react';
 
 export function Toolbar() {
   const snapshot = useProject((s) => s.snapshot);
@@ -12,6 +14,7 @@ export function Toolbar() {
   const level = useCurrentLevel();
   const levels = snapshot?.document.levels ?? [];
   const mod = navigator.platform.includes('Mac') ? '⌘' : 'Ctrl+';
+  const [about, setAbout] = useState(false);
 
   const addLevel = async (copy: boolean) => {
     const before = new Set(levels.map((l) => l.id));
@@ -36,7 +39,8 @@ export function Toolbar() {
   return (
     <header className="toolbar">
       <div className="flex items-center gap-2 pr-3">
-        <div className="logo">H</div>
+        <button className="logo-btn" onClick={() => setAbout(true)} title="About Home Design Studio" data-testid="about-open"><div className="logo">H</div></button>
+        {about && <AboutDialog onClose={() => setAbout(false)} />}
         <div className="leading-tight">
           <div className="text-[13px] font-semibold">{snapshot?.document.meta.name ?? 'Home Design Studio'}{snapshot?.dirty ? ' •' : ''}</div>
           <div className="text-[11px] text-[var(--muted)]">{snapshot?.filePath ?? 'Not saved yet'}</div>
