@@ -50,6 +50,8 @@ interface EditorState {
   /** Live measurement shown in the status bar while drawing. */
   measure: string | null;
   sidebarTab: 'draw' | 'furniture' | 'materials';
+  /** Right side of the window: properties, or the chat with Claude. */
+  rightTab: 'properties' | 'agent';
   showCeilings: boolean;
   /** Hide floors above the current one in 3D (cutaway). */
   cutAbove: boolean;
@@ -132,6 +134,7 @@ export const useEditor = create<EditorState>((set) => ({
   cursor: null,
   measure: null,
   sidebarTab: 'draw',
+  rightTab: 'properties',
   showCeilings: false,
   cutAbove: true,
   cameraRequest: { preset: 'perspective', n: 0 },

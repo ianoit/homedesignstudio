@@ -45,7 +45,7 @@
         "mimeType": "application/x-home-design-studio"
       }
     ],
-    "longDescription": "Offline home design: draw a floor plan and get an editable 3D model with floors, roofs, facades, furniture and imported 3D models; light it by the real sun; export plans (PDF, SVG, DXF), elevations, 3D models (GLB, OBJ, STL), pictures, schedules and presentations.",
+    "longDescription": "Offline home design: draw a floor plan and get an editable 3D model with floors, roofs, facades, furniture and imported 3D models; light it by the real sun; export plans (PDF, SVG, DXF), elevations, 3D models (GLB, OBJ, STL), pictures, schedules and presentations. An optional Claude agent designs from your description (needs the internet and Claude Code or an Anthropic API key).",
     "publisher": "Yulian Safarudin",
     "copyright": "© 2026 Yulian Safarudin. PolyForm Noncommercial License 1.0.0.",
     "macOS": {

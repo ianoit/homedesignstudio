@@ -134,6 +134,12 @@ fn generate() -> String {
         hds_export::report::Totals,
         hds_export::ElevationFrame,
         hds_export::PresentationOptions,
+        // Claude design agent
+        hds_agent::AgentEvent,
+        hds_agent::End,
+        hds_agent::ModelChoice,
+        hds_agent::PictureView,
+        hds_agent::PictureRequest,
     ];
     let mut out = String::from(
         "// Generated from the Rust protocol types by crates/hds-building/tests/bindings.rs.\n\

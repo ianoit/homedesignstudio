@@ -891,3 +891,13 @@ side: string, u0: number, u1: number, v0: number, v1: number, };
 
 export type PresentationOptions = { sheet: SheetOptions, plan: PlanOptions, plans: boolean, elevations: boolean, views: boolean, schedule: boolean, };
 
+export type AgentEvent = { "type": "thinking" } | { "type": "textStart", note: boolean, } | { "type": "text", delta: string, } | { "type": "restart" } | { "type": "toolStart", id: string, name: string, } | { "type": "toolProgress", id: string, count: number, } | { "type": "toolEnd", id: string, ok: boolean, title: string, } | { "type": "picture", id: number, request: PictureRequest, } | { "type": "usage", input: number, cached: number, output: number, };
+
+export type End = "done" | "stopped" | "paused";
+
+export type ModelChoice = { id: string, label: string, note: string, };
+
+export type PictureView = "plan" | "front" | "back" | "left" | "right" | "aerial" | "cutaway" | "interior";
+
+export type PictureRequest = { view: PictureView, level: LevelId, from: [number, number] | null, to: [number, number] | null, };
+

@@ -23,6 +23,10 @@ export function Welcome() {
             <strong>Empty plan</strong>
             <span>Draw freely with every tool and exact measurements.</span>
           </button>
+          <button className="welcome-card welcome-wide" onClick={() => set({ welcome: false, rightTab: 'agent' })} data-testid="welcome-agent">
+            <strong>Describe it to Claude</strong>
+            <span>Write what kind of house you want and Claude draws it for you. Needs the internet and a Claude account.</span>
+          </button>
         </div>
         <div className="flex items-center justify-between">
           <div className="panel-title !px-0">Recent projects</div>

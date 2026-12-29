@@ -14,7 +14,7 @@ pub mod scene;
 pub mod stairs;
 pub mod sun;
 
-pub use engine::{Engine, Snapshot, Update};
+pub use engine::{Batch, Engine, Snapshot, Update};
 pub use furnishing::{Assets, LightInfo, LightKind, PlanItem, PlanItemKind};
 pub use rooms::Room;
 pub use scene::{ElementKind, RoofInfo, SceneElement, ScenePatch};

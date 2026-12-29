@@ -2,7 +2,8 @@
 
 Home Design Studio lets you draw a floor plan and get an editable 3D house:
 walls, doors and windows, floors, stairs, roofs, balconies, a garden,
-furniture, and 3D models you import yourself. Everything works offline.
+furniture, and 3D models you import yourself. Everything works offline,
+except the optional [design agent](#designing-with-claude).
 
 > Designs made with Home Design Studio are concepts. They are not certified
 > architectural or structural construction documents; have plans checked by
@@ -11,7 +12,8 @@ furniture, and 3D models you import yourself. Everything works offline.
 ## Starting
 
 With nothing open yet, the start screen offers **Step by step** (beginner
-mode), **Empty plan**, **Open file…** and your recent projects. Recent
+mode), **Empty plan**, **Describe it to Claude**, **Open file…** and your
+recent projects. Recent
 projects are also under **Recent** in the toolbar.
 
 **Beginner mode** replaces the left panel with eight steps: house size,
@@ -28,12 +30,64 @@ at any time; both work on the same design.
 - **Left panel**: drawing tools, the furniture library and your imported
   models, and materials.
 - **Centre**: the floor plan (or an elevation) and the 3D view.
-- **Right panel**: properties of whatever is selected.
+- **Right panel**: properties of whatever is selected, or the chat with Claude.
 - **Status bar** (bottom): cursor position and live measurements.
 
 Every change can be undone (`Ctrl/⌘+Z`) and redone (`Ctrl/⌘+Shift+Z`).
 The project is saved automatically for crash recovery; if the app closes
 unexpectedly, it offers to restore your work the next time it starts.
+
+## Designing with Claude
+
+Press **Claude** in the toolbar and write what you want: *“A house of
+8 × 12 m with three bedrooms and a carport”*, *“Furnish the living room”*,
+*“Make this window wider”* (with the window selected), *“What could be better
+here?”*. You can write in any language. Claude draws in your project while you
+watch, looks at pictures of the result, corrects what does not fit and tells
+you what it did.
+
+- **Undo** takes back everything Claude did for one message in one step.
+- You can stop the work at any time; what is already drawn stays.
+- You can keep working in the project meanwhile.
+- In the chat with an API key, **New chat** forgets the conversation, not the
+  design. These chats are not saved: opening another project or closing the app
+  ends them. Below the message you choose the model: Opus for the best designs,
+  Sonnet and Haiku at lower cost.
+- Claude cannot save, export or place models from your own library.
+
+**Connecting.** The agent needs the internet. There are two ways:
+
+- **With your Claude account** (Pro, Max and so on): **Open Claude Code** runs
+  the Claude Code installed on this computer inside the panel. If it is
+  missing, the panel links to
+  [how to install it](https://code.claude.com/docs/en/setup). The first time,
+  Claude Code asks for a few settings in the panel, for you to sign in (in
+  your browser, with Anthropic) and whether you trust its folder, an empty one
+  made for it. This app never sees your sign-in. The use counts towards the
+  limits of your plan.
+- **With an API key** from the
+  [Claude Console](https://platform.claude.com/settings/keys): a chat made for
+  this app. Anthropic bills the use to that API account; a subscription does
+  not cover it. The panel shows how many tokens the chat has used. The key is
+  kept in your computer's password store, never in a project; **Disconnect**
+  deletes it. If this computer has an Anthropic sign-in for developers, the
+  panel also offers that one.
+
+**Claude Code in the panel** is a terminal: type your message and press
+**Enter** (**Shift+Enter** begins a new line), **Esc** stops the work,
+`/model` changes the model, `/clear` begins a new conversation. It may change
+your design without asking, because you can undo that; before it reads other
+files or web pages it asks you, and it cannot run programs or change files
+here. It keeps running while you look at the properties. **Restart** ends the
+conversation, **Close** goes back to the choice above. Claude Code keeps its
+own history of conversations on this computer.
+
+**What is sent to Anthropic:** your messages, the design (including project
+and room names) and pictures of it, and only when you write a message. In the
+chat with an API key, requests that Opus or Sonnet decline by mistake are
+answered by another Claude model automatically.
+
+Claude can make mistakes. Check sizes and positions before you use a design.
 
 ## Drawing the plan
 

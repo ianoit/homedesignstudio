@@ -12,6 +12,8 @@ import { StatusBar } from './components/StatusBar';
 import { DrawingPane } from './features/floor-plan/DrawingPane';
 import { Viewport3D } from './features/viewport-3d/Viewport3D';
 import { PropertiesPanel } from './features/properties/PropertiesPanel';
+import { AgentPanel } from './features/agent/AgentPanel';
+import { useAgent } from './stores/agent';
 import { newProject, openProject, openProjectPath, saveProject, saveProjectAs } from './features/project/actions';
 import { deleteSelection, duplicateSelection, rotateSelection } from './features/project/selection';
 import { useLibrary } from './stores/library';
@@ -24,6 +26,9 @@ export default function App() {
   const snapshot = useProject((s) => s.snapshot);
   const [fatal, setFatal] = useState<string | null>(null);
   const viewMode = useEditor((s) => s.viewMode);
+  const rightTab = useEditor((s) => s.rightTab);
+  const agentBusy = useAgent((s) => s.busy);
+  const claudeCode = useAgent((s) => s.status?.source === 'claudeCode');
 
   // Bootstrap: load engine state and offer crash recovery.
   useEffect(() => {
@@ -168,13 +173,23 @@ export default function App() {
   return (
     <div className="app">
       <ErrorBoundary area="toolbar" compact><Toolbar /></ErrorBoundary>
-      <div className="workspace">
+      <div className={`workspace ${rightTab !== 'agent' ? '' : claudeCode ? 'workspace-terminal' : 'workspace-agent'}`}>
         <ErrorBoundary area="tool palette"><ToolPalette /></ErrorBoundary>
         <main className={`viewports mode-${viewMode}`}>
           {viewMode !== '3d' && <div className="pane"><ErrorBoundary area="drawing"><DrawingPane /></ErrorBoundary></div>}
           {viewMode !== '2d' && <div className="pane"><ErrorBoundary area="3D view"><Viewport3D /></ErrorBoundary></div>}
         </main>
-        <aside className="sidebar-right"><ErrorBoundary area="properties panel"><PropertiesPanel /></ErrorBoundary></aside>
+        <aside className="sidebar-right">
+          <div className="side-tabs" role="tablist" aria-label="Right panel">
+            <button role="tab" aria-selected={rightTab === 'properties'} onClick={() => useEditor.getState().set({ rightTab: 'properties' })}>Properties</button>
+            <button role="tab" aria-selected={rightTab === 'agent'} onClick={() => useEditor.getState().set({ rightTab: 'agent' })} data-testid="tab-agent">Claude{agentBusy && <span className="agent-dot" title="Claude is working" />}</button>
+          </div>
+          <div className="side-body">
+            {rightTab === 'agent'
+              ? <ErrorBoundary area="Claude panel"><AgentPanel /></ErrorBoundary>
+              : <ErrorBoundary area="properties panel"><PropertiesPanel /></ErrorBoundary>}
+          </div>
+        </aside>
       </div>
       <StatusBar />
       <ErrorBoundary area="export dialog" compact><ExportDialog /></ErrorBoundary>

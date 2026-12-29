@@ -24,6 +24,14 @@ impl History {
             self.undo.remove(0);
         }
     }
+    /// Add `cs` to the newest undo step instead of making a new one.
+    pub fn join(&mut self, cs: ChangeSet) {
+        self.redo.clear();
+        match self.undo.last_mut() {
+            Some(top) => top.changes.extend(cs.changes),
+            None => self.undo.push(cs),
+        }
+    }
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }

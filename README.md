@@ -6,7 +6,7 @@ furniture and imported 3D models; light it by the real sun; and export
 plans, elevations, 3D models, pictures, schedules and presentations.
 
 Runs on Windows 10/11, macOS 11+ and Linux. No account or internet
-connection is needed.
+connection is needed, except for the optional Claude design agent.
 
 > Designs are concepts, not certified architectural or structural
 > construction documents.
@@ -19,6 +19,10 @@ connection is needed.
   input. Multi-storey buildings with stairwells.
 - **Two ways to work**: a beginner mode that guides you from the house size to
   the finished pictures, and an advanced mode with every tool.
+- **Claude design agent** (optional): describe the house or a change in your
+  own words; Claude draws it with the same tools, looks at the result and
+  corrects it, and you can undo it. Runs your own Claude Code in
+  a panel (with your Claude account), or uses an Anthropic API key.
 - **3D**: generated live from the plan and always in sync; roofs (flat,
   shed, gable, hip, pyramid, mansard, L/T/U and free outlines), balconies, terraces,
   canopies, pergolas, fences, facade styles and decoration, an elevation editor. Walk through

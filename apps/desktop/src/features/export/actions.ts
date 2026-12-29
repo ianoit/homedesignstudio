@@ -42,8 +42,8 @@ export async function guarded(f: () => Promise<boolean | void>): Promise<boolean
 
 const withSuffix = (path: string, suffix: string) => path.replace(/(\.[^./\\]+)?$/, (ext) => ` - ${safeName(suffix)}${ext}`);
 
-/** An SVG sheet as a PNG at `dpi` (paper size in millimetres). */
-export async function svgToPng(svg: string, widthMm: number, heightMm: number, dpi: number): Promise<Uint8Array> {
+/** An SVG sheet as a picture at `dpi` (paper size in millimetres). */
+export async function svgToImage(svg: string, widthMm: number, heightMm: number, dpi: number, type: 'image/png' | 'image/jpeg' = 'image/png'): Promise<Uint8Array> {
   let px = (mm: number) => Math.round((mm / 25.4) * dpi);
   // Keep within what every webview can allocate (about 60 megapixels).
   const limit = 60e6;
@@ -64,7 +64,7 @@ export async function svgToPng(svg: string, widthMm: number, heightMm: number, d
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not make the picture.'))), 'image/png'));
+    const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not make the picture.'))), type, 0.9));
     return blobBytes(blob);
   } finally {
     URL.revokeObjectURL(url);
@@ -87,7 +87,7 @@ export async function exportPlans(format: PlanFormat, levels: LevelId[], plan: P
         const s = await backend.planSvg(id, plan, sheet, today());
         warnings.push(...s.warnings);
         const target = levels.length > 1 ? withSuffix(path, doc.levels.find((l) => l.id === id)?.name ?? 'floor') : path;
-        files.push(await backend.writeExportFile(target, await svgToPng(s.svg, s.width, s.height, dpi)));
+        files.push(await backend.writeExportFile(target, await svgToImage(s.svg, s.width, s.height, dpi)));
       }
       done({ files, warnings }, 'Floor plans');
       return true;

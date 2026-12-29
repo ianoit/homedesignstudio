@@ -124,7 +124,13 @@ impl ChangeSet {
                 b.clone()
             }
         }
-        for c in &self.changes {
+        // A set may touch an entity more than once (several commands joined
+        // into one undo step), so going back walks the changes in reverse.
+        let mut order: Vec<&Change> = self.changes.iter().collect();
+        if !forward {
+            order.reverse();
+        }
+        for c in order {
             match c {
                 Change::Wall { id, before, after } => {
                     set(&mut doc.walls, *id, pick(before, after, forward))

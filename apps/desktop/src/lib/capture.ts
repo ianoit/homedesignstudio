@@ -7,6 +7,8 @@
  *   view itself.
  * - `renderElevation`: an exterior elevation in the elevation editor's
  *   drawing style, on white, with the area it covers (for true-scale sheets).
+ * - `renderOverview`: the house from above, a floor cut open or a room, in the
+ *   same style (what the Claude agent looks at).
  * - `patternImages`: the procedural textures in use, as PNGs for 3D export.
  */
 import * as THREE from 'three';
@@ -174,6 +176,62 @@ export function elevationFrame(side: ElevSide, entries: SceneEntry[]): Elevation
   return { side, u0: u0 - 0.5, u1: u1 + 0.5, v0: Math.min(v0, 0) - 0.3, v1: v1 + 0.5 };
 }
 
+interface Drawing {
+  width: number;
+  height: number;
+  background: string;
+  entries: SceneEntry[];
+  doc: Document;
+  /** Direction towards the sun. */
+  sun: [number, number, number];
+  /** Strength of the light from everywhere. */
+  ambient: number;
+  camera: THREE.Camera;
+  ground: THREE.Mesh | null;
+}
+
+/** Draw scene elements in the elevation style in a scene of their own (independent of the 3D view). */
+async function draw(o: Drawing): Promise<Blob> {
+  const canvas = document.createElement('canvas');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(o.width, o.height, false);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.setClearColor(o.background, 1);
+  const scene = new THREE.Scene();
+  const pool = new MaterialPool();
+  const geometries: THREE.BufferGeometry[] = [];
+  const edgeMat = new THREE.LineBasicMaterial({ color: '#1d1d1b', transparent: true, opacity: 0.45 });
+  try {
+    scene.add(new THREE.HemisphereLight('#f4f7ff', '#9a8f80', o.ambient));
+    const sun = new THREE.DirectionalLight('#ffffff', 1.8);
+    sun.position.set(...o.sun);
+    scene.add(sun);
+    for (const e of o.entries) {
+      const el = e.element;
+      const g = buildGeometry(el);
+      geometries.push(g);
+      scene.add(new THREE.Mesh(g, pool.get(o.doc.materials[el.material], el.color, false, el.kind === 'lampGlow')));
+      if (!NO_EDGES.has(el.kind)) {
+        const eg = new THREE.EdgesGeometry(g, 25);
+        geometries.push(eg);
+        scene.add(new THREE.LineSegments(eg, edgeMat));
+      }
+    }
+    if (o.ground) scene.add(o.ground);
+    renderer.render(scene, o.camera);
+    return await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not encode the picture.'))), 'image/jpeg', 0.92));
+  } finally {
+    for (const g of geometries) g.dispose();
+    o.ground?.geometry.dispose();
+    (o.ground?.material as THREE.Material | undefined)?.dispose();
+    edgeMat.dispose();
+    pool.dispose();
+    renderer.dispose();
+    renderer.forceContextLoss();
+  }
+}
+
 /** Render one elevation at `pxPerM` (capped so neither side exceeds `maxPx`). */
 export async function renderElevation(side: ElevSide, entries: SceneEntry[], doc: Document, pxPerM: number, maxPx = 4096): Promise<{ blob: Blob; frame: ElevationFrame } | null> {
   const shown = elevationEntries(entries, doc);
@@ -181,57 +239,75 @@ export async function renderElevation(side: ElevSide, entries: SceneEntry[], doc
   if (!frame) return null;
   const wm = frame.u1 - frame.u0, hm = frame.v1 - frame.v0;
   const k = Math.min(pxPerM, maxPx / wm, maxPx / hm);
-  const w = Math.max(16, Math.round(wm * k)), h = Math.max(16, Math.round(hm * k));
-  const canvas = document.createElement('canvas');
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
-  renderer.setPixelRatio(1);
-  renderer.setSize(w, h, false);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.setClearColor('#ffffff', 1);
-  const scene = new THREE.Scene();
-  const pool = new MaterialPool();
-  const geometries: THREE.BufferGeometry[] = [];
-  const edgeMat = new THREE.LineBasicMaterial({ color: '#1d1d1b', transparent: true, opacity: 0.45 });
-  try {
-    const d = DIR3[side], r = RIGHT3[side];
-    scene.add(new THREE.HemisphereLight('#f4f7ff', '#9a8f80', 1.1));
-    const sun = new THREE.DirectionalLight('#ffffff', 1.8);
-    sun.position.set(d[0] * 10 - r[0] * 6, 12, d[2] * 10 - r[2] * 6);
-    scene.add(sun);
-    for (const e of shown) {
-      const el = e.element;
-      const g = buildGeometry(el);
-      geometries.push(g);
-      scene.add(new THREE.Mesh(g, pool.get(doc.materials[el.material], el.color, false, el.kind === 'lampGlow')));
-      if (!NO_EDGES.has(el.kind)) {
-        const eg = new THREE.EdgesGeometry(g, 25);
-        geometries.push(eg);
-        scene.add(new THREE.LineSegments(eg, edgeMat));
-      }
-    }
-    // Ground band below the building (drawn far behind it).
-    const uc = (frame.u0 + frame.u1) / 2;
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(wm * 2, Math.abs(frame.v0) * 2 + 0.01), new THREE.MeshBasicMaterial({ color: '#e5e0d6', toneMapped: false }));
-    geometries.push(ground.geometry);
-    ground.position.set(r[0] * uc - d[0] * 400, frame.v0 / 2, r[2] * uc - d[2] * 400);
-    ground.lookAt(ground.position.x + d[0], ground.position.y, ground.position.z + d[2]);
-    scene.add(ground);
-    const cam = new THREE.OrthographicCamera(-wm / 2, wm / 2, hm / 2, -hm / 2, 1, 1000);
-    const vc = (frame.v0 + frame.v1) / 2;
-    cam.position.set(r[0] * uc + d[0] * 500, vc, r[2] * uc + d[2] * 500);
-    cam.up.set(0, 1, 0);
-    cam.lookAt(cam.position.x - d[0], vc, cam.position.z - d[2]);
-    cam.updateProjectionMatrix();
-    renderer.render(scene, cam);
-    const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not encode the elevation.'))), 'image/jpeg', 0.92));
-    return { blob, frame };
-  } finally {
-    for (const g of geometries) g.dispose();
-    edgeMat.dispose();
-    pool.dispose();
-    renderer.dispose();
-    renderer.forceContextLoss();
+  const width = Math.max(16, Math.round(wm * k)), height = Math.max(16, Math.round(hm * k));
+  const d = DIR3[side], r = RIGHT3[side];
+  // Ground band below the building (drawn far behind it).
+  const uc = (frame.u0 + frame.u1) / 2;
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(wm * 2, Math.abs(frame.v0) * 2 + 0.01), new THREE.MeshBasicMaterial({ color: '#e5e0d6', toneMapped: false }));
+  ground.position.set(r[0] * uc - d[0] * 400, frame.v0 / 2, r[2] * uc - d[2] * 400);
+  ground.lookAt(ground.position.x + d[0], ground.position.y, ground.position.z + d[2]);
+  const camera = new THREE.OrthographicCamera(-wm / 2, wm / 2, hm / 2, -hm / 2, 1, 1000);
+  const vc = (frame.v0 + frame.v1) / 2;
+  camera.position.set(r[0] * uc + d[0] * 500, vc, r[2] * uc + d[2] * 500);
+  camera.up.set(0, 1, 0);
+  camera.lookAt(camera.position.x - d[0], vc, camera.position.z - d[2]);
+  camera.updateProjectionMatrix();
+  const sun: [number, number, number] = [d[0] * 10 - r[0] * 6, 12, d[2] * 10 - r[2] * 6];
+  const blob = await draw({ width, height, background: '#ffffff', entries: shown, doc, sun, ambient: 1.1, camera, ground });
+  return { blob, frame };
+}
+
+export type OverviewSpec =
+  /** The whole house from above, at the front right. */
+  | { view: 'aerial' }
+  /** One floor from above without roof and ceiling. */
+  | { view: 'cutaway'; level: string }
+  /** At eye height on a floor, from one plan point towards another. */
+  | { view: 'interior'; level: string; from: [number, number]; to: [number, number] };
+
+const EYE = 1.6;
+
+/** Perspective picture of the model, without the 3D view being open. */
+export async function renderOverview(spec: OverviewSpec, entries: SceneEntry[], doc: Document, width: number, height: number): Promise<Blob | null> {
+  const shown = entries.filter(({ element: e }) =>
+    spec.view === 'interior' || (e.kind !== 'ceiling' && (spec.view === 'aerial' || (e.level === spec.level && e.kind !== 'roof'))));
+  const box = new THREE.Box3();
+  const p = new THREE.Vector3();
+  for (const { element } of shown) {
+    const P = element.mesh.positions;
+    for (let i = 0; i < P.length; i += 3) box.expandByPoint(p.set(P[i], P[i + 1], P[i + 2]));
   }
+  if (box.isEmpty()) return null;
+  const fov = spec.view === 'interior' ? 70 : 35;
+  const camera = new THREE.PerspectiveCamera(fov, width / height, 0.05, 2000);
+  if (spec.view === 'interior') {
+    const floor = doc.levels.find((l) => l.id === spec.level)?.elevation ?? 0;
+    camera.position.set(spec.from[0], floor + EYE, spec.from[1]);
+    camera.lookAt(spec.to[0], floor + 1.1, spec.to[1]);
+  } else {
+    const c = box.getCenter(new THREE.Vector3());
+    const dir = spec.view === 'aerial' ? new THREE.Vector3(0.75, 0.6, 1) : new THREE.Vector3(0.12, 1.6, 0.8);
+    camera.position.copy(c).add(dir);
+    camera.lookAt(c);
+    camera.updateMatrixWorld();
+    // Step back until every corner of the box is in the picture.
+    const [x, y, z] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    camera.matrixWorld.extractBasis(x, y, z);
+    const ty = Math.tan(THREE.MathUtils.degToRad(fov / 2)), tx = ty * camera.aspect;
+    let back = 1;
+    for (let i = 0; i < 8; i++) {
+      p.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).sub(c);
+      back = Math.max(back, p.dot(z) + Math.abs(p.dot(x)) / tx, p.dot(z) + Math.abs(p.dot(y)) / ty);
+    }
+    camera.position.copy(c).addScaledVector(z, back * 1.06);
+  }
+  camera.updateMatrixWorld();
+  const size = box.getSize(p).length() * 20;
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ color: '#cfd3c4', toneMapped: false }));
+  ground.rotation.x = -Math.PI / 2;
+  // Just below the lowest floor, and out of sight below an upper floor.
+  ground.position.set((box.min.x + box.max.x) / 2, box.min.y - 0.02, (box.min.z + box.max.z) / 2);
+  return draw({ width, height, background: '#dfe8ef', entries: shown, doc, sun: [6, 12, 9], ambient: spec.view === 'interior' ? 2.2 : 1.1, camera, ground });
 }
 
 /** Keys (`"<pattern>|<#rrggbb>"`) of the procedural textures the scene uses. */

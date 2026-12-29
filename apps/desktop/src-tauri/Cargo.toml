@@ -23,3 +23,18 @@ hds-building.workspace = true
 hds-project.workspace = true
 hds-assets.workspace = true
 hds-export.workspace = true
+hds-agent.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+# The terminal that the user's Claude Code runs in.
+portable-pty = "0.9"
+
+# The API key of the Claude agent lives in the system's credential store.
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6", default-features = false, features = ["apple-native"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+keyring = { version = "3.6", default-features = false, features = ["sync-secret-service", "crypto-rust", "vendored"] }

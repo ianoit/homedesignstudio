@@ -27,6 +27,8 @@ interface ProjectState {
   dismiss: (id: number) => void;
 }
 
+/** Counts states received as a whole; a resync that started before one is dropped. */
+let generation = 0;
 let rev = 0;
 let toastId = 0;
 
@@ -43,11 +45,18 @@ export const useProject = create<ProjectState>((set, get) => ({
   toasts: [],
   applyUpdate: (u) => {
     const scene = get().scene;
+    // Changes by the user and by the Claude agent arrive on different ways;
+    // one that comes after a newer one cannot be applied on top of it.
+    if (!u.scene.full && isOlder(u.snapshot, get().snapshot)) return void resync();
+    if (u.scene.full) generation++;
     if (u.scene.full) retryFailedAssetTextures();
     applyScene(scene, u.scene);
     set((s) => ({ snapshot: u.snapshot, sceneVersion: s.sceneVersion + 1 }));
   },
-  setSnapshot: (snapshot) => set({ snapshot }),
+  setSnapshot: (snapshot) => {
+    if (isOlder(snapshot, get().snapshot)) return void resync();
+    set({ snapshot });
+  },
   run: async (c) => {
     try {
       const u = await backend.execute(c);
@@ -81,6 +90,21 @@ export const useProject = create<ProjectState>((set, get) => ({
   },
   dismiss: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 }));
+
+const isOlder = (a: Snapshot, b: Snapshot | null) => !!b && a.revision < b.revision;
+
+/** Fetch the whole state from the engine. */
+async function resync() {
+  const started = generation;
+  try {
+    const u = await backend.refresh();
+    if (generation !== started) return;
+    if (isOlder(u.snapshot, useProject.getState().snapshot)) return void resync();
+    useProject.getState().applyUpdate(u);
+  } catch (e) {
+    useProject.getState().notify((e as Error).message);
+  }
+}
 
 /** Convenience selectors. */
 export const useDoc = () => useProject((s) => s.snapshot?.document ?? null);

@@ -4,7 +4,7 @@
  * this file adds UI constants and the app-shell `Bootstrap` type.
  */
 export type * from './generated';
-import type { AssetEntry, ConverterInfo, FenceStyle, ImportOutcome, License, Mesh, RecentEntry, RecoveryInfo, RoomKind, RoofShape, FacadeStyle, Units, Update } from './generated';
+import type { AssetEntry, ConverterInfo, End, ModelChoice, FenceStyle, ImportOutcome, License, Mesh, RecentEntry, RecoveryInfo, RoomKind, RoofShape, FacadeStyle, Units, Update } from './generated';
 
 export type Vec2 = [number, number];
 export type Id = string;
@@ -22,6 +22,12 @@ export interface ImportResult { path: string; outcome: ImportOutcome | null; err
 export interface ExportReport { files: string[]; warnings: string[] }
 /** One plan sheet as SVG with its paper size in millimetres. */
 export interface SvgSheet { svg: string; width: number; height: number; warnings: string[] }
+
+/** Returned by the agent commands (apps/desktop/src-tauri/src/agent.rs). `source` null: not connected. */
+export interface AgentStatus { source: 'key' | 'environment' | 'claudeCode' | null; environment: boolean; claudeCode: boolean; model: string; models: ModelChoice[] }
+export interface AgentOutcome { end: End | null; error: string | null; unsent: boolean }
+export const CLAUDE_CODE_SETUP_URL = 'https://code.claude.com/docs/en/setup';
+export const CLAUDE_KEYS_URL = 'https://platform.claude.com/settings/keys';
 
 export const LICENSES: { license: License; label: string; note: string }[] = [
   { license: 'unknown', label: 'Unknown', note: 'Check the licence where you downloaded the model before using it in client work.' },

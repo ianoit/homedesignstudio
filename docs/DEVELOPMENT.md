@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Rust 1.93 (pinned in `rust-toolchain.toml`; `rustup` installs it).
+- Rust 1.94.1 (pinned in `rust-toolchain.toml`; `rustup` installs it).
 - Node.js 24 and npm.
 - Platform libraries for Tauri 2: on Linux
   `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libgtk-3-dev`;
@@ -35,6 +35,7 @@ cd apps/desktop && npm run typecheck && npm test && npm run build
 | `crates/hds-core` | Document model, typed commands, undo/redo |
 | `crates/hds-floorplan` | Room detection from wall graphs |
 | `crates/hds-building` | Engine session, rooms, scene specs and meshes, sun, plan symbols |
+| `crates/hds-agent` | Claude design agent: tools, prompt, conversation loop |
 | `crates/hds-assets` | 3D model import, thumbnails, asset library |
 | `crates/hds-export` | Drawings (PDF/SVG/DXF), reports, presentation, 3D export |
 | `crates/hds-project` | `.hds` files, autosave, recovery |
@@ -70,6 +71,10 @@ The same tests fail in CI when the committed files are stale.
   screenshot with
   `chrome --headless=new --use-angle=swiftshader --enable-unsafe-swiftshader --screenshot …`.
   (These pages are temporary and not committed.)
+
+The agent's tests (`crates/hds-agent/tests`) run the real loop and engine
+against recorded API replies, and the local server for Claude Code over a real
+connection; no test contacts Anthropic or needs a key.
 
 ## Performance
 

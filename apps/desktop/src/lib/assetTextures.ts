@@ -47,6 +47,16 @@ async function load(ref: string, asset: string, file: string) {
   useAssetTextures.setState((s) => ({ version: s.version + 1 }));
 }
 
+/** Wait until these texture references are loaded (or cannot be), at most `ms`. */
+export async function loadAssetTextures(refs: (string | null)[], ms = 5000): Promise<void> {
+  const waiting = () => refs.some((r) => {
+    if (!parseAssetTexture(r)) return false;
+    assetTexture(r!);
+    return state.get(r!) === 'loading';
+  });
+  for (const end = Date.now() + ms; waiting() && Date.now() < end;) await new Promise((r) => setTimeout(r, 30));
+}
+
 /** The loaded texture, or null (starting the load on first request). */
 export function assetTexture(ref: string): THREE.Texture | null {
   const parsed = parseAssetTexture(ref);

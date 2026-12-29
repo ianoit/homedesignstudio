@@ -1,7 +1,7 @@
 /** Typed IPC client for the Rust backend. The only place that calls `invoke`. */
-import { invoke } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
 import type {
-  AssetEntry, AssetPatch, Bootstrap, Command, ElevationFrame, ExportReport, ImportMeta, ImportResult, LevelId, LibraryState, MaterialCategory, MeshData, ModelOptions, PlanExportOptions,
+  AgentEvent, AgentOutcome, AgentStatus, AssetEntry, AssetPatch, Bootstrap, Command, ElevationFrame, ExportReport, ImportMeta, ImportResult, LevelId, LibraryState, MaterialCategory, MeshData, ModelOptions, PlanExportOptions,
   PlanOptions, PresentationOptions, RecentEntry, Report, ReportTable, ScenePatch, SheetOptions, Snapshot, SvgSheet, Update,
 } from '../types/model';
 
@@ -65,10 +65,12 @@ async function callRaw<T>(cmd: string, data: Uint8Array, headers: Record<string,
   }
 }
 
+const asBuffer = (raw: ArrayBuffer | number[]) => (raw instanceof ArrayBuffer ? raw : new Uint8Array(raw).buffer);
+
 async function callBinary<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const raw = await call<ArrayBuffer | number[]>(cmd, args);
   // Tauri returns an ArrayBuffer for raw responses (number[] in old webviews).
-  return decodeBinary<T>(raw instanceof ArrayBuffer ? raw : new Uint8Array(raw).buffer);
+  return decodeBinary<T>(asBuffer(raw));
 }
 
 export const backend = {
@@ -80,6 +82,8 @@ export const backend = {
   undo: () => callBinary<Update | null>('undo'),
   redo: () => callBinary<Update | null>('redo'),
   fullScene: () => callBinary<ScenePatch>('full_scene'),
+  /** Everything again, when updates arrived out of order. */
+  refresh: () => callBinary<Update>('refresh'),
   restoreRecovery: () => callBinary<Update>('restore_recovery'),
   discardRecovery: () => call<void>('discard_recovery'),
   recentProjects: () => call<RecentEntry[]>('recent_projects'),
@@ -115,4 +119,42 @@ export const backend = {
   exportElevations: (frames: ElevationFrame[], sheet: SheetOptions, path: string, date: string) => call<ExportReport>('export_elevations', { frames, sheet, path, date }),
   exportPresentation: (options: PresentationOptions, pictures: { title: string; key: string }[], frames: ElevationFrame[], path: string, date: string) =>
     call<ExportReport>('export_presentation', { options, pictures, frames, path, date }),
+  // Claude design agent (apps/desktop/src-tauri/src/agent.rs, crates/hds-agent).
+  agentStatus: () => call<AgentStatus>('agent_status'),
+  /** Connect with an API key, or with this computer's own Anthropic sign-in (`null`). */
+  agentConnect: (key: string | null) => call<AgentStatus>('agent_connect', { key }),
+  agentDisconnect: () => call<AgentStatus>('agent_disconnect'),
+  agentSetModel: (model: string) => call<AgentStatus>('agent_set_model', { model }),
+  /** Resolves when Claude is done with the message. */
+  agentSend: (text: string, level: LevelId | null, selected: string[], onEvent: (e: AgentEvent) => void, onUpdate: (u: Update) => void) => {
+    const events = new Channel<AgentEvent>();
+    events.onmessage = onEvent;
+    const updates = new Channel<ArrayBuffer | number[]>();
+    updates.onmessage = (raw) => onUpdate(decodeBinary<Update>(asBuffer(raw)));
+    return call<AgentOutcome>('agent_send', { text, level, selected, events, updates });
+  },
+  /** Work with the user's own Claude Code instead (apps/desktop/src-tauri/src/claude_code.rs). */
+  agentUseClaudeCode: () => call<AgentStatus>('agent_use_claude_code'),
+  claudeCodeStart: (cols: number, rows: number, on: { output: (d: Uint8Array) => void; ended: (code: number) => void; event: (e: AgentEvent) => void; update: (u: Update) => void }) => {
+    const output = new Channel<ArrayBuffer | number[]>();
+    output.onmessage = (raw) => on.output(new Uint8Array(asBuffer(raw)));
+    const ended = new Channel<number>();
+    ended.onmessage = on.ended;
+    const events = new Channel<AgentEvent>();
+    events.onmessage = on.event;
+    const updates = new Channel<ArrayBuffer | number[]>();
+    updates.onmessage = (raw) => on.update(decodeBinary<Update>(asBuffer(raw)));
+    return call<void>('claude_code_start', { cols, rows, output, ended, events, updates });
+  },
+  claudeCodeInput: (text: string) => call<void>('claude_code_input', { text }),
+  claudeCodeResize: (cols: number, rows: number) => call<void>('claude_code_resize', { cols, rows }),
+  claudeCodeContext: (level: LevelId | null, selected: string[]) => call<void>('claude_code_context', { level, selected }),
+  claudeCodeStop: () => call<void>('claude_code_stop'),
+  agentStop: () => call<void>('agent_stop'),
+  agentReset: () => call<void>('agent_reset'),
+  /** Answer a `picture` event with a JPEG, or with the reason there is none. */
+  agentPicture: (id: number, picture: Uint8Array | string) =>
+    typeof picture === 'string'
+      ? callRaw<void>('agent_picture', new Uint8Array(), { 'x-id': String(id), 'x-error': picture })
+      : callRaw<void>('agent_picture', picture, { 'x-id': String(id) }),
 };

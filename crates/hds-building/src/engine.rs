@@ -63,6 +63,55 @@ pub struct Engine {
     emitted: HashMap<String, Emitted>,
     /// Imported model data (by asset id) for `document.assets`.
     assets: crate::Assets,
+    /// Group and resulting revision of the last [`Engine::batch`].
+    last_batch: Option<(u64, u64)>,
+}
+
+/// Commands run together by [`Engine::batch`].
+pub struct Batch<'a> {
+    doc: &'a mut Document,
+    done: ChangeSet,
+}
+
+impl Batch<'_> {
+    pub fn document(&self) -> &Document {
+        self.doc
+    }
+
+    /// Run one command. On error (or a bug) the document is as before it.
+    pub fn execute(&mut self, cmd: Command) -> CoreResult<ChangeSet> {
+        let label = cmd.label();
+        let before = self.doc.clone();
+        match catch_unwind(AssertUnwindSafe(|| execute(self.doc, cmd))) {
+            Ok(r) => {
+                let cs = r?;
+                self.done.changes.extend(cs.changes.iter().cloned());
+                Ok(cs)
+            }
+            Err(_) => {
+                *self.doc = before;
+                Err(CoreError::Internal(label))
+            }
+        }
+    }
+
+    /// Run several commands that only make sense together: when `f` fails,
+    /// everything it did is taken back.
+    pub fn all_or_nothing<T, E>(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let mark = self.done.changes.len();
+        let r = f(self);
+        if r.is_err() {
+            let undo = ChangeSet {
+                label: String::new(),
+                changes: self.done.changes.split_off(mark),
+            };
+            undo.apply(self.doc, false);
+        }
+        r
+    }
 }
 
 impl Engine {
@@ -76,6 +125,7 @@ impl Engine {
             rooms: BTreeMap::new(),
             emitted: HashMap::new(),
             assets: crate::Assets::new(),
+            last_batch: None,
         };
         e.recompute_rooms(None);
         e
@@ -180,6 +230,43 @@ impl Engine {
         let affected = cs.affected_levels(&before, &self.doc);
         self.history.push(cs);
         self.after_change_safe(affected, label)
+    }
+
+    /// Run several commands as one undo step called `label`. Batches of the
+    /// same `group` that follow each other directly share a single step.
+    /// Returns what `f` returned, and the update when anything changed.
+    pub fn batch<R>(
+        &mut self,
+        label: &str,
+        group: u64,
+        f: impl FnOnce(&mut Batch) -> R,
+    ) -> CoreResult<(R, Option<Update>)> {
+        let before = self.doc.clone();
+        let mut b = Batch {
+            doc: &mut self.doc,
+            done: ChangeSet {
+                label: label.into(),
+                changes: Vec::new(),
+            },
+        };
+        let r = f(&mut b);
+        let cs = b.done;
+        if cs.is_empty() {
+            return Ok((r, None));
+        }
+        let affected = cs.affected_levels(&before, &self.doc);
+        if self.last_batch == Some((group, self.revision)) {
+            self.history.join(cs);
+        } else {
+            self.history.push(cs);
+        }
+        let u = self.after_change_safe(affected, "Change several things")?;
+        self.last_batch = Some((group, self.revision));
+        Ok((r, Some(u)))
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     pub fn undo(&mut self) -> Option<Update> {
@@ -398,6 +485,64 @@ mod tests {
             .bounds()
             .unwrap();
         assert!((max.y - 3.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_batch_is_one_undo_step_and_failed_parts_leave_nothing() {
+        let (mut e, l) = house();
+        let start = e.document().clone();
+        let sofa = |x| Command::AddFurniture {
+            level: l,
+            kind: hds_core::FurnitureKind::Sofa,
+            position: v(x, 3.0),
+            rotation: 0.0,
+        };
+        let ids = |d: &Document| d.furniture.keys().copied().collect::<Vec<_>>();
+        let turn = |id, rotation| Command::UpdateFurniture {
+            id,
+            patch: hds_core::commands::FurniturePatch {
+                rotation: Some(rotation),
+                ..Default::default()
+            },
+        };
+        // Two batches of one group; the same sofa is changed several times.
+        e.batch("Design", 7, |b| {
+            b.execute(sofa(2.0)).unwrap();
+            let id = ids(b.document())[0];
+            b.execute(turn(id, 90.0)).unwrap();
+            let failed: Result<(), CoreError> = b.all_or_nothing(|b| {
+                b.execute(turn(id, 45.0))?;
+                b.execute(sofa(6.0))?;
+                Err(CoreError::NoOp)
+            });
+            assert!(failed.is_err());
+            assert_eq!(b.document().furniture.len(), 1);
+            assert_eq!(b.document().furniture[&id].rotation, 90.0);
+        })
+        .unwrap()
+        .1
+        .unwrap();
+        let id = ids(e.document())[0];
+        e.batch("Design", 7, |b| b.execute(turn(id, 180.0)).map(|_| ()))
+            .unwrap()
+            .0
+            .unwrap();
+        let done = e.document().clone();
+        let back = e.undo().unwrap();
+        assert_eq!(*e.document(), start);
+        assert_eq!(back.snapshot.redo_label.as_deref(), Some("Design"));
+        e.redo().unwrap();
+        assert_eq!(*e.document(), done);
+        // Something else in between starts a new step.
+        e.batch("Design", 7, |b| b.execute(turn(id, 270.0)).map(|_| ()))
+            .unwrap()
+            .0
+            .unwrap();
+        e.undo().unwrap();
+        assert_eq!(*e.document(), done);
+        // Nothing done: no update and no undo step.
+        let (_, u) = e.batch("Design", 8, |_| ()).unwrap();
+        assert!(u.is_none());
     }
 
     #[test]

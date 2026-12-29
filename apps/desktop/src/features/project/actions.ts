@@ -3,6 +3,7 @@ import { ask, open, save } from '@tauri-apps/plugin-dialog';
 import { backend } from '../../services/backend';
 import { useProject } from '../../stores/project';
 import { useEditor } from '../../stores/editor';
+import { useAgent } from '../../stores/agent';
 
 const FILTERS = [{ name: 'Home Design Studio project', extensions: ['hds'] }];
 
@@ -12,6 +13,7 @@ async function confirmDiscard(): Promise<boolean> {
 }
 
 function resetEditor() {
+  useAgent.getState().clear();
   useEditor.getState().set({ selection: null, extra: [], hidden: [], isolated: null, section: null, walk: null, welcome: false, levelId: null, tool: 'select', guideStep: 0 });
   window.dispatchEvent(new Event('hds:fit-plan'));
 }

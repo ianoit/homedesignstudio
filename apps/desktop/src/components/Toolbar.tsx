@@ -11,7 +11,7 @@ import { useState } from 'react';
 export function Toolbar() {
   const snapshot = useProject((s) => s.snapshot);
   const { undo, redo, run } = useProject();
-  const { viewMode, setViewMode, setLevel, mode, setMode } = useEditor();
+  const { viewMode, setViewMode, setLevel, mode, setMode, rightTab, set } = useEditor();
   const level = useCurrentLevel();
   const levels = snapshot?.document.levels ?? [];
   const mod = navigator.platform.includes('Mac') ? '⌘' : 'Ctrl+';
@@ -68,6 +68,7 @@ export function Toolbar() {
         <button className="tb-btn" onClick={deleteLevel} disabled={levels.length <= 1} title="Delete current floor"><Icon name="trash" /></button>
       </div>
       <div className="flex-1" />
+      <button className={`tb-btn ${rightTab === 'agent' ? 'tb-on' : ''}`} aria-pressed={rightTab === 'agent'} onClick={() => set({ rightTab: rightTab === 'agent' ? 'properties' : 'agent' })} title="Describe what you want and let Claude design it" data-testid="agent-open"><Icon name="chat" />Claude</button>
       <div className="segmented" title="Beginner: guided steps and the essentials. Advanced: every tool and measurement.">
         <button className={mode === 'beginner' ? 'on' : ''} onClick={() => setMode('beginner')} data-testid="mode-beginner">Beginner</button>
         <button className={mode === 'advanced' ? 'on' : ''} onClick={() => setMode('advanced')} data-testid="mode-advanced">Advanced</button>

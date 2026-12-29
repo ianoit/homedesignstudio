@@ -116,7 +116,12 @@ fn shape(v: &Value) -> Value {
             s.dedup();
             serde_json::json!({ "$idMap": s })
         }
-        Value::Object(m) => Value::Object(m.iter().map(|(k, x)| (k.clone(), shape(x))).collect()),
+        // Sorted: the order of fields is not part of the protocol.
+        Value::Object(m) => {
+            let sorted: std::collections::BTreeMap<_, _> =
+                m.iter().map(|(k, x)| (k.clone(), shape(x))).collect();
+            Value::Object(sorted.into_iter().collect())
+        }
     }
 }
 

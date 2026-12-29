@@ -3,6 +3,8 @@
 //! Protocol: the frontend sends [`hds_core::Command`] JSON to `execute` and
 //! receives an [`hds_building::Update`] (snapshot + incremental scene patch).
 //! All state lives in Rust; the frontend never mutates the model locally.
+mod agent;
+mod claude_code;
 mod log;
 
 use std::path::{Path, PathBuf};
@@ -37,6 +39,10 @@ struct AppState {
     /// Binary data uploaded by the UI for the next export (rendered
     /// pictures, texture images), by key.
     staged: Mutex<std::collections::HashMap<String, Vec<u8>>>,
+    /// The Claude design agent.
+    agent: agent::Agent,
+    /// The user's Claude Code, while it runs in the panel.
+    claude_code: claude_code::ClaudeCode,
 }
 
 /// Binary IPC payload: JSON with meshes moved to a binary section
@@ -123,6 +129,7 @@ async fn new_project(
     name: Option<String>,
 ) -> CmdResult<tauri::ipc::Response> {
     let mut e = lock(&state);
+    state.agent.project_closed();
     *e = Engine::new(
         Document::new(name.unwrap_or_else(|| "Untitled house".into())),
         None,
@@ -137,6 +144,7 @@ async fn open_project(state: State<'_, AppState>, path: String) -> CmdResult<tau
     let l = hds_project::load(&p).map_err(|e| e.to_string())?;
     state.remember(&p, &l.doc.meta.name);
     let mut e = lock(&state);
+    state.agent.project_closed();
     *e = Engine::with_assets(l.doc, Some(p), l.assets);
     hds_project::clear_recovery(&state.data_dir);
     bin(&full_update(&mut e))
@@ -185,10 +193,19 @@ async fn full_scene(state: State<'_, AppState>) -> CmdResult<tauri::ipc::Respons
     bin(&s)
 }
 
+/// The whole state again, for a user interface that received updates out of
+/// order.
+#[tauri::command]
+async fn refresh(state: State<'_, AppState>) -> CmdResult<tauri::ipc::Response> {
+    let u = full_update(&mut lock(&state));
+    bin(&u)
+}
+
 #[tauri::command]
 async fn restore_recovery(state: State<'_, AppState>) -> CmdResult<tauri::ipc::Response> {
     let (info, l) = hds_project::read_recovery(&state.data_dir).ok_or("No recovery data found.")?;
     let mut e = lock(&state);
+    state.agent.project_closed();
     *e = Engine::with_assets(l.doc, info.original_path.map(PathBuf::from), l.assets);
     // Restored work is unsaved by definition: make one no-op-free mark.
     let mut u = full_update(&mut e);
@@ -451,12 +468,16 @@ async fn import_texture(
 /// Sites the app may open in the system browser. Downloads happen there,
 /// under the site's own terms and sign-in; the app never scrapes them.
 const EXTERNAL_SITES: &[&str] = &[
+    "https://claude.ai/",
+    "https://claude.com/",
+    "https://code.claude.com/",
     "https://3dwarehouse.sketchup.com/",
     "https://help.sketchup.com/",
     "https://www.blender.org/",
     "https://github.com/assimp/",
     "https://polyhaven.com/",
     "https://sketchfab.com/",
+    "https://platform.claude.com/",
 ];
 
 #[tauri::command]
@@ -919,7 +940,10 @@ pub fn run() {
                 .skip(1)
                 .find(|a| !a.starts_with('-'))
                 .map(PathBuf::from);
+            let agent = agent::Agent::load(&data_dir);
             app.manage(AppState {
+                agent,
+                claude_code: Default::default(),
                 engine: Mutex::new(Engine::new(Document::new("Untitled house"), None)),
                 data_dir,
                 autosaved_revision: Mutex::new(0),
@@ -942,6 +966,21 @@ pub fn run() {
             undo,
             redo,
             full_scene,
+            refresh,
+            agent::agent_status,
+            agent::agent_connect,
+            agent::agent_disconnect,
+            agent::agent_set_model,
+            agent::agent_send,
+            agent::agent_stop,
+            agent::agent_reset,
+            agent::agent_picture,
+            agent::agent_use_claude_code,
+            claude_code::claude_code_start,
+            claude_code::claude_code_input,
+            claude_code::claude_code_resize,
+            claude_code::claude_code_context,
+            claude_code::claude_code_stop,
             restore_recovery,
             discard_recovery,
             recent_projects,

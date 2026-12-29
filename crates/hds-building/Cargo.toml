@@ -16,6 +16,7 @@ serde_json.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]
+hds-agent.workspace = true
 hds-assets.workspace = true
 hds-export.workspace = true
 hds-project.workspace = true

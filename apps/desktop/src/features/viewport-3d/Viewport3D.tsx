@@ -125,7 +125,8 @@ function CameraRig({ center, radius }: { center: THREE.Vector3; radius: number }
     }
     if (done.current.req !== req.n || !memory.current) {
       done.current.req = req.n;
-      const r = Math.max(radius, 6) * 1.9;
+      // A view that is higher than wide (split view) needs more distance.
+      const r = Math.max(radius, 6) * 1.9 * Math.min(Math.max(1, size.height / Math.max(size.width, 1)), 3);
       const dirs: Record<CameraPreset, [number, number, number]> = {
         perspective: [0.9, 0.75, 1.1],
         top: [0, 1, 0.0001],

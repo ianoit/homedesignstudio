@@ -30,6 +30,11 @@ const PATHS: Record<string, string> = {
   rotate: 'M20 12a8 8 0 1 1-2.6-5.9 M20 4v5h-5',
   duplicate: 'M9 9h11v11H9z M5 15V4h11',
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M20 20l-4-4',
+  chat: 'M4 5h16v11H11l-5 4v-4H4z M8 9h8 M8 12h5',
+  send: 'M12 19V5 M6 11l6-6 6 6',
+  stop: 'M7 7h10v10H7z',
+  check: 'M5 12l5 5 9-10',
+  cross: 'M6 6l12 12 M18 6 6 18',
   light: 'M9 18h6 M10 21h4 M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3z',
 };
 

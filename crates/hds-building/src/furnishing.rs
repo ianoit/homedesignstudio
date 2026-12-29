@@ -270,7 +270,14 @@ pub struct PlanItem {
 pub fn plan_items(doc: &Document, assets: &Assets) -> Vec<PlanItem> {
     let clashes = furniture_clashes(doc, assets);
     let mut out = Vec::new();
-    for f in doc.furniture.values() {
+    // Drawn from the floor up, so that a rug does not cover the table on it.
+    let top = |f: &Furniture| match fu::spec(f.kind).mount {
+        Mount::Ceiling => f64::INFINITY,
+        _ => f.elevation + f.size.z,
+    };
+    let mut furniture: Vec<&Furniture> = doc.furniture.values().collect();
+    furniture.sort_by(|a, b| top(a).total_cmp(&top(b)));
+    for f in furniture {
         let pl = |poly: &Vec<DVec2>| {
             poly.iter()
                 .map(|p| place(*p, f.position, f.rotation))
@@ -411,7 +418,7 @@ pub fn lights(doc: &Document) -> Vec<LightInfo> {
 
 /// Separating-axis test for two convex polygons, shrunk by `tol` so that
 /// touching shapes do not count.
-fn convex_overlap(a: &[DVec2], b: &[DVec2], tol: f64) -> bool {
+pub fn convex_overlap(a: &[DVec2], b: &[DVec2], tol: f64) -> bool {
     for poly in [a, b] {
         for i in 0..poly.len() {
             let e = poly[(i + 1) % poly.len()] - poly[i];
@@ -1077,5 +1084,48 @@ mod tests {
                 rotation: 0.0
             })
             .is_err());
+    }
+
+    #[test]
+    fn a_rug_is_drawn_below_the_table_on_it() {
+        for _ in 0..8 {
+            // Ids are random: the order must not depend on them.
+            let mut e = Engine::new(Document::new("T"), None);
+            let level = e.document().levels[0].id;
+            for kind in [
+                FurnitureKind::CeilingLamp,
+                FurnitureKind::CoffeeTable,
+                FurnitureKind::Rug,
+            ] {
+                e.execute(Command::AddFurniture {
+                    level,
+                    kind,
+                    position: DVec2::new(2.0, 2.0),
+                    rotation: 0.0,
+                })
+                .unwrap();
+            }
+            let s = e.snapshot();
+            let kinds: Vec<_> = s
+                .items
+                .iter()
+                .map(|i| {
+                    let f = s
+                        .document
+                        .furniture
+                        .values()
+                        .find(|f| f.id.to_string() == i.id);
+                    f.unwrap().kind
+                })
+                .collect();
+            assert_eq!(
+                kinds,
+                [
+                    FurnitureKind::Rug,
+                    FurnitureKind::CoffeeTable,
+                    FurnitureKind::CeilingLamp
+                ]
+            );
+        }
     }
 }

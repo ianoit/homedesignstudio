@@ -1,0 +1,22 @@
+[package]
+name = "hds-agent"
+description = "Claude design agent: tools that read and change the design, and the conversation loop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anthropic.workspace = true
+hds-building.workspace = true
+hds-core.workspace = true
+hds-geometry.workspace = true
+serde.workspace = true
+base64 = "0.22"
+serde_json.workspace = true
+tokio.workspace = true
+ts-rs.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+anthropic = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["rt"] }
