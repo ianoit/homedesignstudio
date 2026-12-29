@@ -729,7 +729,7 @@ export function Viewport3D() {
         </div>
       )}
       {gizmoVisible && (
-        <div className="absolute right-3 top-3 flex gap-1" data-testid="gizmo-modes">
+        <div className="absolute bottom-3 left-3 flex gap-1" data-testid="gizmo-modes">
           <button className={`chip ${gizmoMode === 'translate' ? 'chip-on' : ''}`} onClick={() => setGizmoMode('translate')} title="Drag the arrows to move (Alt: no wall snapping)">Move</button>
           <button className={`chip ${gizmoMode === 'rotate' ? 'chip-on' : ''}`} onClick={() => setGizmoMode('rotate')} title="Drag the ring to turn (15° steps)">Turn</button>
         </div>

@@ -57,6 +57,7 @@ describe('app shell', () => {
     expect(about.textContent).toContain('Created by Yulian Safarudin');
     expect(about.textContent).toContain('PolyForm Noncommercial License 1.0.0');
     expect(about.textContent).toContain('Version 0.1.0');
+    expect(about.textContent).toMatch(/trademarks of Trimble Inc\..*not affiliated/);
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByTestId('about-dialog')).toBeNull();
   });

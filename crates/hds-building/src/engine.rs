@@ -559,6 +559,32 @@ mod tests {
     }
 
     #[test]
+    fn ceiling_stays_clear_of_the_slab_above() {
+        let (mut e, l) = house();
+        e.execute(Command::AddLevel {
+            name: None,
+            copy_from: Some(l),
+        })
+        .unwrap();
+        let up = e.document().levels[1].id;
+        let scene = e.full_scene();
+        let heights = |level: LevelId, prefix: &str| -> Vec<f32> {
+            let of = scene.upserts.iter();
+            of.filter(|x| x.level == level && x.key.starts_with(prefix))
+                .flat_map(|x| x.mesh.positions.chunks(3).map(|p| p[1]))
+                .collect()
+        };
+        let ceiling = heights(l, "ceiling:");
+        let slab = heights(up, "slab:");
+        assert!(!ceiling.is_empty() && !slab.is_empty());
+        let top = ceiling.iter().copied().fold(f32::MIN, f32::max);
+        let underside = slab.iter().copied().fold(f32::MAX, f32::min);
+        // Coplanar faces flicker; a gap over 2 cm would look wrong.
+        let gap = underside - top;
+        assert!((0.003..0.02).contains(&gap), "{top} / {underside}");
+    }
+
+    #[test]
     fn multi_level_elevation() {
         let (mut e, l) = house();
         e.execute(Command::AddLevel {

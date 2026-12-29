@@ -103,6 +103,7 @@ describe('library search and filters', () => {
 describe('3D Warehouse workflow and importing', () => {
   it('opens 3D Warehouse in the browser and explains the Collada download', async () => {
     await act(async () => { render(<AssetLibrary />); });
+    expect(screen.getByTestId('warehouse-note').textContent).toContain('Opens Trimble’s website in your browser');
     fireEvent.click(screen.getByTestId('open-warehouse'));
     expect(backend.openExternal).toHaveBeenCalledWith('https://3dwarehouse.sketchup.com/');
     fireEvent.click(screen.getByTestId('warehouse-help-toggle'));

@@ -33,6 +33,10 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
           The full licence (LICENSE.md) and the licences of the open-source
           components used (THIRD_PARTY_NOTICES.md) are installed with the app.
         </p>
+        <p className="about-muted">
+          SketchUp and 3D Warehouse are trademarks of Trimble Inc. Home Design
+          Studio is not affiliated with or endorsed by Trimble.
+        </p>
         <p className="about-muted">Designs are concepts, not certified construction documents.</p>
       </div>
     </div>

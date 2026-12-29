@@ -25,6 +25,8 @@ use crate::rooms::Room;
 
 /// Thickness of the floor finish layer on top of the structural slab.
 const FINISH_THICKNESS: f64 = 0.01;
+/// Gap between a ceiling and the slab above, so the two faces do not flicker.
+const CEILING_GAP: f64 = 0.005;
 const FRAME: f64 = 0.05;
 const FRAME_DEPTH: f64 = 0.07;
 const RAIL_SIZE: f64 = 0.04;
@@ -919,7 +921,7 @@ pub fn level_specs(
             spec: Spec::Ceiling {
                 poly: g.inner.clone(),
                 cuts: ceiling_cuts,
-                h: base + level.height,
+                h: base + level.height - CEILING_GAP,
             },
         });
     }

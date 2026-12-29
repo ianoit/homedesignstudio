@@ -774,7 +774,6 @@ export function PlanEditor() {
           <RoomShape key={r.key} room={r} selected={selection?.type === 'room' && selection.key === r.key} px={px} />
         ))}
 
-        {items.filter((it) => it.kind === 'furniture' && !it.overhead).map(renderItem)}
 
         {balconies.map((b) => {
           const off = shiftOf(b.id);
@@ -785,6 +784,8 @@ export function PlanEditor() {
               stroke={sel ? 'var(--accent)' : 'var(--symbol)'} strokeWidth={(sel ? 2.5 : 1.5) * px} strokeDasharray={b.railing ? undefined : `${5 * px} ${3 * px}`} />
           );
         })}
+        {/* After the terraces, so that furniture standing on them shows. */}
+        {items.filter((it) => it.kind === 'furniture' && !it.overhead).map(renderItem)}
 
         {displayWalls.map((w) => (
           <line key={`o${w.id}`} x1={w.start[0]} y1={w.start[1]} x2={w.end[0]} y2={w.end[1]} stroke="var(--wall-outline)" strokeWidth={w.thickness + 2 * px} strokeLinecap="square" />

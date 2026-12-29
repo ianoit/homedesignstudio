@@ -85,6 +85,7 @@ export function AssetLibrary() {
             {importing.length ? 'Importing…' : 'Import model…'}
           </button>
           <button className="btn w-full" onClick={() => openExternal(WAREHOUSE_URL)} title="Open SketchUp 3D Warehouse in your browser" data-testid="open-warehouse">Open SketchUp 3D Warehouse</button>
+          <p className="m-0 text-[11px] text-[var(--muted)]" data-testid="warehouse-note">Opens Trimble’s website in your browser.</p>
         </div>
         <button className="link self-start text-[11px]" onClick={() => setHelp(!help)} data-testid="warehouse-help-toggle">
           {help ? 'Hide' : 'How to get SketchUp models'}
