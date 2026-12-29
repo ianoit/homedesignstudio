@@ -76,9 +76,10 @@ you what it did.
 **Claude Code in the panel** is a terminal: type your message and press
 **Enter** (**Shift+Enter** begins a new line), **Esc** stops the work,
 `/model` changes the model, `/clear` begins a new conversation. It may change
-your design without asking, because you can undo that; before it reads other
-files or web pages it asks you, and it cannot run programs or change files
-here. It keeps running while you look at the properties. **Restart** ends the
+your design without asking, because you can undo that; it cannot run
+programs or change files here. Whether it asks before it reads other files or
+web pages depends on the permission mode at the bottom of the terminal;
+**Shift+Tab** changes it. It keeps running while you look at the properties. **Restart** ends the
 conversation, **Close** goes back to the choice above. Claude Code keeps its
 own history of conversations on this computer.
 
