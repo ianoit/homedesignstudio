@@ -9,7 +9,8 @@ Set the version in `apps/desktop/src-tauri/tauri.conf.json`,
 ## Installers
 
 The **Release** workflow (`.github/workflows/release.yml`) runs on version
-tags and attaches installers to a draft GitHub release:
+tags and attaches installers to a GitHub release. It stays a draft until the
+installers of every platform are attached, and is then published:
 
 | Platform | Files | Notes |
 |---|---|---|
@@ -40,8 +41,11 @@ npx tauri build --config src-tauri/tauri.offline.conf.json
 
 ## Signing
 
-Unsigned builds work, but Windows SmartScreen and macOS Gatekeeper warn
-before the first start (macOS: right-click › Open). To sign:
+Without certificates the builds work, but Windows SmartScreen and macOS
+Gatekeeper warn before the first start (Windows: More info › Run anyway;
+macOS: System Settings › Privacy & Security › Open Anyway). The Mac app has an
+ad-hoc signature (`signingIdentity: "-"`), because Apple silicon does not start
+downloaded apps without any. To sign properly:
 
 - **macOS**: an Apple Developer ID certificate and notarisation. Provide
   `APPLE_CERTIFICATE` (base64 .p12), `APPLE_CERTIFICATE_PASSWORD`,

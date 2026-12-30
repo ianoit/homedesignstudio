@@ -11,6 +11,14 @@ connection is needed, except for the optional Claude design agent.
 > Designs are concepts, not certified architectural or structural
 > construction documents.
 
+## Download
+
+Installers for macOS, Windows and Linux are on the
+[releases page](https://github.com/ianoit/homedesignstudio/releases/latest).
+They are not signed with a paid certificate, so the system warns before the
+first start; the release notes say how to go on. There is also an
+[illustrated guide in Indonesian (PDF)](docs/Panduan-Home-Design-Studio.pdf).
+
 ## Features
 
 - **Floor plans**: walls with exact mitred joints, rooms found
