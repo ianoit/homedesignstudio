@@ -1,0 +1,8 @@
+# The same line endings everywhere: tests compare generated files exactly.
+* text=auto eol=lf
+*.jpg binary
+*.png binary
+*.pdf binary
+*.icns binary
+*.ico binary
+*.glb binary

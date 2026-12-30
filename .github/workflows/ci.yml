@@ -4,6 +4,7 @@ name: CI
 
 on:
   push:
+    branches: ["**"]
   pull_request:
 
 concurrency:
@@ -53,7 +54,13 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Rust tests (includes TypeScript bindings and UI fixture checks)
-        run: cargo test --workspace
+        shell: bash
+        run: |
+          cargo test --workspace --no-fail-fast 2>&1 | tee test.log || {
+            # Name the failed tests on the summary page.
+            grep -E "^test .*FAILED|panicked at|^error" test.log | sort -u | head -9 | sed 's/^/::error::/'
+            exit 1
+          }
 
       - name: UI tests
         working-directory: apps/desktop
