@@ -150,11 +150,14 @@ pub fn import_file(path: &Path, opts: &ImportOptions) -> Result<Imported, AssetE
             let f = files::Files::with_root(&main, tmp.path());
             let mut imported = import_main(&main, &f, opts)?;
             imported.info.container = Some(ext);
+            // Written with "/" on every system: it is saved with the project.
             imported.info.model_file = main
                 .strip_prefix(tmp.path())
                 .unwrap_or(&main)
-                .display()
-                .to_string();
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/");
             if imported.info.license_text.is_none() {
                 imported.info.license_text = license_file(&all);
             }
